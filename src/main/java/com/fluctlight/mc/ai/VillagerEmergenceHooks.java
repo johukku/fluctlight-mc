@@ -27,13 +27,16 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 
 /**
- * Villager-specific v0.2 emergent behaviors:
+ * Villager-specific emergent behaviors:
  * - Daytime mimicry with nighttime/isolated door sabotage (STALK_AND_BETRAY)
  * - Saintly door barricading and periodic bread healing (PROTECT_ALLY)
- * Door scans are strictly capped to 5x3x5 and throttled to every 20 ticks.
+ *
+ * Step 0 fix: door scans and attacks use absolute gameTime deadlines (no modulo tick throttling).
  */
 public final class VillagerEmergenceHooks {
     private static final String NBT_VILLAGER_HEAL_CD = "fluctlight_villager_heal_cd";
+    private static final String NBT_VILLAGER_DOOR_CD = "fluctlight_villager_door_cd";
+    private static final String NBT_VILLAGER_ATK_CD = "fluctlight_villager_atk_cd";
 
     private VillagerEmergenceHooks() {
     }
@@ -63,6 +66,8 @@ public final class VillagerEmergenceHooks {
             FluctlightState s,
             LivingEntity victim
     ) {
+        long gameTime = level.getGameTime();
+        CompoundTag data = villager.getPersistentData();
         boolean isDay = level.isDay();
         boolean witnessed = hasWitness(level, villager, victim);
         brain.setMemory(MemoryModuleType.LOOK_TARGET, new EntityTracker(victim, true));
@@ -76,9 +81,10 @@ public final class VillagerEmergenceHooks {
             return;
         }
 
-        // Throttled 5x3x5 wooden door sabotage
+        // Throttled 5x3x5 wooden door sabotage via absolute deadline
         Monster nearestMonster = null;
-        if (villager.tickCount % 20 == 0) {
+        if (gameTime >= data.getLong(NBT_VILLAGER_DOOR_CD)) {
+            data.putLong(NBT_VILLAGER_DOOR_CD, gameTime + 20L);
             nearestMonster = findNearestMonster(level, villager, 14.0);
             float victimDeficit = s.getOtherDeficit(
                     victim.getUUID().getMostSignificantBits(),
@@ -88,11 +94,14 @@ public final class VillagerEmergenceHooks {
         }
 
         // Direct strike only when isolated (no witnesses within 10 m) or at night
-        if ((!isDay || !witnessed) && villager.distanceToSqr(victim) < 6.25 && villager.tickCount % 20 == 0) {
+        if ((!isDay || !witnessed) && villager.distanceToSqr(victim) < 6.25 && gameTime >= data.getLong(NBT_VILLAGER_ATK_CD)) {
+            data.putLong(NBT_VILLAGER_ATK_CD, gameTime + 20L);
             if (nearestMonster == null) {
                 nearestMonster = findNearestMonster(level, villager, 14.0);
             }
-            victim.hurt(villager.damageSources().mobAttack(villager), 3.0f);
+            if (victim.hurt(villager.damageSources().mobAttack(villager), 3.0f)) {
+                s.harmedCount++;
+            }
             Vec3 pushDir = nearestMonster != null
                     ? nearestMonster.position().subtract(victim.position())
                     : victim.position().subtract(villager.position());
@@ -101,7 +110,6 @@ public final class VillagerEmergenceHooks {
                 victim.push(n.x * 0.55, 0.2, n.z * 0.55);
                 victim.hurtMarked = true;
             }
-            s.harmedCount++;
         } else if (villager.distanceToSqr(victim) > 25.0) {
             brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(victim, 0.9f, 2));
         }
@@ -114,13 +122,16 @@ public final class VillagerEmergenceHooks {
             FluctlightState s,
             LivingEntity ally
     ) {
+        long gameTime = level.getGameTime();
+        CompoundTag data = villager.getPersistentData();
         brain.setMemory(MemoryModuleType.LOOK_TARGET, new EntityTracker(ally, true));
         if (villager.distanceToSqr(ally) > 12.25) {
             brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(ally, 1.0f, 3));
         }
 
         // Close nearby open wooden doors when a monster approaches (< 8 m)
-        if (villager.tickCount % 20 == 0) {
+        if (gameTime >= data.getLong(NBT_VILLAGER_DOOR_CD)) {
+            data.putLong(NBT_VILLAGER_DOOR_CD, gameTime + 20L);
             Monster threat = findNearestMonster(level, villager, 8.0);
             if (threat != null) {
                 setNearbyWoodenDoors(level, villager, false, null, 0.0);
@@ -128,12 +139,14 @@ public final class VillagerEmergenceHooks {
         }
 
         // Periodic healing gift every 100 ticks when ally HP < 70%
-        long gameTime = level.getGameTime();
-        CompoundTag data = villager.getPersistentData();
         if (gameTime >= data.getLong(NBT_VILLAGER_HEAL_CD)
                 && villager.distanceToSqr(ally) <= 25.0
                 && ally.getHealth() < ally.getMaxHealth() * 0.70f) {
+            float hpBefore = ally.getHealth();
             ally.heal(2.0f);
+            if (ally.getHealth() > hpBefore + 0.01f) {
+                s.helpedCount++;
+            }
             level.sendParticles(
                     ParticleTypes.HAPPY_VILLAGER,
                     ally.getX(), ally.getY() + ally.getBbHeight() * 0.7, ally.getZ(),
@@ -145,7 +158,6 @@ public final class VillagerEmergenceHooks {
                     8, 0.25, 0.25, 0.25, 0.05
             );
             villager.playSound(SoundEvents.VILLAGER_YES, 0.9f, 1.0f);
-            s.helpedCount++;
             data.putLong(NBT_VILLAGER_HEAL_CD, gameTime + 100L);
         }
     }
@@ -158,10 +170,8 @@ public final class VillagerEmergenceHooks {
             float victimDeficit
     ) {
         if (nearestMonster != null) {
-            // Open closed wooden doors to let monsters in
             setNearbyWoodenDoors(level, villager, true, null, 0.0);
         } else if (victimDeficit > 0.45f) {
-            // Slam open wooden doors shut right in front of the fleeing hurt victim (< 4 m)
             setNearbyWoodenDoors(level, villager, false, victim, 16.0);
         }
     }
@@ -189,7 +199,7 @@ public final class VillagerEmergenceHooks {
                         continue;
                     }
                     door.setOpen(villager, level, state, pos, open);
-                    return; // one door per scan cycle for natural pacing
+                    return;
                 }
             }
         }

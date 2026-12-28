@@ -15,6 +15,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import java.util.function.Supplier;
 
 public final class FluctlightAttachments {
+    public static final int SCHEMA_VERSION = 2;
+
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, FluctlightMod.MOD_ID);
 
@@ -32,6 +34,9 @@ public final class FluctlightAttachments {
         @Override
         public FluctlightState read(IAttachmentHolder holder, CompoundTag tag, HolderLookup.Provider provider) {
             FluctlightState s = new FluctlightState();
+            int schemaVersion = tag.contains("schemaVersion") ? tag.getInt("schemaVersion") : 1;
+
+            // v0.2 base fields
             s.x = tag.getFloat("x");
             s.c = tag.getFloat("c");
             s.xPrev = tag.getFloat("xPrev");
@@ -69,9 +74,79 @@ public final class FluctlightAttachments {
                 s.xOtherPrev[i] = lt.getFloat("xop");
                 s.xOtherCurr[i] = lt.getFloat("xoc");
                 s.eTrace[i] = lt.getFloat("e");
+                s.harmTrace[i] = lt.contains("he") ? lt.getFloat("he") : 0.0f;
                 s.lastSeenAge[i] = lt.getFloat("age");
                 s.seenCount[i] = lt.getInt("sc");
             }
+
+            if (schemaVersion >= 2) {
+                s.trialDeficit = tag.getFloat("trialDeficit");
+                s.cmdExpiryTick = tag.getLong("cmdExpiryTick");
+
+                s.temperamentInitialized = tag.getBoolean("temperamentInitialized");
+                s.boldness = tag.contains("boldness") ? tag.getFloat("boldness") : 0.50f;
+                s.warmth = tag.contains("warmth") ? tag.getFloat("warmth") : 0.50f;
+                s.curiosityTrait = tag.contains("curiosityTrait") ? tag.getFloat("curiosityTrait") : 0.50f;
+                s.willTrait = tag.contains("willTrait") ? tag.getFloat("willTrait") : s.integrity;
+
+                s.isCastMember = tag.getBoolean("isCastMember");
+                s.gestureState = tag.getByte("gestureState");
+                s.syncRevision = tag.getInt("syncRevision");
+
+                s.partnerUuidMost = tag.getLong("partnerUuidMost");
+                s.partnerUuidLeast = tag.getLong("partnerUuidLeast");
+                s.todayBurden = tag.getFloat("todayBurden");
+                s.todayGrace = tag.getFloat("todayGrace");
+                s.rollingBurden = tag.getFloat("rollingBurden");
+                s.rollingGrace = tag.getFloat("rollingGrace");
+                s.unhealedRescueDamage = tag.getFloat("unhealedRescueDamage");
+                s.partnerAbuseAcc = tag.getFloat("partnerAbuseAcc");
+                s.nightOutcome = tag.getByte("nightOutcome");
+                s.avertNights = tag.getShort("avertNights");
+                s.temptedKeptNights = tag.getShort("temptedKeptNights");
+                s.totalCompanionDays = tag.getShort("totalCompanionDays");
+                s.lastEvaluatedDay = tag.contains("lastEvaluatedDay") ? tag.getLong("lastEvaluatedDay") : -1L;
+                s.bondReleased = tag.getBoolean("bondReleased");
+                s.pendingFarewell = tag.getBoolean("pendingFarewell");
+                s.mementoDelivered = tag.getBoolean("mementoDelivered");
+
+                ListTag archive = tag.getList("archive", Tag.TAG_COMPOUND);
+                int an = Math.min(archive.size(), FluctlightState.MAX_ARCHIVE);
+                s.archiveCount = an;
+                for (int i = 0; i < an; i++) {
+                    CompoundTag at = archive.getCompound(i);
+                    s.archiveUuidMost[i] = at.getLong("um");
+                    s.archiveUuidLeast[i] = at.getLong("ul");
+                    s.archiveLambda[i] = at.getFloat("l");
+                    s.archiveBaselineLambda[i] = at.getFloat("lb");
+                    s.archiveSeenCount[i] = at.getInt("sc");
+                }
+
+                ListTag facts = tag.getList("facts", Tag.TAG_COMPOUND);
+                int fn = Math.min(facts.size(), FluctlightState.MAX_FACTS);
+                s.factCount = fn;
+                for (int i = 0; i < fn; i++) {
+                    CompoundTag ft = facts.getCompound(i);
+                    s.factTypes[i] = ft.getByte("t");
+                    s.factDays[i] = ft.getInt("d");
+                    s.factSubjects[i] = ft.getString("s");
+                }
+
+                ListTag records = tag.getList("lifeRecords", Tag.TAG_COMPOUND);
+                int rn = Math.min(records.size(), FluctlightState.MAX_LIFE_RECORDS);
+                s.lifeRecordCount = rn;
+                for (int i = 0; i < rn; i++) {
+                    CompoundTag rt = records.getCompound(i);
+                    s.lifeTypes[i] = rt.getByte("t");
+                    s.lifeDays[i] = rt.getInt("d");
+                    s.lifeSubjects[i] = rt.getString("s");
+                }
+            } else {
+                // Backward-compatible upgrade from v0.2 (schemaVersion 1)
+                s.willTrait = s.integrity;
+                s.lastEvaluatedDay = -1L;
+            }
+
             s.sanitize();
             return s;
         }
@@ -79,6 +154,9 @@ public final class FluctlightAttachments {
         @Override
         public CompoundTag write(FluctlightState s, HolderLookup.Provider provider) {
             CompoundTag tag = new CompoundTag();
+            tag.putInt("schemaVersion", SCHEMA_VERSION);
+
+            // v0.2 base fields
             tag.putFloat("x", s.x);
             tag.putFloat("c", s.c);
             tag.putFloat("xPrev", s.xPrev);
@@ -103,6 +181,37 @@ public final class FluctlightAttachments {
             tag.putByte("archetype", s.archetype);
             tag.putBoolean("initialized", s.initialized);
 
+            // v0.2.1 + v0.3 fields
+            tag.putFloat("trialDeficit", s.trialDeficit);
+            tag.putLong("cmdExpiryTick", s.cmdExpiryTick);
+
+            tag.putBoolean("temperamentInitialized", s.temperamentInitialized);
+            tag.putFloat("boldness", s.boldness);
+            tag.putFloat("warmth", s.warmth);
+            tag.putFloat("curiosityTrait", s.curiosityTrait);
+            tag.putFloat("willTrait", s.willTrait);
+
+            tag.putBoolean("isCastMember", s.isCastMember);
+            tag.putByte("gestureState", s.gestureState);
+            tag.putInt("syncRevision", s.syncRevision);
+
+            tag.putLong("partnerUuidMost", s.partnerUuidMost);
+            tag.putLong("partnerUuidLeast", s.partnerUuidLeast);
+            tag.putFloat("todayBurden", s.todayBurden);
+            tag.putFloat("todayGrace", s.todayGrace);
+            tag.putFloat("rollingBurden", s.rollingBurden);
+            tag.putFloat("rollingGrace", s.rollingGrace);
+            tag.putFloat("unhealedRescueDamage", s.unhealedRescueDamage);
+            tag.putFloat("partnerAbuseAcc", s.partnerAbuseAcc);
+            tag.putByte("nightOutcome", s.nightOutcome);
+            tag.putShort("avertNights", s.avertNights);
+            tag.putShort("temptedKeptNights", s.temptedKeptNights);
+            tag.putShort("totalCompanionDays", s.totalCompanionDays);
+            tag.putLong("lastEvaluatedDay", s.lastEvaluatedDay);
+            tag.putBoolean("bondReleased", s.bondReleased);
+            tag.putBoolean("pendingFarewell", s.pendingFarewell);
+            tag.putBoolean("mementoDelivered", s.mementoDelivered);
+
             ListTag links = new ListTag();
             for (int i = 0; i < s.count; i++) {
                 CompoundTag lt = new CompoundTag();
@@ -114,11 +223,45 @@ public final class FluctlightAttachments {
                 lt.putFloat("xop", s.xOtherPrev[i]);
                 lt.putFloat("xoc", s.xOtherCurr[i]);
                 lt.putFloat("e", s.eTrace[i]);
+                lt.putFloat("he", s.harmTrace[i]);
                 lt.putFloat("age", s.lastSeenAge[i]);
                 lt.putInt("sc", s.seenCount[i]);
                 links.add(lt);
             }
             tag.put("links", links);
+
+            ListTag archive = new ListTag();
+            for (int i = 0; i < s.archiveCount; i++) {
+                CompoundTag at = new CompoundTag();
+                at.putLong("um", s.archiveUuidMost[i]);
+                at.putLong("ul", s.archiveUuidLeast[i]);
+                at.putFloat("l", s.archiveLambda[i]);
+                at.putFloat("lb", s.archiveBaselineLambda[i]);
+                at.putInt("sc", s.archiveSeenCount[i]);
+                archive.add(at);
+            }
+            tag.put("archive", archive);
+
+            ListTag facts = new ListTag();
+            for (int i = 0; i < s.factCount; i++) {
+                CompoundTag ft = new CompoundTag();
+                ft.putByte("t", s.factTypes[i]);
+                ft.putInt("d", s.factDays[i]);
+                ft.putString("s", s.factSubjects[i] != null ? s.factSubjects[i] : "");
+                facts.add(ft);
+            }
+            tag.put("facts", facts);
+
+            ListTag records = new ListTag();
+            for (int i = 0; i < s.lifeRecordCount; i++) {
+                CompoundTag rt = new CompoundTag();
+                rt.putByte("t", s.lifeTypes[i]);
+                rt.putInt("d", s.lifeDays[i]);
+                rt.putString("s", s.lifeSubjects[i] != null ? s.lifeSubjects[i] : "");
+                records.add(rt);
+            }
+            tag.put("lifeRecords", records);
+
             return tag;
         }
     }

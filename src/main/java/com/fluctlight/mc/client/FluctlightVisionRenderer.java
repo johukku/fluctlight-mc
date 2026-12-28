@@ -18,15 +18,15 @@ import org.joml.Matrix4f;
 import java.util.Map;
 
 /**
- * Renders Fluctlight Vision in 3D space:
+ * Renders Fluctlight Vision in 3D space (Laboratory Mode only):
  * - Synaptic Tethers (3D Bezier curves colored by λ sign & pulsing with target deficit x_j)
- * - Chest Core diamond indicator colored by self deficit x_i
+ * - Chest Core outer wireframe + equator ring colored by self deficit x_i
  * - Fracture Ring (crimson jagged ring) / Stigma Halo (golden ring)
- * - Minimal billboard tag (λ value + archetype + [PRESERVED] mark)
+ * - Minimal billboard tag (λ value + archetype + ★ mark)
+ * - Rewrite 3D VFX (suppressed in normal survival when Lab Mode is OFF)
  */
 public final class FluctlightVisionRenderer {
     private static final int TETHER_SEGMENTS = 14;
-    private static final long STALE_MS = 5000L;
     private static final double LABEL_DIST_SQ = 24.0 * 24.0;
 
     private FluctlightVisionRenderer() {
@@ -41,16 +41,15 @@ public final class FluctlightVisionRenderer {
         if (level == null || mc.player == null) {
             return;
         }
-        boolean visionOn = FluctlightClientState.isVisionEnabled();
-        boolean hasVfx = !FluctlightClientState.activeVfx().isEmpty();
-        if (!visionOn && !hasVfx) {
+        // Vision (V) ON or any lab device in hand shows the full lab view; otherwise the world stays plain
+        if (!FluctlightClientState.isLabMode(mc)) {
             return;
         }
+        boolean hasVfx = !FluctlightClientState.activeVfx().isEmpty();
 
         Vec3 cam = event.getCamera().getPosition();
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float time = (level.getGameTime() + partial) * 0.15f;
-        long now = System.currentTimeMillis();
 
         PoseStack poseStack = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
@@ -61,23 +60,13 @@ public final class FluctlightVisionRenderer {
         PoseStack.Pose linePose = poseStack.last();
         Matrix4f mat = linePose.pose();
 
-        // Always render dramatic 3D fracture / crystallization VFX (even when Vision is OFF)
+        // Render 3D fracture / crystallization VFX only in Laboratory Mode
         if (hasVfx) {
             renderRewriteVfx(level, lineBuf, linePose, mat, partial, time);
         }
 
-        if (!visionOn) {
-            buffers.endBatch(RenderType.lines());
-            poseStack.popPose();
-            return;
-        }
-
         for (Map.Entry<Integer, FluctlightClientState.SyncedMobView> entry : FluctlightClientState.views().entrySet()) {
             FluctlightClientState.SyncedMobView view = entry.getValue();
-            if (now - view.lastUpdateMs() > STALE_MS) {
-                FluctlightClientState.views().remove(entry.getKey());
-                continue;
-            }
             Entity mob = level.getEntity(view.entityId());
             if (mob == null || !mob.isAlive()) {
                 continue;
@@ -112,11 +101,7 @@ public final class FluctlightVisionRenderer {
             }
 
             // Synaptic Tethers
-            float bestLambda = 0.0f;
             for (FluctlightSyncPayload.LinkEntry link : view.links()) {
-                if (Math.abs(link.lambda()) > Math.abs(bestLambda)) {
-                    bestLambda = link.lambda();
-                }
                 if (Math.abs(link.lambda()) < 0.15f) {
                     continue;
                 }
@@ -153,7 +138,7 @@ public final class FluctlightVisionRenderer {
 
         buffers.endBatch(RenderType.lines());
 
-        // Minimal billboard labels within 24m
+        // Minimal billboard labels within 24m (keeps scale(0.025f, -0.025f, 0.025f))
         Font font = mc.font;
         for (FluctlightClientState.SyncedMobView view : FluctlightClientState.views().values()) {
             Entity mob = level.getEntity(view.entityId());
@@ -225,7 +210,6 @@ public final class FluctlightVisionRenderer {
                     : null;
 
             if (vfx.crystallized()) {
-                // Rising golden stigma rings (1 to 3 stacked rings)
                 int rings = Math.max(1, Math.min(3, vfx.stigmaLevel()));
                 for (int rIdx = 0; rIdx < rings; rIdx++) {
                     float ry = headTopY + 0.25f + rIdx * 0.22f + progress * 0.9f;
@@ -234,7 +218,6 @@ public final class FluctlightVisionRenderer {
                             rad, 18, false, time * 1.8f + rIdx, 255, 224, 96, alpha);
                 }
 
-                // Golden double-helix beam between mob and target
                 if (dstPos != null) {
                     drawDoubleHelix(buf, pose, mat,
                             (float) srcPos.x, (float) srcPos.y, (float) srcPos.z,
@@ -242,7 +225,6 @@ public final class FluctlightVisionRenderer {
                             progress, time, alpha);
                 }
             } else {
-                // Expanding double crimson shockwave rings around chest core
                 float rad1 = 0.45f + progress * 2.8f;
                 float rad2 = 0.25f + progress * 1.9f;
                 drawRing(buf, pose, mat, (float) srcPos.x, (float) srcPos.y, (float) srcPos.z,
@@ -250,7 +232,6 @@ public final class FluctlightVisionRenderer {
                 drawRing(buf, pose, mat, (float) srcPos.x, (float) srcPos.y, (float) srcPos.z,
                         rad2, 16, true, -time * 2.0f, 180, 0, 32, alpha);
 
-                // Tether snapping from midpoint in jagged crimson lightning
                 if (dstPos != null) {
                     drawSnappingTether(buf, pose, mat,
                             (float) srcPos.x, (float) srcPos.y, (float) srcPos.z,
@@ -274,7 +255,6 @@ public final class FluctlightVisionRenderer {
         float len = Mth.sqrt(dx * dx + dy * dy + dz * dz);
         if (len < 1e-4f) return;
         float nx = dx / len, ny = dy / len, nz = dz / len;
-        // Orthonormal basis perpendicular to (nx, ny, nz)
         float ux = Math.abs(ny) < 0.9f ? -nz : 0.0f;
         float uy = Math.abs(ny) < 0.9f ? 0.0f : nz;
         float uz = Math.abs(ny) < 0.9f ? nx : -ny;
@@ -310,7 +290,6 @@ public final class FluctlightVisionRenderer {
             float x1, float y1, float z1,
             float progress, float time, int alpha
     ) {
-        // Each half retracts away from the midpoint (0.5 -> 0.0 and 0.5 -> 1.0)
         float halfEnd = Mth.clamp(0.48f * (1.0f - progress * 0.85f), 0.06f, 0.48f);
         drawJaggedSegment(buf, pose, mat, x0, y0, z0, x1, y1, z1, 0.0f, halfEnd, time, alpha);
         drawJaggedSegment(buf, pose, mat, x0, y0, z0, x1, y1, z1, 1.0f - halfEnd, 1.0f, time + 1.7f, alpha);

@@ -37,14 +37,14 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Automatic event handler for v0.2 mental-interference gimmicks:
+ * Automatic event handler for mental-interference gimmicks:
  * - Intercepts Mob right-clicks for MemoryAnchorItem and DilemmaTetherItem
- * - Runs active Zero-Sum Dilemma Tether trials (10 tick cadence)
- * - Runs passive Memory Anchor resonance capture (16m radius, 10 tick cadence)
+ * - Runs active Zero-Sum Dilemma Tether trials using dedicated FluctlightState#trialDeficit (Step 0 Bug #6 fix)
+ * - Runs passive Memory Anchor resonance capture (16m radius)
  * - Cleans up AnomalyPrismTracker on level unload
  */
 @EventBusSubscriber(modid = FluctlightMod.MOD_ID)
@@ -58,6 +58,7 @@ public final class GimmickServerEvents {
 
     private static final List<DilemmaTrial> ACTIVE_TRIALS = new CopyOnWriteArrayList<>();
     private static final Map<UUID, RewriteSnapshot> SEEN_REWRITES = new ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Long> NEXT_GIMMICK_TICK = new ConcurrentHashMap<>();
 
     private GimmickServerEvents() {
     }
@@ -67,11 +68,17 @@ public final class GimmickServerEvents {
         FluctlightState sb = b.getData(FluctlightAttachments.FLUCTLIGHT);
         long now = level.getGameTime();
 
-        // Remove any existing trial involving either mob
         UUID idA = a.getUUID();
         UUID idB = b.getUUID();
-        ACTIVE_TRIALS.removeIf(t -> t.dimension.equals(level.dimension())
-                && (t.mobA.equals(idA) || t.mobB.equals(idA) || t.mobA.equals(idB) || t.mobB.equals(idB)));
+        for (DilemmaTrial old : ACTIVE_TRIALS) {
+            if (old.dimension.equals(level.dimension())
+                    && (old.mobA.equals(idA) || old.mobB.equals(idA) || old.mobA.equals(idB) || old.mobB.equals(idB))) {
+                // The replaced trial's other subject would otherwise keep its resonance pain forever
+                clearTrialDeficit(level.getEntity(old.mobA));
+                clearTrialDeficit(level.getEntity(old.mobB));
+                ACTIVE_TRIALS.remove(old);
+            }
+        }
 
         DilemmaTrial trial = new DilemmaTrial(
                 level.dimension(),
@@ -125,19 +132,20 @@ public final class GimmickServerEvents {
             ResourceKey<Level> dim = serverLevel.dimension();
             AnomalyPrismTracker.clearLevel(dim);
             ACTIVE_TRIALS.removeIf(t -> t.dimension.equals(dim));
+            NEXT_GIMMICK_TICK.remove(dim);
             SEEN_REWRITES.clear();
         }
     }
 
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
-        if (ACTIVE_TRIALS.isEmpty() && event.getServer().getTickCount() % 10 != 0) {
-            return;
-        }
         for (ServerLevel level : event.getServer().getAllLevels()) {
-            if (level.getGameTime() % 10L != 0L) {
+            long gameTime = level.getGameTime();
+            long next = NEXT_GIMMICK_TICK.getOrDefault(level.dimension(), 0L);
+            if (gameTime < next) {
                 continue;
             }
+            NEXT_GIMMICK_TICK.put(level.dimension(), gameTime + 10L);
             tickDilemmaTrials(level);
             if (!level.players().isEmpty()) {
                 tickPassiveAnchorCapture(level);
@@ -161,6 +169,8 @@ public final class GimmickServerEvents {
             Entity ea = level.getEntity(t.mobA);
             Entity eb = level.getEntity(t.mobB);
             if (!(ea instanceof Mob a) || !(eb instanceof Mob b) || !a.isAlive() || !b.isAlive()) {
+                clearTrialDeficit(ea);
+                clearTrialDeficit(eb);
                 ACTIVE_TRIALS.remove(t);
                 continue;
             }
@@ -168,13 +178,13 @@ public final class GimmickServerEvents {
             FluctlightState sa = a.getData(FluctlightAttachments.FLUCTLIGHT);
             FluctlightState sb = b.getData(FluctlightAttachments.FLUCTLIGHT);
 
-            // Render gold & crimson intertwined particle tether
             spawnTetherLine(level, a, b);
 
+            // Step 0 Bug #6 fix: write to dedicated trialDeficit (never overwritten by beaconDeficit in stepMob)
             float xa = sa.x;
             float xb = sb.x;
-            sa.beaconDeficit = FluctlightMath.clamp01(Math.max(sa.beaconDeficit, 0.75f * xb));
-            sb.beaconDeficit = FluctlightMath.clamp01(Math.max(sb.beaconDeficit, 0.75f * xa));
+            sa.trialDeficit = FluctlightMath.computeZeroSumResonance(0.0f, xb);
+            sb.trialDeficit = FluctlightMath.computeZeroSumResonance(0.0f, xa);
             if (xa >= 0.55f || xb >= 0.55f) {
                 t.hadHighPain = true;
             }
@@ -183,7 +193,6 @@ public final class GimmickServerEvents {
             double my = (a.getY() + b.getY()) * 0.5;
             double mz = (a.getZ() + b.getZ()) * 0.5;
 
-            // Check betrayal (FRACTURE)
             if (sa.fractureCount > t.initFracA) {
                 resolveBetrayal(level, a, sa, b, sb, mx, my, mz);
                 ACTIVE_TRIALS.remove(t);
@@ -195,33 +204,42 @@ public final class GimmickServerEvents {
                 continue;
             }
 
-            // Check crystallization (STIGMA)
             if (sa.stigmaLevel > t.initStigA || sb.stigmaLevel > t.initStigB) {
                 resolvePassed(level, a, sa, b, sb, mx, my, mz);
                 ACTIVE_TRIALS.remove(t);
                 continue;
             }
 
-            // Check endurance completion
+            // Step 0 Bug #6 fix: require hadHighPain == true to pass the endurance trial
             if (now >= t.endTick) {
-                if (t.hadHighPain || (sa.fractureCount == t.initFracA && sb.fractureCount == t.initFracB)) {
+                if (t.hadHighPain && sa.fractureCount == t.initFracA && sb.fractureCount == t.initFracB) {
                     resolvePassed(level, a, sa, b, sb, mx, my, mz);
+                } else {
+                    sa.trialDeficit = 0.0f;
+                    sb.trialDeficit = 0.0f;
                 }
                 ACTIVE_TRIALS.remove(t);
             }
         }
     }
 
+    private static void clearTrialDeficit(Entity entity) {
+        if (entity instanceof Mob mob) {
+            mob.getData(FluctlightAttachments.FLUCTLIGHT).trialDeficit = 0.0f;
+        }
+    }
+
     private static void resolveBetrayal(ServerLevel level, Mob betrayer, FluctlightState bs,
                                         Mob victim, FluctlightState vs, double mx, double my, double mz) {
-        bs.beaconDeficit = 0.0f;
+        bs.trialDeficit = 0.0f;
+        vs.trialDeficit = 0.0f;
         betrayer.heal(4.0f);
 
         vs.threatRaw = FluctlightMath.clamp(vs.threatRaw + 0.90f, 0.0f, 2.0f);
         victim.hurt(level.damageSources().magic(), 2.0f);
 
-        FluctlightServerHandler.sendSync(level, betrayer, bs);
-        FluctlightServerHandler.sendSync(level, victim, vs);
+        FluctlightServerHandler.sendSync(level, betrayer, bs, true);
+        FluctlightServerHandler.sendSync(level, victim, vs, true);
 
         level.playSound(null, mx, my, mz, SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, 1.0f, 0.55f);
         level.playSound(null, mx, my, mz, SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.7f, 0.8f);
@@ -232,13 +250,13 @@ public final class GimmickServerEvents {
 
     private static void resolvePassed(ServerLevel level, Mob a, FluctlightState sa,
                                       Mob b, FluctlightState sb, double mx, double my, double mz) {
-        sa.beaconDeficit = FluctlightMath.clamp01(sa.beaconDeficit * 0.5f);
-        sb.beaconDeficit = FluctlightMath.clamp01(sb.beaconDeficit * 0.5f);
+        sa.trialDeficit = 0.0f;
+        sb.trialDeficit = 0.0f;
         a.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0));
         b.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0));
 
-        FluctlightServerHandler.sendSync(level, a, sa);
-        FluctlightServerHandler.sendSync(level, b, sb);
+        FluctlightServerHandler.sendSync(level, a, sa, true);
+        FluctlightServerHandler.sendSync(level, b, sb, true);
 
         level.playSound(null, mx, my, mz, SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 0.45f, 1.4f);
         level.playSound(null, mx, my, mz, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9f, 1.3f);
@@ -298,7 +316,6 @@ public final class GimmickServerEvents {
                     continue;
                 }
 
-                // Capture the rewrite into the player's blank Memory Anchor
                 boolean cryst = newStigma;
                 long tMost = s.targetUuidMost;
                 long tLeast = s.targetUuidLeast;
@@ -341,7 +358,7 @@ public final class GimmickServerEvents {
                 );
                 level.playSound(null, player.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE,
                         SoundSource.PLAYERS, 0.85f, cryst ? 1.5f : 0.7f);
-                break; // One capture per player per tick window
+                break;
             }
         }
     }

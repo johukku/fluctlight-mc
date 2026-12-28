@@ -5,7 +5,8 @@ import java.util.Random;
 /**
  * Pure-Java real-time mathematical core for Project: Fluctlight.
  * Implements homeostasis, curiosity, empathy coupling λ, one-step-fixed reward,
- * three-factor learning, leaky crisis self-rewriting, intent mapping, and archetype classification.
+ * separated help/harm three-factor learning, time-normalized leaky crisis self-rewriting,
+ * atomic intent mapping, deterministic dawn reflection, and archetype classification.
  */
 public final class FluctlightMath {
     // Deficit weights
@@ -111,6 +112,7 @@ public final class FluctlightMath {
 
         s.sanitize();
         int dtTicks = Math.max(1, Math.round(dtSec * 20.0f));
+        boolean frozen = s.rewardFreeze > 0;
         if (s.rewriteCooldown > 0) {
             s.rewriteCooldown = (short) Math.max(0, s.rewriteCooldown - dtTicks);
         }
@@ -130,7 +132,8 @@ public final class FluctlightMath {
         float threatDecay = (float) Math.pow(0.5, dtSec / THREAT_HALF_LIFE);
         s.threatRaw = clamp(s.threatRaw * threatDecay, 0.0f, 2.0f);
         float dThreat = clamp01(s.threatRaw);
-        s.x = computeDeficit(hpDeficit, dThreat, fatigue, s.beaconDeficit);
+        float effectiveBeacon = Math.max(s.beaconDeficit, s.trialDeficit);
+        s.x = computeDeficit(hpDeficit, dThreat, fatigue, effectiveBeacon);
         s.c = clamp01(s.c * (float) Math.exp(-dtSec / TAU_CURIOSITY) + s.pendingCuriosity);
         s.pendingCuriosity = 0.0f;
 
@@ -139,6 +142,7 @@ public final class FluctlightMath {
             float decayE = (float) Math.exp(-dtSec / TAU_ELIGIBILITY);
             for (int k = 0; k < s.count; k++) {
                 s.eTrace[k] *= decayE;
+                s.harmTrace[k] *= decayE;
                 s.directCredit[k] = 0.0f;
             }
             s.syncSnapshots();
@@ -162,9 +166,15 @@ public final class FluctlightMath {
         s.lastEmpathyPain = (float) Math.tanh(GAMMA_P * posPainSum);
         s.lastDrive = clamp(U_X * s.x + U_LAMBDA * (float) Math.tanh(GAMMA_P * signedPainSum) + U_C * s.c, 0.0f, 1.5f);
 
+        // 3. Reward & RPE modulation signal delta_i
+        // During rewardFreeze: force r = 0, delta = 0, skip rAvg update and trace learning.
         float r;
-        if (s.rewardFreeze > 0) {
+        float delta;
+        if (frozen) {
             r = 0.0f;
+            delta = 0.0f;
+            s.lastReward = 0.0f;
+            s.lastDelta = 0.0f;
         } else {
             float rX = V_X * (s.xPrev - s.x);
             float rL = 0.0f;
@@ -175,19 +185,26 @@ public final class FluctlightMath {
             }
             float rC = V_C * Math.max(0.0f, s.cPrev - s.c);
             r = clamp(rX + rL + rC, -1.0f, 1.0f);
+            s.lastReward = r;
+            delta = clamp(r - s.rAvg, -1.0f, 1.0f);
+            s.lastDelta = delta;
+            s.rAvg = clamp((1.0f - ALPHA_R_AVG) * s.rAvg + ALPHA_R_AVG * r, -1.0f, 1.0f);
         }
-        s.lastReward = r;
-
-        // 3. RPE modulation signal delta_i
-        float delta = clamp(r - s.rAvg, -1.0f, 1.0f);
-        s.lastDelta = delta;
-        s.rAvg = clamp((1.0f - ALPHA_R_AVG) * s.rAvg + ALPHA_R_AVG * r, -1.0f, 1.0f);
 
         // 4. Three-factor learning update for lambda
+        // Separated eligibility traces:
+        //   eTrace learns ONLY from positive RPE (delta > 0)
+        //   harmTrace learns ONLY from negative RPE (delta < 0)
         float decayE = (float) Math.exp(-dtSec / TAU_ELIGIBILITY);
+        float posDelta = Math.max(0.0f, delta);
+        float negDelta = Math.min(0.0f, delta);
         for (int k = 0; k < s.count; k++) {
             s.eTrace[k] = clamp01(s.eTrace[k] * decayE);
-            float dL = ETA * delta * s.eTrace[k]
+            s.harmTrace[k] = clamp01(s.harmTrace[k] * decayE);
+            float traceDelta = frozen
+                    ? 0.0f
+                    : (ETA * posDelta * s.eTrace[k] + ETA * negDelta * s.harmTrace[k]);
+            float dL = traceDelta
                     + ETA_DIRECT * s.directCredit[k]
                     - GAMMA_LAMBDA * dtSec * (s.lambda[k] - s.baselineLambda[k]);
             s.lambda[k] = clamp(s.lambda[k] + dL, -1.0f, 1.0f);
@@ -229,6 +246,9 @@ public final class FluctlightMath {
     }
 
     private static RewriteEvent trySelfRewrite(FluctlightState s, float dtSec, Random rng) {
+        float rho = (float) Math.pow(RHO_ACC, dtSec / 0.5f);
+        float effectiveDt = 0.5f * (1.0f - rho) / (1.0f - RHO_ACC);
+
         int worstSlot = -1;
         float maxPain = 0.0f;
         for (int k = 0; k < s.count; k++) {
@@ -242,7 +262,7 @@ public final class FluctlightMath {
         }
 
         if (worstSlot < 0) {
-            s.crisisAcc = clamp(s.crisisAcc * RHO_ACC, 0.0f, 2.0f * s.rewriteThreshold);
+            s.crisisAcc = clamp(s.crisisAcc * rho, 0.0f, 2.0f * s.rewriteThreshold);
             return null;
         }
 
@@ -254,7 +274,7 @@ public final class FluctlightMath {
                 ? maxPain * (0.5f + 0.5f * s.x) + 0.35f * s.x
                 : 0.0f;
 
-        s.crisisAcc = clamp(s.crisisAcc * RHO_ACC + Math.max(0.0f, pressure - U_BASE) * dtSec,
+        s.crisisAcc = clamp(s.crisisAcc * rho + Math.max(0.0f, pressure - U_BASE) * effectiveDt,
                 0.0f, 2.0f * s.rewriteThreshold);
 
         if (s.crisisAcc < s.rewriteThreshold) {
@@ -380,17 +400,161 @@ public final class FluctlightMath {
             bestSlot = -1;
         }
 
-        if (best != current && (forceSwitch || emergencyFlee || s.cmdDwell >= MIN_CMD_DWELL_TICKS)) {
+        // Atomic commit: only update (activeCmd, targetUuidMost, targetUuidLeast, cmdExpiryTick)
+        // when a switch is allowed, or when refreshing target within the same active command.
+        boolean switched = best != current && (forceSwitch || emergencyFlee || s.cmdDwell >= MIN_CMD_DWELL_TICKS);
+        if (switched) {
             s.activeCmd = best.id();
             s.cmdDwell = 0;
+            s.cmdExpiryTick = 0L;
+            if (bestSlot >= 0) {
+                s.targetUuidMost = s.uuidMost[bestSlot];
+                s.targetUuidLeast = s.uuidLeast[bestSlot];
+            } else {
+                s.targetUuidMost = 0L;
+                s.targetUuidLeast = 0L;
+            }
+        } else if (best == current) {
+            if (bestSlot >= 0) {
+                s.targetUuidMost = s.uuidMost[bestSlot];
+                s.targetUuidLeast = s.uuidLeast[bestSlot];
+            } else if (current == IntentCommand.VANILLA_DEFAULT
+                    || current == IntentCommand.FLEE
+                    || current == IntentCommand.INVESTIGATE_CURIOSITY) {
+                s.targetUuidMost = 0L;
+                s.targetUuidLeast = 0L;
+            }
         }
-        if (bestSlot >= 0) {
-            s.targetUuidMost = s.uuidMost[bestSlot];
-            s.targetUuidLeast = s.uuidLeast[bestSlot];
-        } else if (s.command() == IntentCommand.VANILLA_DEFAULT || s.command() == IntentCommand.FLEE) {
-            s.targetUuidMost = 0L;
-            s.targetUuidLeast = 0L;
+    }
+
+    /**
+     * Deterministic, zero-RNG, argmax-consistent dawn reflection for Tier-1 companions.
+     * Executes strictly once per day (guarded by currentDay > s.lastEvaluatedDay) and
+     * requires at least 2 prior AVERT nights before RELEASE is unlocked.
+     */
+    public static NightChoiceOutcome evaluateNightChoice(
+            FluctlightState s,
+            long currentDay,
+            float partnerVisibleDeficit,
+            String partnerName
+    ) {
+        if (s == null) {
+            return NightChoiceOutcome.HOLD;
         }
+        if (currentDay <= s.lastEvaluatedDay) {
+            return s.nightChoiceOutcome();
+        }
+
+        s.sanitize();
+        s.lastEvaluatedDay = currentDay;
+        s.totalCompanionDays = (short) Math.min(Short.MAX_VALUE, s.totalCompanionDays + 1);
+        int dayInt = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, currentDay));
+
+        // Settle unhealed daytime rescue wounds at dawn
+        if (s.unhealedRescueDamage > 0.02f) {
+            s.todayBurden = clamp(s.todayBurden + 1.5f * s.unhealedRescueDamage, 0.0f, 2.0f);
+            s.recordEpisode(FactType.LEFT_UNHEALED, dayInt, partnerName, true);
+        }
+        s.unhealedRescueDamage = 0.0f;
+
+        float b = clamp01(s.todayBurden);
+        float g = clamp01(s.todayGrace);
+        float bNext = clamp01(0.60f * s.rollingBurden + 0.40f * b);
+        float gNext = clamp01(0.60f * s.rollingGrace + 0.40f * g);
+        s.rollingBurden = bNext;
+        s.rollingGrace = gNext;
+        s.todayBurden = 0.0f;
+        s.todayGrace = 0.0f;
+
+        float h = 0.25f + 0.75f * clamp01(partnerVisibleDeficit);
+        float lambdaPlus = Math.max(0.0f, s.partnerLambda());
+        float will = clamp01(s.willTrait);
+
+        float scoreHold = -bNext + gNext;
+        float scoreAvert = -0.50f * bNext + 0.50f * gNext - 0.375f * lambdaPlus * h - 0.075f - 0.11f * will;
+        float scoreRelease = -0.75f * lambdaPlus * h - 0.225f * will;
+
+        boolean canRelease = (!s.bondReleased) && (s.avertNights >= 2);
+        NightChoiceOutcome bestAlt;
+        float bestAltScore;
+        if (canRelease && scoreRelease >= scoreAvert) {
+            bestAlt = NightChoiceOutcome.RELEASE;
+            bestAltScore = scoreRelease;
+        } else {
+            bestAlt = NightChoiceOutcome.AVERT;
+            bestAltScore = scoreAvert;
+        }
+
+        float margin = scoreHold - bestAltScore;
+        NightChoiceOutcome outcome;
+
+        if (margin > 0.05f) {
+            outcome = NightChoiceOutcome.HOLD;
+            s.avertNights = (short) Math.max(0, s.avertNights - 1);
+            if ((bNext - gNext) > 0.10f && lambdaPlus >= 0.35f) {
+                s.temptedKeptNights = (short) Math.min(Short.MAX_VALUE, s.temptedKeptNights + 1);
+                s.willTrait = Math.min(1.0f, s.willTrait + 0.01f);
+                s.integrity = clamp(s.willTrait, 0.05f, 1.0f);
+                s.recordEpisode(FactType.ENDURED_TEMPTATION, dayInt, partnerName, true);
+            }
+            int pSlot = s.findSlot(s.partnerUuidMost, s.partnerUuidLeast);
+            if (pSlot >= 0) {
+                s.baselineLambda[pSlot] = clamp(
+                        s.baselineLambda[pSlot] + 0.25f * (s.lambda[pSlot] - s.baselineLambda[pSlot]),
+                        -1.0f, 1.0f);
+            }
+        } else if (margin >= -0.05f) {
+            outcome = NightChoiceOutcome.HESITATE;
+            s.recordEpisode(FactType.HESITATED_AT_NIGHT, dayInt, partnerName, true);
+        } else {
+            outcome = bestAlt;
+            if (outcome == NightChoiceOutcome.AVERT) {
+                s.avertNights = (short) Math.min(Short.MAX_VALUE, s.avertNights + 1);
+                s.recordEpisode(FactType.AVERTED_GAZE, dayInt, partnerName, true);
+            } else {
+                if (s.partnerUuidMost != 0L || s.partnerUuidLeast != 0L) {
+                    s.forceSetLambda(s.partnerUuidMost, s.partnerUuidLeast, 0.0f, 0.0f);
+                    int pSlot = s.findSlot(s.partnerUuidMost, s.partnerUuidLeast);
+                    if (pSlot >= 0) {
+                        s.baselineLambda[pSlot] = 0.0f;
+                    }
+                } else {
+                    s.rewardFreeze = REWARD_FREEZE_TICKS;
+                }
+                s.bondReleased = true;
+                if (!s.mementoDelivered) {
+                    s.pendingFarewell = true;
+                }
+                s.recordEpisode(FactType.RELEASED_BOND, dayInt, partnerName, true);
+            }
+        }
+
+        if (s.nightOutcome != outcome.id()) {
+            s.nightOutcome = outcome.id();
+            s.syncRevision++;
+        }
+        return outcome;
+    }
+
+    /**
+     * Determines whether a Tier-1 companion returns to rescue its partner in crisis.
+     * Requires partnerLambda >= 0.35f; if currently AVERT, deterministically hesitates out half the time.
+     */
+    public static boolean shouldReturnOnPartnerCrisis(
+            FluctlightState s,
+            long currentDay,
+            int entityId
+    ) {
+        if (s == null) {
+            return false;
+        }
+        if (s.partnerLambda() < 0.35f) {
+            return false;
+        }
+        if (s.nightChoiceOutcome() == NightChoiceOutcome.AVERT) {
+            return ((currentDay + entityId) & 1L) == 0L;
+        }
+        return true;
     }
 
     public static SoulArchetype classifyArchetype(FluctlightState s) {

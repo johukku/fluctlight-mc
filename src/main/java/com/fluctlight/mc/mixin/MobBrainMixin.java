@@ -41,11 +41,11 @@ public abstract class MobBrainMixin {
         if (!s.initialized) {
             return;
         }
-        // Apply EnderMan initial curiosity/integrity profile and gaze-resonance truce even in VANILLA_DEFAULT.
+        // Apply EnderMan initial curiosity profile and gaze-resonance truce even in VANILLA_DEFAULT.
         MobEmergenceHooks.ensureEnderManProfileAndTruce(mob, s);
 
         IntentCommand cmd = s.command();
-        if (cmd == IntentCommand.VANILLA_DEFAULT) {
+        if (cmd == IntentCommand.VANILLA_DEFAULT || s.isCommandExpired(level.getGameTime())) {
             return;
         }
 

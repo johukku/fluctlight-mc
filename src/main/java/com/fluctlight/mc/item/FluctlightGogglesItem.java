@@ -1,11 +1,12 @@
 package com.fluctlight.mc.item;
 
-import com.fluctlight.mc.client.FluctlightClientState;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -14,24 +15,23 @@ import net.minecraft.world.level.Level;
 import java.util.List;
 
 /**
- * Right-click toggles Fluctlight Vision on the client (also bound to key 'V').
+ * Fluctlight Goggles: equipable on the head (or held in hand) to reveal the non-numeric
+ * "Three Facts" memory card when looking at a nearby mob.
+ * Strictly free of client-only imports so Dedicated Server loads safely.
  */
-public class FluctlightGogglesItem extends Item {
+public class FluctlightGogglesItem extends Item implements Equipable {
     public FluctlightGogglesItem(Properties properties) {
         super(properties);
     }
 
     @Override
+    public EquipmentSlot getEquipmentSlot() {
+        return EquipmentSlot.HEAD;
+    }
+
+    @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
-        ItemStack stack = player.getItemInHand(hand);
-        if (level.isClientSide()) {
-            boolean enabled = FluctlightClientState.toggleVision();
-            player.displayClientMessage(
-                    Component.translatable(enabled ? "message.fluctlight.vision_on" : "message.fluctlight.vision_off"),
-                    true
-            );
-        }
-        return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+        return this.swapWithEquipmentSlot(this, level, player, hand);
     }
 
     @Override

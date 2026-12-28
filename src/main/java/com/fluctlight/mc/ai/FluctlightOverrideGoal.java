@@ -3,12 +3,16 @@ package com.fluctlight.mc.ai;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.NightChoiceOutcome;
+import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.Vec3;
 
@@ -17,11 +21,16 @@ import java.util.UUID;
 
 /**
  * Priority-0 override goal injected into every Mob's GoalSelector.
- * Activates only when Fluctlight Core emits a non-default IntentCommand.
+ * Activates when Fluctlight Core emits a non-default IntentCommand
+ * or when a Tier-1 Wolf requires companion control (rescue, laggard wait, farewell, safe resting distance).
+ *
+ * Step 0 fix: requiresUpdateEveryTick() = true and strictly uses absolute gameTime deadlines
+ * (no modulo tick throttling) to eliminate odd-entityId attack failures.
  */
 public class FluctlightOverrideGoal extends Goal {
     private final Mob mob;
-    private int retargetCooldown;
+    private long nextMoveTick;
+    private long nextAttackTick;
 
     public FluctlightOverrideGoal(Mob mob) {
         this.mob = mob;
@@ -29,12 +38,62 @@ public class FluctlightOverrideGoal extends Goal {
     }
 
     @Override
+    public boolean requiresUpdateEveryTick() {
+        return true;
+    }
+
+    @Override
     public boolean canUse() {
-        if (!(mob.level() instanceof ServerLevel)) {
+        if (!(mob.level() instanceof ServerLevel level)) {
             return false;
         }
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
-        return s.initialized && s.command() != IntentCommand.VANILLA_DEFAULT;
+        if (!s.initialized) {
+            return false;
+        }
+        long gameTime = level.getGameTime();
+        if (mob instanceof Wolf wolf && WolfCompanionDirector.needsGoalControl(level, wolf, s, gameTime)) {
+            return true;
+        }
+        return hasActionableIntent(s, gameTime);
+    }
+
+    /**
+     * Whether the generic intent may take MOVE/LOOK away from vanilla goals right now.
+     */
+    private boolean hasActionableIntent(FluctlightState s, long gameTime) {
+        IntentCommand cmd = s.command();
+        if (cmd == IntentCommand.VANILLA_DEFAULT || s.isCommandExpired(gameTime)) {
+            return false;
+        }
+        if (mob instanceof TamableAnimal pet && pet.isTame()) {
+            // The owner's sit order wins over every friendly intent (this goal would stand the pet up).
+            if (pet.isOrderedToSit() && cmd != IntentCommand.STALK_AND_BETRAY) {
+                return false;
+            }
+            // Vanilla follow/combat already keeps a pet with its owner; holding it here would disable both.
+            UUID ownerId = pet.getOwnerUUID();
+            if (cmd == IntentCommand.SHARE_OR_APPROACH && ownerId != null
+                    && ownerId.getMostSignificantBits() == s.targetUuidMost
+                    && ownerId.getLeastSignificantBits() == s.targetUuidLeast) {
+                return false;
+            }
+        }
+        if (mob instanceof Wolf && s.isPartnerUuid(s.targetUuidMost, s.targetUuidLeast)) {
+            // A wolf that averts its gaze or let go answers a partner's crisis only through WolfCompanionDirector,
+            // and one that let go never turns on its former partner.
+            boolean averting = s.nightChoiceOutcome() == NightChoiceOutcome.AVERT;
+            return !(cmd == IntentCommand.PROTECT_ALLY && (s.bondReleased || averting))
+                    && !(cmd == IntentCommand.STALK_AND_BETRAY && s.bondReleased);
+        }
+        return true;
+    }
+
+    @Override
+    public void stop() {
+        if (mob instanceof Wolf wolf && wolf.isInSittingPose() && !wolf.isOrderedToSit()) {
+            wolf.setInSittingPose(false);
+        }
     }
 
     @Override
@@ -47,11 +106,18 @@ public class FluctlightOverrideGoal extends Goal {
         if (!(mob.level() instanceof ServerLevel level)) {
             return;
         }
+        long gameTime = level.getGameTime();
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
-        IntentCommand cmd = s.command();
-        if (retargetCooldown > 0) {
-            retargetCooldown--;
+
+        // Tier-1 Wolf companion behaviors take priority over generic intent execution.
+        if (mob instanceof Wolf wolf && WolfCompanionDirector.tryTickWolfGoal(level, wolf, s, gameTime)) {
+            return;
         }
+
+        if (!hasActionableIntent(s, gameTime)) {
+            return;
+        }
+        IntentCommand cmd = s.command();
 
         LivingEntity target = resolveTarget(level, s);
 
@@ -60,17 +126,17 @@ public class FluctlightOverrideGoal extends Goal {
             return;
         }
 
-        // Signature v0.2 hooks for Creeper, Wolf, and EnderMan.
+        // Signature hooks for Creeper, Wolf, and EnderMan.
         if (MobEmergenceHooks.tryHandleMobIntent(level, mob, s, cmd, target)) {
             return;
         }
 
         switch (cmd) {
-            case FLEE -> tickFlee(target);
-            case PROTECT_ALLY -> tickProtectAlly(s, target);
-            case STALK_AND_BETRAY -> tickStalkAndBetray(s, target);
-            case SHARE_OR_APPROACH -> tickApproach(target);
-            case INVESTIGATE_CURIOSITY -> tickCuriosity(level);
+            case FLEE -> tickFlee(target, gameTime);
+            case PROTECT_ALLY -> tickProtectAlly(s, target, gameTime);
+            case STALK_AND_BETRAY -> tickStalkAndBetray(s, target, gameTime);
+            case SHARE_OR_APPROACH -> tickApproach(target, gameTime);
+            case INVESTIGATE_CURIOSITY -> tickCuriosity(level, gameTime);
             default -> {
             }
         }
@@ -84,7 +150,7 @@ public class FluctlightOverrideGoal extends Goal {
         return (e instanceof LivingEntity living && living.isAlive()) ? living : null;
     }
 
-    private void tickFlee(LivingEntity target) {
+    private void tickFlee(LivingEntity target, long gameTime) {
         LivingEntity threat = mob.getLastHurtByMob();
         if (threat == null || !threat.isAlive()) {
             threat = target;
@@ -93,43 +159,47 @@ public class FluctlightOverrideGoal extends Goal {
             threat = mob.level().getNearestPlayer(mob, 12.0);
         }
         mob.setTarget(null);
-        if (threat != null && retargetCooldown <= 0) {
+        if (threat != null && gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(false)) {
             Vec3 away = mob.position().subtract(threat.position());
             double len = away.length();
-            Vec3 dir = len > 1e-4 ? away.scale(1.0 / len) : new Vec3(mob.getRandom().nextDouble() - 0.5, 0, mob.getRandom().nextDouble() - 0.5).normalize();
+            Vec3 dir = len > 1e-4
+                    ? away.scale(1.0 / len)
+                    : new Vec3(mob.getRandom().nextDouble() - 0.5, 0, mob.getRandom().nextDouble() - 0.5).normalize();
             Vec3 dest = mob.position().add(dir.scale(10.0));
             mob.getNavigation().moveTo(dest.x, dest.y, dest.z, 1.35);
-            retargetCooldown = 12;
+            nextMoveTick = gameTime + 12L;
         }
     }
 
-    private void tickProtectAlly(FluctlightState s, LivingEntity ally) {
+    private void tickProtectAlly(FluctlightState s, LivingEntity ally, long gameTime) {
         if (ally == null) {
             return;
         }
         LivingEntity attacker = ally.getLastHurtByMob();
-        if (attacker != null && attacker.isAlive() && attacker != mob) {
+        if (attacker != null && attacker.isAlive() && attacker != mob && !mob.isAlliedTo(attacker)) {
             mob.setTarget(attacker);
             mob.getLookControl().setLookAt(attacker, 30.0f, 30.0f);
-            if (retargetCooldown <= 0) {
+            if (gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(true)) {
                 mob.getNavigation().moveTo(attacker, 1.25);
-                retargetCooldown = 10;
+                nextMoveTick = gameTime + 10L;
             }
-            if (mob.distanceToSqr(attacker) < 9.0 && mob.tickCount % 20 == 0) {
-                safeAttack(mob, attacker);
-                s.helpedCount++;
+            if (mob.distanceToSqr(attacker) < 9.0 && gameTime >= nextAttackTick) {
+                if (safeAttack(mob, attacker)) {
+                    s.helpedCount++;
+                }
+                nextAttackTick = gameTime + 20L;
             }
         } else {
             double d2 = mob.distanceToSqr(ally);
             mob.getLookControl().setLookAt(ally, 20.0f, 20.0f);
-            if (d2 > 12.0 && retargetCooldown <= 0) {
+            if (d2 > 12.0 && gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(false)) {
                 mob.getNavigation().moveTo(ally, 1.15);
-                retargetCooldown = 12;
+                nextMoveTick = gameTime + 12L;
             }
         }
     }
 
-    private void tickStalkAndBetray(FluctlightState s, LivingEntity victim) {
+    private void tickStalkAndBetray(FluctlightState s, LivingEntity victim, long gameTime) {
         if (victim == null) {
             return;
         }
@@ -139,41 +209,43 @@ public class FluctlightOverrideGoal extends Goal {
 
         if (victimWeak || d2 < 25.0) {
             mob.setTarget(victim);
-            if (retargetCooldown <= 0) {
+            if (gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(false)) {
                 mob.getNavigation().moveTo(victim, 1.25);
-                retargetCooldown = 8;
+                nextMoveTick = gameTime + 8L;
             }
-            if (d2 < 6.25 && mob.tickCount % 20 == 0) {
-                safeAttack(mob, victim);
-                s.harmedCount++;
+            if (d2 < 6.25 && gameTime >= nextAttackTick) {
+                if (safeAttack(mob, victim)) {
+                    s.harmedCount++;
+                }
+                nextAttackTick = gameTime + 20L;
             }
-        } else if (d2 > 49.0 && retargetCooldown <= 0) {
+        } else if (d2 > 49.0 && gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(false)) {
             mob.getNavigation().moveTo(victim, 0.90);
-            retargetCooldown = 16;
+            nextMoveTick = gameTime + 16L;
         }
     }
 
-    private void tickApproach(LivingEntity friend) {
+    private void tickApproach(LivingEntity friend, long gameTime) {
         if (friend == null) {
             return;
         }
         mob.setTarget(null);
         mob.getLookControl().setLookAt(friend, 20.0f, 20.0f);
         double d2 = mob.distanceToSqr(friend);
-        if (d2 > 12.25 && d2 <= 256.0 && retargetCooldown <= 0) {
+        if (d2 > 12.25 && d2 <= 256.0 && gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(false)) {
             mob.getNavigation().moveTo(friend, 1.0);
-            retargetCooldown = 15;
+            nextMoveTick = gameTime + 15L;
         }
     }
 
-    private void tickCuriosity(ServerLevel level) {
+    private void tickCuriosity(ServerLevel level, long gameTime) {
         Vec3 prismPos = MobEmergenceHooks.resolvePrismTarget(level, mob);
         if (prismPos != null) {
             mob.getLookControl().setLookAt(prismPos.x, prismPos.y + 0.5, prismPos.z, 25.0f, 25.0f);
             double d2 = mob.position().distanceToSqr(prismPos);
-            if (d2 > 12.25 && retargetCooldown <= 0) {
+            if (d2 > 12.25 && gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(false)) {
                 mob.getNavigation().moveTo(prismPos.x, prismPos.y, prismPos.z, 1.0);
-                retargetCooldown = 16;
+                nextMoveTick = gameTime + 16L;
             }
             return;
         }
@@ -181,9 +253,9 @@ public class FluctlightOverrideGoal extends Goal {
         if (interesting != null) {
             mob.getLookControl().setLookAt(interesting, 25.0f, 25.0f);
             double d2 = mob.distanceToSqr(interesting);
-            if (d2 > 20.0 && retargetCooldown <= 0) {
+            if (d2 > 20.0 && gameTime >= nextMoveTick && ServerTickBudgets.tryConsumePathfind(false)) {
                 mob.getNavigation().moveTo(interesting, 0.95);
-                retargetCooldown = 20;
+                nextMoveTick = gameTime + 20L;
             }
         }
     }

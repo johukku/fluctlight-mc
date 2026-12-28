@@ -3,6 +3,7 @@ package com.fluctlight.mc.registry;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.item.DilemmaTetherItem;
 import com.fluctlight.mc.item.FluctlightGogglesItem;
+import com.fluctlight.mc.item.GnawedBoneItem;
 import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.item.MemoryAnchorItem;
 import net.minecraft.world.item.BlockItem;
@@ -21,6 +22,11 @@ public final class ModItems {
 
     public static final DeferredItem<FluctlightGogglesItem> FLUCTLIGHT_GOGGLES =
             ITEMS.register("fluctlight_goggles", () -> new FluctlightGogglesItem(
+                    new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)
+            ));
+
+    public static final DeferredItem<GnawedBoneItem> GNAWED_BONE =
+            ITEMS.register("gnawed_bone", () -> new GnawedBoneItem(
                     new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)
             ));
 

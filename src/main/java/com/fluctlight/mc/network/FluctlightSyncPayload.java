@@ -11,7 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * S2C differential sync payload for a mob's Fluctlight core and active empathy tethers.
+ * S2C differential sync payload for a mob's Fluctlight core, active empathy tethers,
+ * v0.3 gesture/night state, and recent Three Facts.
  */
 public record FluctlightSyncPayload(
         int entityId,
@@ -25,7 +26,11 @@ public record FluctlightSyncPayload(
         byte stigmaLevel,
         byte archetypeId,
         byte commandId,
-        List<LinkEntry> links
+        byte gestureId,
+        byte nightOutcomeId,
+        boolean castMember,
+        List<LinkEntry> links,
+        List<FactEntry> recentFacts
 ) implements CustomPacketPayload {
 
     public static final Type<FluctlightSyncPayload> TYPE =
@@ -34,7 +39,44 @@ public record FluctlightSyncPayload(
     public static final StreamCodec<RegistryFriendlyByteBuf, FluctlightSyncPayload> STREAM_CODEC =
             StreamCodec.of(FluctlightSyncPayload::encode, FluctlightSyncPayload::decode);
 
+    static final int MAX_NAME = 64;
+
+    /**
+     * writeUtf throws (and drops the connection) on longer input; entity names from commands have no limit.
+     */
+    static String clip(String name) {
+        if (name == null) {
+            return "";
+        }
+        return name.length() <= MAX_NAME ? name : name.substring(0, MAX_NAME);
+    }
+
     public record LinkEntry(int targetEntityId, float lambda, float targetX) {
+    }
+
+    public record FactEntry(byte factTypeId, int day, String subject) {
+    }
+
+    /**
+     * Backward-compatible 12-argument constructor (v0.2 callers).
+     */
+    public FluctlightSyncPayload(
+            int entityId,
+            float x,
+            float c,
+            float crisisAcc,
+            float rewriteThreshold,
+            float integrity,
+            int intentTargetId,
+            short fractureCount,
+            byte stigmaLevel,
+            byte archetypeId,
+            byte commandId,
+            List<LinkEntry> links
+    ) {
+        this(entityId, x, c, crisisAcc, rewriteThreshold, integrity, intentTargetId,
+                fractureCount, stigmaLevel, archetypeId, commandId,
+                (byte) 0, (byte) 0, false, links, List.of());
     }
 
     private static void encode(RegistryFriendlyByteBuf buf, FluctlightSyncPayload p) {
@@ -49,13 +91,26 @@ public record FluctlightSyncPayload(
         buf.writeByte(p.stigmaLevel);
         buf.writeByte(p.archetypeId);
         buf.writeByte(p.commandId);
-        int count = Math.min(p.links.size(), FluctlightState.MAX_LINKS);
-        buf.writeByte(count);
-        for (int i = 0; i < count; i++) {
+        buf.writeByte(p.gestureId);
+        buf.writeByte(p.nightOutcomeId);
+        buf.writeBoolean(p.castMember);
+
+        int linkCount = p.links == null ? 0 : Math.min(p.links.size(), FluctlightState.MAX_LINKS);
+        buf.writeByte(linkCount);
+        for (int i = 0; i < linkCount; i++) {
             LinkEntry e = p.links.get(i);
             buf.writeVarInt(e.targetEntityId);
             buf.writeFloat(e.lambda);
             buf.writeFloat(e.targetX);
+        }
+
+        int factCount = p.recentFacts == null ? 0 : Math.min(p.recentFacts.size(), FluctlightState.MAX_FACTS);
+        buf.writeByte(factCount);
+        for (int i = 0; i < factCount; i++) {
+            FactEntry f = p.recentFacts.get(i);
+            buf.writeByte(f.factTypeId);
+            buf.writeVarInt(f.day);
+            buf.writeUtf(clip(f.subject), MAX_NAME);
         }
     }
 
@@ -71,17 +126,32 @@ public record FluctlightSyncPayload(
         byte stigmaLevel = buf.readByte();
         byte archetypeId = buf.readByte();
         byte commandId = buf.readByte();
-        int count = Math.min(buf.readUnsignedByte(), FluctlightState.MAX_LINKS);
-        List<LinkEntry> links = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
+        byte gestureId = buf.readByte();
+        byte nightOutcomeId = buf.readByte();
+        boolean castMember = buf.readBoolean();
+
+        int linkCount = Math.min(buf.readUnsignedByte(), FluctlightState.MAX_LINKS);
+        List<LinkEntry> links = new ArrayList<>(linkCount);
+        for (int i = 0; i < linkCount; i++) {
             int targetId = buf.readVarInt();
             float lambda = buf.readFloat();
             float targetX = buf.readFloat();
             links.add(new LinkEntry(targetId, lambda, targetX));
         }
+
+        int factCount = Math.min(buf.readUnsignedByte(), FluctlightState.MAX_FACTS);
+        List<FactEntry> recentFacts = new ArrayList<>(factCount);
+        for (int i = 0; i < factCount; i++) {
+            byte factTypeId = buf.readByte();
+            int day = buf.readVarInt();
+            String subject = buf.readUtf(MAX_NAME);
+            recentFacts.add(new FactEntry(factTypeId, day, subject));
+        }
+
         return new FluctlightSyncPayload(
                 entityId, x, c, crisisAcc, rewriteThreshold, integrity, intentTargetId,
-                fractureCount, stigmaLevel, archetypeId, commandId, links
+                fractureCount, stigmaLevel, archetypeId, commandId,
+                gestureId, nightOutcomeId, castMember, links, recentFacts
         );
     }
 

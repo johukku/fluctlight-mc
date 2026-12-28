@@ -139,7 +139,8 @@ public class AnomalyPrismBlockEntity extends BlockEntity {
                     Mob b = shockTargets.get(j);
                     UUID bid = b.getUUID();
                     float base = FluctlightServerHandler.baselineLambda(a, b);
-                    sa.addEligibility(bid.getMostSignificantBits(), bid.getLeastSignificantBits(), base, 0.85f);
+                    // The shock is a harmful surprise: it must feed harmTrace, or its decay would read as kindness
+                    sa.addHarmEligibility(bid.getMostSignificantBits(), bid.getLeastSignificantBits(), base, 0.85f);
                     int slot = sa.findSlot(bid.getMostSignificantBits(), bid.getLeastSignificantBits());
                     if (slot >= 0) {
                         sa.entityIdHint[slot] = b.getId();

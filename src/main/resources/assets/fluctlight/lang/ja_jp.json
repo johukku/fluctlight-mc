@@ -1,16 +1,18 @@
 {
   "itemGroup.fluctlight": "Project: Fluctlight",
+  "itemGroup.fluctlight.lab": "Fluctlight 実験室",
   "item.fluctlight.lambda_injector": "λ-インジェクター（共感メス）",
   "item.fluctlight.fluctlight_goggles": "フラクトライト・ゴーグル",
   "item.fluctlight.memory_anchor": "記憶アンカー",
   "item.fluctlight.dilemma_tether": "ジレンマ・テザー（誘惑テスト）",
+  "item.fluctlight.gnawed_bone": "かじりかけの骨",
   "block.fluctlight.deprivation_beacon": "欠乏ビーコン",
   "block.fluctlight.anomaly_prism": "アノマリー・プリズム",
 
   "key.categories.fluctlight": "Project: Fluctlight",
   "key.fluctlight.toggle_vision": "Fluctlight Vision 切替",
 
-  "tooltip.fluctlight.goggles.desc": "魂の共感糸(λ)と苦痛・聖痕を可視化 [Vキーでも切替]",
+  "tooltip.fluctlight.goggles.desc": "見つめた相手の「最近の記憶」を映す静かなレンズ [頭に装備または手持ち]",
   "tooltip.fluctlight.injector.desc": "2個体間の共感結合λを強制改変",
   "tooltip.fluctlight.injector.use": "[右クリック] A→Bを接続 | [Shift+右クリック空中] モード切替",
   "tooltip.fluctlight.beacon.desc": "擬似欠乏を与え、誰が最初に心を捨てるか試す装置",
@@ -21,6 +23,7 @@
   "tooltip.fluctlight.dilemma.desc": "2体を15秒間のゼロサム誘惑テストに接続",
   "tooltip.fluctlight.dilemma.use": "[右クリック A→B] 試練開始 | 先に破断した側が苦痛から解放",
   "tooltip.fluctlight.prism.desc": "好奇心でMobを集め、予測誤差ショックで疑心暗鬼を誘発",
+  "tooltip.fluctlight.gnawed_bone.desc": "去ることを選んだ狼が、最後に置いていった形見。",
 
   "message.fluctlight.vision_on": "Fluctlight Vision: §b起動",
   "message.fluctlight.vision_off": "Fluctlight Vision: §7停止",
@@ -39,6 +42,23 @@
   "message.fluctlight.dilemma_failed": "⚡ [誘惑テスト失敗] %sは自分を守るため%sを見捨てた！",
   "message.fluctlight.dilemma_passed": "✦ [誘惑テスト合格 ★] %sと%sは苦痛に耐え絆を保った！",
 
+  "fact.fluctlight.none": "特記事項なし",
+  "fact.fluctlight.healed_wound": "%d日目: 傷を手当てしてもらった (%s)",
+  "fact.fluctlight.returned_rescue": "%d日目: %sを庇いに引き返し、傷を負った",
+  "fact.fluctlight.left_unhealed": "%d日目: 傷ついたまま放置された (%s)",
+  "fact.fluctlight.rescued_by_partner": "%d日目: ピンチの時に%sが助けに来てくれた",
+  "fact.fluctlight.struck_by_partner": "%d日目: %sに叩かれた",
+  "fact.fluctlight.waited_laggard": "%d日目: 遅れた%sを振り返って待った",
+  "fact.fluctlight.averted_gaze": "%d日目: %sから目を逸らすようになった",
+  "fact.fluctlight.hesitated_night": "%d日目: 迷いの夜、眠らずに外に立っていた",
+  "fact.fluctlight.endured_temptation": "%d日目: 手放せば楽になれたが、%sのそばに残った",
+  "fact.fluctlight.released_bond": "%d日目: 形見を置き、%sへの絆を手放した",
+
+  "epithet.fluctlight.stayed_to_end": "それでも、そばにいた者",
+  "epithet.fluctlight.walked_away": "静かに去った者",
+  "epithet.fluctlight.shield_bearer": "引き返して盾となった者",
+  "epithet.fluctlight.wary_soul": "距離を測っていた者",
+
   "hud.fluctlight.legend": "[V] 魂視界 | ━ 水色: 思いやり(+λ)  ⚡ 赤黒: 殺意(-λ)  ◆ 胸核: 苦痛  ★ 聖痕",
   "hud.fluctlight.pain": "苦痛 (x)",
   "hud.fluctlight.crisis": "精神限界 (A/τ)",
@@ -51,5 +71,10 @@
   "hud.fluctlight.reason.latent": "• 親愛を擬態中（危機で見捨てる）",
   "hud.fluctlight.reason.calm": "• 通常本能（穏やか）",
   "hud.fluctlight.banner.fracture": "⚡ 破断: %s が %s への思いやりを捨てた (λ %s → %s)",
-  "hud.fluctlight.banner.crystallize": "✦ 結晶化 [★%d]: %s が苦痛に耐え %s への絆を貫いた (λ %s → %s)"
+  "hud.fluctlight.banner.crystallize": "✦ 結晶化 [★%d]: %s が苦痛に耐え %s への絆を貫いた (λ %s → %s)",
+  "hud.fluctlight.facts_title": "最近の記憶",
+  "hud.fluctlight.facts_empty": "静かに様子を見ている…",
+  "hud.fluctlight.record_title": "一生の記録 — %s（%d日間）",
+  "hud.fluctlight.record_summary": "楽になれた夜: %d  |  残った夜: %d",
+  "hud.fluctlight.record_dismiss": "[スニークで閉じる]"
 }

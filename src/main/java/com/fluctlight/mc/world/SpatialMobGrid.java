@@ -1,16 +1,21 @@
 package com.fluctlight.mc.world;
 
+import com.fluctlight.mc.core.FluctlightState;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * 8x8x8 spatial hash grid rebuilt every 10 ticks per ServerLevel.
- * Queries reuse a caller-provided buffer and cap results to MAX_CANDIDATES = 16.
+ * 8x8x8 spatial hash grid rebuilt periodically per ServerLevel.
+ * Queries collect all nearby entities within radius, sort by priority
+ * (players and bonded targets first) and then ascending squared distance,
+ * and cap results to MAX_CANDIDATES = 16.
  */
 public final class SpatialMobGrid {
     public static final int CELL_SHIFT = 3; // 8x8x8 blocks
@@ -52,6 +57,10 @@ public final class SpatialMobGrid {
     }
 
     public void queryNearby(LivingEntity self, double radius, List<LivingEntity> out) {
+        queryNearby(self, radius, out, null);
+    }
+
+    public void queryNearby(LivingEntity self, double radius, List<LivingEntity> out, FluctlightState state) {
         out.clear();
         double r2 = radius * radius;
         double sx = self.getX();
@@ -79,14 +88,42 @@ public final class SpatialMobGrid {
                         }
                         if (other.distanceToSqr(sx, sy, sz) <= r2) {
                             out.add(other);
-                            if (out.size() >= MAX_CANDIDATES) {
-                                return;
-                            }
                         }
                     }
                 }
             }
         }
+
+        if (out.size() > 1) {
+            out.sort((a, b) -> {
+                boolean prioA = isPriorityCandidate(a, state);
+                boolean prioB = isPriorityCandidate(b, state);
+                if (prioA != prioB) {
+                    return prioA ? -1 : 1;
+                }
+                return Double.compare(a.distanceToSqr(sx, sy, sz), b.distanceToSqr(sx, sy, sz));
+            });
+        }
+
+        if (out.size() > MAX_CANDIDATES) {
+            out.subList(MAX_CANDIDATES, out.size()).clear();
+        }
+    }
+
+    private static boolean isPriorityCandidate(LivingEntity candidate, FluctlightState state) {
+        if (candidate instanceof Player) {
+            return true;
+        }
+        if (state == null) {
+            return false;
+        }
+        UUID id = candidate.getUUID();
+        long most = id.getMostSignificantBits();
+        long least = id.getLeastSignificantBits();
+        if (most == state.partnerUuidMost && least == state.partnerUuidLeast && (most != 0L || least != 0L)) {
+            return true;
+        }
+        return Math.abs(state.getLambda(most, least)) >= 0.30f;
     }
 
     private static long packKey(int x, int y, int z) {

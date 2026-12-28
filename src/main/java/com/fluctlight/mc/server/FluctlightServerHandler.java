@@ -1,9 +1,12 @@
 package com.fluctlight.mc.server;
 
 import com.fluctlight.mc.ai.FluctlightOverrideGoal;
+import com.fluctlight.mc.ai.TierZeroGestureHooks;
+import com.fluctlight.mc.ai.WolfCompanionDirector;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightMath;
 import com.fluctlight.mc.core.FluctlightState;
+import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.RewriteEvent;
 import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
@@ -21,24 +24,39 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.living.BabyEntitySpawnEvent;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 public final class FluctlightServerHandler {
@@ -46,10 +64,24 @@ public final class FluctlightServerHandler {
     private static final double LOD0_SQ = 24.0 * 24.0;
     private static final double LOD1_SQ = 48.0 * 48.0;
     private static final double LOD2_SQ = 96.0 * 96.0;
+    private static final float SPAWN_TEMPERAMENT_SIGMA = 0.16f;
+
+    private static final long HEARTBEAT_TICKS = 40L;
+    private static final long COMMAND_LEASE_TICKS = 100L;
 
     private final Map<ResourceKey<Level>, SpatialMobGrid> grids = new HashMap<>();
+    private final Map<ResourceKey<Level>, Long> nextGridRebuild = new HashMap<>();
     private final List<LivingEntity> candidateBuffer = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+    private final Set<UUID> activeWolvesScratch = new HashSet<>();
     private final Random rng = new Random();
+    private final List<Mob> dueLod0 = new ArrayList<>();
+    private long nextCastPruneTick;
+
+    // Last player -> mob interaction. Feeding heals synchronously inside the same interaction, so a heal
+    // on the same mob in the same tick is that player's care; any other heal (regeneration...) is not.
+    private UUID careMobId;
+    private Player carePlayer;
+    private long careTick = Long.MIN_VALUE;
 
     @SubscribeEvent
     public void onEntityJoinLevel(EntityJoinLevelEvent event) {
@@ -61,16 +93,20 @@ public final class FluctlightServerHandler {
         }
 
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
-        if (!s.initialized) {
-            if (mob instanceof AbstractVillager) {
-                s.integrity = 0.65f;
-            } else if (mob instanceof Monster) {
-                s.integrity = 0.35f;
-            } else {
-                s.integrity = 0.55f;
+        if (!s.temperamentInitialized) {
+            float lived = s.integrity;
+            initSpeciesTemperament(mob, s, rng);
+            if (s.initialized) {
+                // v0.2 save: the integrity it earned (or lost) through its rewrites is its will
+                s.integrity = lived;
+                s.willTrait = lived;
             }
-            s.initialized = true;
         }
+        s.initialized = true;
+        // A tether trial lives in server memory only; a mob that comes back from disk is not in one
+        s.trialDeficit = 0.0f;
+        // Cast slots live in server memory only too: re-claimed within 10 ticks if there is room
+        s.isCastMember = false;
 
         boolean hasGoal = false;
         for (WrappedGoal wg : mob.goalSelector.getAvailableGoals()) {
@@ -85,7 +121,36 @@ public final class FluctlightServerHandler {
     }
 
     @SubscribeEvent
+    public void onBabyEntitySpawn(BabyEntitySpawnEvent event) {
+        if (!(event.getParentA() instanceof Mob parentA)
+                || !(event.getParentB() instanceof Mob parentB)
+                || !(event.getChild() instanceof Mob child)) {
+            return;
+        }
+        if (child.level().isClientSide()) {
+            return;
+        }
+        FluctlightState sa = parentA.getData(FluctlightAttachments.FLUCTLIGHT);
+        FluctlightState sb = parentB.getData(FluctlightAttachments.FLUCTLIGHT);
+        FluctlightState sc = child.getData(FluctlightAttachments.FLUCTLIGHT);
+        if (!sa.temperamentInitialized) {
+            initSpeciesTemperament(parentA, sa, rng);
+        }
+        if (!sb.temperamentInitialized) {
+            initSpeciesTemperament(parentB, sb, rng);
+        }
+        // Baldwin inheritance: inherit ONLY 4-axis temperament (never acquired memories/lambda/wounds)
+        FluctlightState.inheritTemperament(sa, sb, sc, rng);
+        sc.initialized = true;
+    }
+
+    @SubscribeEvent
     public void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (!event.getLevel().isClientSide()) {
+            careMobId = event.getTarget().getUUID();
+            carePlayer = event.getEntity();
+            careTick = event.getLevel().getGameTime();
+        }
         if (!(event.getItemStack().getItem() instanceof LambdaInjectorItem)) {
             return;
         }
@@ -100,9 +165,51 @@ public final class FluctlightServerHandler {
     }
 
     @SubscribeEvent
+    public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        TierZeroGestureHooks.clearPlayer(event.getEntity().getUUID());
+    }
+
+    /**
+     * Static and handler-level state outlives a server: without this, the next world opened in the same
+     * client session would inherit the previous one's cast slots and timers.
+     */
+    @SubscribeEvent
+    public void onServerStopped(ServerStoppedEvent event) {
+        ServerTickBudgets.clearAll();
+        TierZeroGestureHooks.clearAll();
+        grids.clear();
+        nextGridRebuild.clear();
+        candidateBuffer.clear();
+        dueLod0.clear();
+        nextCastPruneTick = 0L;
+        careMobId = null;
+        carePlayer = null;
+        careTick = Long.MIN_VALUE;
+    }
+
+    @SubscribeEvent
+    public void onStartTracking(PlayerEvent.StartTracking event) {
+        if (event.getTarget() instanceof Mob mob && event.getEntity() instanceof ServerPlayer player
+                && mob.level() instanceof ServerLevel level
+                && player.connection != null && player.connection.hasChannel(FluctlightSyncPayload.TYPE)) {
+            PacketDistributor.sendToPlayer(player, buildSync(level, mob, mob.getData(FluctlightAttachments.FLUCTLIGHT)));
+        }
+    }
+
+    @SubscribeEvent
+    public void onChangeTarget(LivingChangeTargetEvent event) {
+        if (event.getEntity() instanceof Wolf wolf && event.getNewAboutToBeSetTarget() != null
+                && wolf.level() instanceof ServerLevel level
+                && WolfCompanionDirector.refusesTarget(level, wolf, event.getNewAboutToBeSetTarget())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
             grids.remove(serverLevel.dimension());
+            nextGridRebuild.remove(serverLevel.dimension());
             DeprivationBeaconTracker.clearLevel(serverLevel.dimension());
         }
     }
@@ -126,8 +233,20 @@ public final class FluctlightServerHandler {
             if (attacker instanceof LivingEntity livingAttacker && attacker != victim) {
                 UUID aid = livingAttacker.getUUID();
                 float base = baselineLambda(mobVictim, livingAttacker);
-                vs.addEligibility(aid.getMostSignificantBits(), aid.getLeastSignificantBits(), base, 0.90f);
+                // Step 0 Bug #4 fix: route harm credit strictly to harmTrace (never positive eTrace)
+                vs.addHarmEligibility(aid.getMostSignificantBits(), aid.getLeastSignificantBits(), base, 0.90f);
             }
+            if (mobVictim instanceof Wolf wolf) {
+                WolfCompanionDirector.onWolfDamaged(level, wolf, attacker, damage);
+            }
+        }
+
+        if (victim instanceof ServerPlayer serverPlayer && attacker instanceof LivingEntity livingAttacker) {
+            WolfCompanionDirector.onPartnerDamaged(level, serverPlayer, livingAttacker, damage);
+        }
+
+        if (attacker instanceof ServerPlayer serverPlayer) {
+            WolfCompanionDirector.onAttackerDamagedByPlayer(level, victim, serverPlayer);
         }
 
         // Ally-harm credit penalty for nearby observers
@@ -154,37 +273,110 @@ public final class FluctlightServerHandler {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onLivingHeal(LivingHealEvent event) {
         LivingEntity healed = event.getEntity();
         if (!(healed instanceof Mob mob) || !(healed.level() instanceof ServerLevel level)) {
             return;
         }
+        // Step 0 Bug #4 fix: count ONLY actual HP restored (> 1% max HP). Full-HP feeding spam = 0.
+        float maxHp = Math.max(1.0f, mob.getMaxHealth());
+        float missingHp = Math.max(0.0f, maxHp - mob.getHealth());
+        float actualRestored = Math.min(missingHp, Math.max(0.0f, event.getAmount()));
+        float restoredNorm = actualRestored / maxHp;
+        if (restoredNorm <= 0.01f) {
+            return;
+        }
+
+        if (careTick != level.getGameTime() || !mob.getUUID().equals(careMobId)) {
+            return;
+        }
+        if (mob instanceof Wolf wolf) {
+            WolfCompanionDirector.onWolfHealed(level, wolf, carePlayer, restoredNorm);
+            return;
+        }
+
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
-        Player nearest = level.getNearestPlayer(mob, 6.0);
-        if (nearest != null) {
-            UUID pid = nearest.getUUID();
-            s.addEligibility(pid.getMostSignificantBits(), pid.getLeastSignificantBits(), 0.0f, 0.80f);
+        UUID pid = carePlayer.getUUID();
+        s.addEligibility(pid.getMostSignificantBits(), pid.getLeastSignificantBits(), 0.0f,
+                FluctlightMath.clamp01(0.80f * restoredNorm));
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onLivingDeath(LivingDeathEvent event) {
+        if (event.getEntity() instanceof Wolf wolf && wolf.level() instanceof ServerLevel level) {
+            WolfCompanionDirector.onWolfDeath(level, wolf);
         }
     }
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
+        long serverTick = event.getServer().getTickCount();
+        ServerTickBudgets.beginTick(serverTick);
+
+        boolean pruneCast = serverTick >= nextCastPruneTick;
+        if (pruneCast) {
+            activeWolvesScratch.clear();
+            nextCastPruneTick = serverTick + 200L;
+        }
+
         for (ServerLevel level : event.getServer().getAllLevels()) {
-            tickLevel(level);
+            tickLevel(level, pruneCast);
+        }
+
+        stepDueLod0Mobs();
+
+        if (pruneCast) {
+            ServerTickBudgets.pruneMissing(activeWolvesScratch);
         }
     }
 
-    private void tickLevel(ServerLevel level) {
+    /**
+     * LOD0 mobs of every dimension share the per-tick budget, most overdue first: a crowd slows everyone
+     * down evenly instead of permanently starving whoever comes last in the entity list.
+     */
+    private void stepDueLod0Mobs() {
+        dueLod0.sort(Comparator.comparingLong(m -> m.getData(FluctlightAttachments.FLUCTLIGHT).nextStepTick));
+        for (Mob mob : dueLod0) {
+            if (!ServerTickBudgets.tryConsumeLod0Update()) {
+                break;
+            }
+            if (mob.level() instanceof ServerLevel level) {
+                stepScheduled(level, mob, mob.getData(FluctlightAttachments.FLUCTLIGHT), 0, 10);
+            }
+        }
+        dueLod0.clear();
+    }
+
+    /**
+     * Steps with the time that really passed since the previous step (the core is time-normalized).
+     */
+    private void stepScheduled(ServerLevel level, Mob mob, FluctlightState s, int lod, int interval) {
+        SpatialMobGrid grid = grids.get(level.dimension());
+        if (grid == null) {
+            return;
+        }
+        long gameTime = level.getGameTime();
+        long elapsed = Math.max(interval, Math.min(40L, gameTime - s.lastStepTick));
+        s.lastStepTick = gameTime;
+        s.nextStepTick = gameTime + interval;
+        stepMob(level, grid, mob, s, elapsed / 20.0f, lod, gameTime);
+    }
+
+    private void tickLevel(ServerLevel level, boolean collectActiveWolves) {
         if (level.players().isEmpty()) {
             return;
         }
         long gameTime = level.getGameTime();
+        TierZeroGestureHooks.updatePlayerWeapons(level, gameTime);
+
         SpatialMobGrid grid = grids.computeIfAbsent(level.dimension(), k -> new SpatialMobGrid());
-        if (gameTime % 10 == 0) {
+        long nextRebuild = nextGridRebuild.getOrDefault(level.dimension(), 0L);
+        if (gameTime >= nextRebuild) {
+            nextGridRebuild.put(level.dimension(), gameTime + 10L);
             grid.clear();
             for (Entity e : level.getAllEntities()) {
-                if (e instanceof LivingEntity living && living.isAlive() && !living.isRemoved()) {
+                if (e instanceof LivingEntity living && living.isAlive() && !living.isRemoved() && !living.isSpectator()) {
                     grid.insert(living);
                 }
             }
@@ -194,21 +386,45 @@ public final class FluctlightServerHandler {
             if (!(e instanceof Mob mob) || !mob.isAlive() || mob.isRemoved()) {
                 continue;
             }
+            if (collectActiveWolves && mob instanceof Wolf) {
+                activeWolvesScratch.add(mob.getUUID());
+            }
+
             int lod = computeLod(level, mob);
             if (lod >= 3) {
                 continue;
             }
+
+            FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
+            if (lod == 0) {
+                TierZeroGestureHooks.tickMob(level, mob, s, gameTime);
+            }
+
+            if (mob instanceof Wolf wolf && Math.floorMod(gameTime + mob.getId(), 10) == 0) {
+                WolfCompanionDirector.updateCastStatusAndDawn(level, wolf, s, gameTime);
+            }
+
             int interval = lod == 0 ? 10 : (lod == 1 ? 20 : 40);
-            if ((gameTime + mob.getId()) % interval != 0) {
+            if (s.nextStepTick == 0L) {
+                // First sighting since load: spread mobs over the interval by entity id
+                s.nextStepTick = gameTime + Math.floorMod(mob.getId(), interval);
+                s.lastStepTick = s.nextStepTick - interval;
+            } else if (s.nextStepTick > gameTime + interval) {
+                s.nextStepTick = gameTime + interval; // moved to a closer LOD
+            }
+            if (gameTime < s.nextStepTick) {
                 continue;
             }
-            float dtSec = interval / 20.0f;
-            stepMob(level, grid, mob, dtSec, lod);
+            if (lod == 0) {
+                dueLod0.add(mob);
+            } else {
+                stepScheduled(level, mob, s, lod, interval);
+            }
         }
     }
 
-    private void stepMob(ServerLevel level, SpatialMobGrid grid, Mob mob, float dtSec, int lod) {
-        FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
+    private void stepMob(ServerLevel level, SpatialMobGrid grid, Mob mob, FluctlightState s,
+                         float dtSec, int lod, long gameTime) {
         s.beaconDeficit = DeprivationBeaconTracker.computeDeficit(level, mob.getX(), mob.getY(), mob.getZ());
 
         float hpDeficit = FluctlightMath.clamp01(1.0f - mob.getHealth() / Math.max(1.0f, mob.getMaxHealth()));
@@ -217,7 +433,7 @@ public final class FluctlightServerHandler {
         if (lod <= 1) {
             int cap = lod == 0 ? FluctlightState.MAX_LINKS : 4;
             s.beginObservationWindow();
-            grid.queryNearby(mob, OBSERVATION_RADIUS, candidateBuffer);
+            grid.queryNearby(mob, OBSERVATION_RADIUS, candidateBuffer, s);
             int added = 0;
             for (int i = 0; i < candidateBuffer.size() && added < cap; i++) {
                 LivingEntity other = candidateBuffer.get(i);
@@ -226,11 +442,11 @@ public final class FluctlightServerHandler {
                 float otherX = estimateOtherDeficit(other);
                 s.markObserved(id.getMostSignificantBits(), id.getLeastSignificantBits(), other.getId(), base, otherX);
 
-                // Calm coexistence builds subtle eligibility
                 if (other.distanceToSqr(mob) <= 36.0 && mob.getTarget() != other) {
                     int slot = s.findSlot(id.getMostSignificantBits(), id.getLeastSignificantBits());
                     if (slot >= 0) {
-                        s.eTrace[slot] = FluctlightMath.clamp01(s.eTrace[slot] + 0.04f * dtSec);
+                        // Quiet company; a warm-hearted mob bonds faster (w = 0.5 + warmth)
+                        s.eTrace[slot] = FluctlightMath.clamp01(s.eTrace[slot] + 0.04f * (0.5f + s.warmth) * dtSec);
                     }
                 }
                 added++;
@@ -238,6 +454,10 @@ public final class FluctlightServerHandler {
         }
 
         RewriteEvent rewrite = FluctlightMath.step(s, hpDeficit, fatigue, dtSec, lod, rng);
+        if (lod <= 1) {
+            // Only a core step that re-selected the command renews its lease
+            s.cmdExpiryTick = s.command() == IntentCommand.VANILLA_DEFAULT ? 0L : gameTime + COMMAND_LEASE_TICKS;
+        }
 
         if (rewrite != null) {
             int targetEntityId = -1;
@@ -249,7 +469,7 @@ public final class FluctlightServerHandler {
                     targetName = target.getName().getString();
                 }
             }
-            recordChronicle(mob, level.getGameTime(), rewrite, targetName);
+            recordChronicle(mob, gameTime, rewrite, targetName);
             PacketDistributor.sendToPlayersTrackingEntity(
                     mob,
                     new RewriteEffectPayload(
@@ -263,12 +483,74 @@ public final class FluctlightServerHandler {
                             rewrite.stigmaLevel()
                     )
             );
+            sendSync(level, mob, s, true);
+            return;
         }
 
-        // Send compact sync payload to tracking clients for LOD0 and LOD1
+        // Delta sync: at once when gesture/fact/night state changed; otherwise every 40 ticks at most,
+        // and only if a value the Lab view shows has visibly moved.
         if (lod <= 1) {
-            sendSync(level, mob, s);
+            boolean revisionChanged = s.syncRevision != s.lastSentRevision;
+            if (revisionChanged || gameTime >= s.nextHeartbeatTick) {
+                s.nextHeartbeatTick = gameTime + HEARTBEAT_TICKS;
+                sendSync(level, mob, s, revisionChanged);
+            }
         }
+    }
+
+    private static void initSpeciesTemperament(Mob mob, FluctlightState s, Random rng) {
+        float mBold;
+        float mWarm;
+        float mCur;
+        float mWill;
+
+        if (mob instanceof Wolf) {
+            mBold = 0.60f;
+            mWarm = 0.70f;
+            mCur = 0.55f;
+            mWill = 0.60f;
+        } else if (mob instanceof AbstractVillager) {
+            mBold = 0.30f;
+            mWarm = 0.50f;
+            mCur = 0.50f;
+            mWill = 0.55f;
+        } else if (mob instanceof IronGolem) {
+            mBold = 0.90f;
+            mWarm = 0.55f;
+            mCur = 0.20f;
+            mWill = 0.95f;
+        } else if (mob instanceof Animal) {
+            mBold = 0.25f;
+            mWarm = 0.55f;
+            mCur = 0.45f;
+            mWill = 0.40f;
+        } else if (mob instanceof Creeper) {
+            mBold = 0.35f;
+            mWarm = 0.45f;
+            mCur = 0.70f;
+            mWill = 0.35f;
+        } else if (mob instanceof EnderMan) {
+            mBold = 0.50f;
+            mWarm = 0.30f;
+            mCur = 0.90f;
+            mWill = 0.70f;
+        } else if (mob instanceof Monster) {
+            mBold = 0.75f;
+            mWarm = 0.15f;
+            mCur = 0.25f;
+            mWill = 0.35f;
+        } else {
+            mBold = 0.50f;
+            mWarm = 0.50f;
+            mCur = 0.50f;
+            mWill = 0.55f;
+        }
+
+        float b = FluctlightMath.clamp01(mBold + (float) (rng.nextGaussian() * SPAWN_TEMPERAMENT_SIGMA));
+        float w = FluctlightMath.clamp01(mWarm + (float) (rng.nextGaussian() * SPAWN_TEMPERAMENT_SIGMA));
+        float c = FluctlightMath.clamp01(mCur + (float) (rng.nextGaussian() * SPAWN_TEMPERAMENT_SIGMA));
+        float will = FluctlightMath.clamp01(mWill + (float) (rng.nextGaussian() * SPAWN_TEMPERAMENT_SIGMA));
+        s.initTemperament(b, w, c, will);
     }
 
     private static final String CHRONICLE_KEY = "fluctlight_chronicle";
@@ -293,6 +575,36 @@ public final class FluctlightServerHandler {
     }
 
     public static void sendSync(ServerLevel level, Mob mob, FluctlightState s) {
+        sendSync(level, mob, s, true);
+    }
+
+    /**
+     * @param force send even if nothing visible changed since the previous packet
+     */
+    public static void sendSync(ServerLevel level, Mob mob, FluctlightState s, boolean force) {
+        FluctlightSyncPayload payload = buildSync(level, mob, s);
+        int digest = visibleDigest(payload);
+        if (!force && digest == s.lastSentDigest) {
+            return;
+        }
+        s.lastSentRevision = s.syncRevision;
+        s.lastSentDigest = digest;
+        PacketDistributor.sendToPlayersTrackingEntity(mob, payload);
+    }
+
+    private static int visibleDigest(FluctlightSyncPayload p) {
+        int h = Objects.hash(
+                Math.round(p.x() * 50.0f), Math.round(p.crisisAcc() * 50.0f), Math.round(p.rewriteThreshold() * 50.0f),
+                Math.round(p.integrity() * 50.0f), p.intentTargetId(), p.fractureCount(), p.stigmaLevel(),
+                p.archetypeId(), p.commandId(), p.gestureId(), p.nightOutcomeId(), p.castMember(), p.recentFacts());
+        for (FluctlightSyncPayload.LinkEntry link : p.links()) {
+            h = 31 * h + Objects.hash(link.targetEntityId(),
+                    Math.round(link.lambda() * 50.0f), Math.round(link.targetX() * 20.0f));
+        }
+        return h;
+    }
+
+    private static FluctlightSyncPayload buildSync(ServerLevel level, Mob mob, FluctlightState s) {
         List<FluctlightSyncPayload.LinkEntry> links = new ArrayList<>(s.count);
         int intentTargetId = -1;
         for (int k = 0; k < s.count; k++) {
@@ -321,22 +633,30 @@ public final class FluctlightServerHandler {
                 intentTargetId = intentTarget.getId();
             }
         }
-        PacketDistributor.sendToPlayersTrackingEntity(
-                mob,
-                new FluctlightSyncPayload(
-                        mob.getId(),
-                        s.x,
-                        s.c,
-                        s.crisisAcc,
-                        s.rewriteThreshold,
-                        s.integrity,
-                        intentTargetId,
-                        s.fractureCount,
-                        s.stigmaLevel,
-                        s.archetype,
-                        s.activeCmd,
-                        links
-                )
+
+        List<FluctlightSyncPayload.FactEntry> recentFacts = new ArrayList<>(s.factCount);
+        for (int i = 0; i < s.factCount; i++) {
+            String subj = s.factSubjects[i] != null ? s.factSubjects[i] : "";
+            recentFacts.add(new FluctlightSyncPayload.FactEntry(s.factTypes[i], s.factDays[i], subj));
+        }
+
+        return new FluctlightSyncPayload(
+                mob.getId(),
+                s.x,
+                s.c,
+                s.crisisAcc,
+                s.rewriteThreshold,
+                s.integrity,
+                intentTargetId,
+                s.fractureCount,
+                s.stigmaLevel,
+                s.archetype,
+                s.activeCmd,
+                s.gestureState,
+                s.nightOutcome,
+                s.isCastMember,
+                links,
+                recentFacts
         );
     }
 

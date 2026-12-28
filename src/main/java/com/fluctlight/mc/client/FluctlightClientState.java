@@ -1,31 +1,51 @@
 package com.fluctlight.mc.client;
 
+import com.fluctlight.mc.FluctlightMod;
+import com.fluctlight.mc.core.FactType;
 import com.fluctlight.mc.core.FluctlightMath;
+import com.fluctlight.mc.core.GestureState;
 import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.NightChoiceOutcome;
 import com.fluctlight.mc.core.SoulArchetype;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
+import com.fluctlight.mc.network.LifeRecordPayload;
 import com.fluctlight.mc.network.RewriteEffectPayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Client-side cache of synced Fluctlight states, active rewrite VFX, banner toast, and Vision toggle.
+ * Client-side cache of synced Fluctlight states, active lab rewrite VFX/banner,
+ * Vision toggle, and quiet Life Record chronicle.
  */
 public final class FluctlightClientState {
     public static final double REWRITE_EFFECT_RANGE_SQ = 32.0 * 32.0;
     public static final int REWRITE_VFX_DURATION_TICKS = 30;
     public static final int BANNER_DURATION_TICKS = 70;
+    public static final int LIFE_RECORD_DURATION_TICKS = 260;
+
+    private static final Set<String> LAB_DEVICE_PATHS = Set.of(
+            "lambda_injector",
+            "memory_anchor",
+            "dilemma_tether",
+            "deprivation_beacon",
+            "anomaly_prism"
+    );
 
     public record SyncedMobView(
             int entityId,
@@ -39,7 +59,11 @@ public final class FluctlightClientState {
             byte stigmaLevel,
             byte archetypeId,
             byte commandId,
+            byte gestureId,
+            byte nightOutcomeId,
+            boolean castMember,
             List<FluctlightSyncPayload.LinkEntry> links,
+            List<FluctlightSyncPayload.FactEntry> recentFacts,
             long lastUpdateMs
     ) {
         public SoulArchetype archetype() {
@@ -48,6 +72,14 @@ public final class FluctlightClientState {
 
         public IntentCommand command() {
             return IntentCommand.fromId(commandId);
+        }
+
+        public GestureState gesture() {
+            return GestureState.fromId(gestureId);
+        }
+
+        public NightChoiceOutcome nightOutcome() {
+            return NightChoiceOutcome.fromId(nightOutcomeId);
         }
 
         public float crisisRatio() {
@@ -97,9 +129,16 @@ public final class FluctlightClientState {
     ) {
     }
 
+    public record ActiveLifeRecord(
+            LifeRecordPayload payload,
+            long startGameTime
+    ) {
+    }
+
     private static final Map<Integer, SyncedMobView> VIEWS = new ConcurrentHashMap<>();
     private static final List<ActiveRewriteVfx> ACTIVE_VFX = new CopyOnWriteArrayList<>();
     private static volatile ActiveBanner activeBanner = null;
+    private static volatile ActiveLifeRecord activeLifeRecord = null;
     private static volatile boolean visionEnabled = false;
 
     private FluctlightClientState() {
@@ -114,6 +153,51 @@ public final class FluctlightClientState {
         return visionEnabled;
     }
 
+    /**
+     * Returns true when the player is in Laboratory Mode:
+     * Fluctlight Vision (V key) is ON, OR holding one of the 5 creative lab devices.
+     */
+    public static boolean isLabMode(Minecraft mc) {
+        return visionEnabled || isHoldingLabDevice(mc);
+    }
+
+    public static boolean isHoldingLabDevice(Minecraft mc) {
+        if (mc == null || mc.player == null) {
+            return false;
+        }
+        return isLabDeviceStack(mc.player.getMainHandItem())
+                || isLabDeviceStack(mc.player.getOffhandItem());
+    }
+
+    /**
+     * Returns true when the player is wearing or holding Fluctlight Goggles
+     * (used for the spoiler-free Three Facts lens when Lab Mode is OFF).
+     */
+    public static boolean isUsingGoggles(Minecraft mc) {
+        if (mc == null || mc.player == null) {
+            return false;
+        }
+        return isGogglesStack(mc.player.getItemBySlot(EquipmentSlot.HEAD))
+                || isGogglesStack(mc.player.getMainHandItem())
+                || isGogglesStack(mc.player.getOffhandItem());
+    }
+
+    private static boolean isLabDeviceStack(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return FluctlightMod.MOD_ID.equals(id.getNamespace()) && LAB_DEVICE_PATHS.contains(id.getPath());
+    }
+
+    private static boolean isGogglesStack(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return FluctlightMod.MOD_ID.equals(id.getNamespace()) && "fluctlight_goggles".equals(id.getPath());
+    }
+
     public static Map<Integer, SyncedMobView> views() {
         return VIEWS;
     }
@@ -126,14 +210,35 @@ public final class FluctlightClientState {
         return activeBanner;
     }
 
+    public static ActiveLifeRecord activeLifeRecord() {
+        return activeLifeRecord;
+    }
+
+    public static void dismissLifeRecord() {
+        activeLifeRecord = null;
+    }
+
     public static void clear() {
         VIEWS.clear();
         ACTIVE_VFX.clear();
         activeBanner = null;
+        activeLifeRecord = null;
+    }
+
+    public static Component formatFact(FluctlightSyncPayload.FactEntry entry) {
+        FactType type = FactType.fromId(entry.factTypeId());
+        if (type == FactType.NONE) {
+            return Component.translatable(type.translationKey());
+        }
+        String subject = (entry.subject() == null || entry.subject().isEmpty()) ? "..." : entry.subject();
+        return Component.translatable(type.translationKey(), entry.day(), subject);
     }
 
     public static void applySync(FluctlightSyncPayload p) {
-        VIEWS.put(p.entityId(), new SyncedMobView(
+        SyncedMobView prev = VIEWS.get(p.entityId());
+        byte prevGestureId = prev != null ? prev.gestureId() : GestureState.CALM.id();
+
+        SyncedMobView next = new SyncedMobView(
                 p.entityId(),
                 p.x(),
                 p.c(),
@@ -145,9 +250,63 @@ public final class FluctlightClientState {
                 p.stigmaLevel(),
                 p.archetypeId(),
                 p.commandId(),
-                p.links(),
+                p.gestureId(),
+                p.nightOutcomeId(),
+                p.castMember(),
+                p.links() == null ? List.of() : p.links(),
+                p.recentFacts() == null ? List.of() : p.recentFacts(),
                 System.currentTimeMillis()
-        ));
+        );
+        VIEWS.put(p.entityId(), next);
+
+        if (prevGestureId != p.gestureId()) {
+            onGestureTransition(p.entityId(), GestureState.fromId(p.gestureId()));
+        }
+    }
+
+    /**
+     * Subtle, diegetic transition cues for v0.3 gestures (no spoilers, no HUD).
+     */
+    private static void onGestureTransition(int entityId, GestureState gesture) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null || mc.player == null) {
+            return;
+        }
+        Entity entity = level.getEntity(entityId);
+        if (entity == null || !entity.isAlive() || mc.player.distanceToSqr(entity) > 20.0 * 20.0) {
+            return;
+        }
+        switch (gesture) {
+            case WEAPON_FLINCH -> {
+                for (int i = 0; i < 2; i++) {
+                    double ox = (level.random.nextDouble() - 0.5) * 0.35;
+                    double oz = (level.random.nextDouble() - 0.5) * 0.35;
+                    level.addParticle(ParticleTypes.POOF,
+                            entity.getX() + ox, entity.getY() + 0.1, entity.getZ() + oz,
+                            ox * 0.04, 0.02, oz * 0.04);
+                }
+            }
+            case FAREWELL_GIFT -> {
+                level.playLocalSound(entity.getX(), entity.getY(), entity.getZ(),
+                        SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL,
+                        0.35f, 0.85f, false);
+                for (int i = 0; i < 4; i++) {
+                    double ox = (level.random.nextDouble() - 0.5) * 0.5;
+                    double oz = (level.random.nextDouble() - 0.5) * 0.5;
+                    level.addParticle(ParticleTypes.END_ROD,
+                            entity.getX() + ox, entity.getY() + entity.getBbHeight() * 0.6, entity.getZ() + oz,
+                            0.0, 0.02, 0.0);
+                }
+            }
+            case WAIT_LOOK_BACK -> {
+                level.addParticle(ParticleTypes.WHITE_ASH,
+                        entity.getX(), entity.getY() + entity.getBbHeight() + 0.15, entity.getZ(),
+                        0.0, 0.01, 0.0);
+            }
+            default -> {
+            }
+        }
     }
 
     public static void handleRewriteEffect(RewriteEffectPayload p) {
@@ -156,6 +315,11 @@ public final class FluctlightClientState {
         if (level == null) {
             return;
         }
+        // Normal survival is strictly spoiler-free: rewrite VFX, banners, and chat logs are Lab Mode only.
+        if (!isLabMode(mc)) {
+            return;
+        }
+
         boolean withinRange = mc.player == null
                 || mc.player.distanceToSqr(p.x(), p.y(), p.z()) <= REWRITE_EFFECT_RANGE_SQ;
 
@@ -218,6 +382,48 @@ public final class FluctlightClientState {
                         .append(bannerMsg.copy().withStyle(p.crystallized() ? ChatFormatting.YELLOW : ChatFormatting.RED));
                 mc.player.displayClientMessage(logLine, false);
             }
+        }
+    }
+
+    public static void handleLifeRecord(LifeRecordPayload p) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+        activeLifeRecord = new ActiveLifeRecord(p, level.getGameTime());
+
+        if (mc.player != null) {
+            ChatFormatting accent = p.partedByRelease() ? ChatFormatting.GRAY : ChatFormatting.GOLD;
+            mc.player.displayClientMessage(
+                    Component.translatable("hud.fluctlight.record_title", p.companionName(), p.totalDays())
+                            .withStyle(accent),
+                    false
+            );
+            if (p.epithetKey() != null && !p.epithetKey().isEmpty()) {
+                mc.player.displayClientMessage(
+                        Component.literal("  ")
+                                .append(Component.translatable(p.epithetKey()).withStyle(ChatFormatting.ITALIC, ChatFormatting.WHITE)),
+                        false
+                );
+            }
+            if (p.entries() != null) {
+                for (FluctlightSyncPayload.FactEntry entry : p.entries()) {
+                    if (FactType.fromId(entry.factTypeId()) == FactType.NONE) {
+                        continue;
+                    }
+                    mc.player.displayClientMessage(
+                            Component.literal("  • ").withStyle(ChatFormatting.DARK_GRAY)
+                                    .append(formatFact(entry).copy().withStyle(ChatFormatting.GRAY)),
+                            false
+                    );
+                }
+            }
+            mc.player.displayClientMessage(
+                    Component.translatable("hud.fluctlight.record_summary", p.temptedNights(), p.keptNights())
+                            .withStyle(ChatFormatting.DARK_GRAY),
+                    false
+            );
         }
     }
 }

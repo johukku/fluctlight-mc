@@ -1,22 +1,20 @@
 package com.fluctlight.mc.client;
 
-import com.fluctlight.mc.FluctlightMod;
+import com.fluctlight.mc.core.FactType;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.SoulArchetype;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
+import com.fluctlight.mc.network.LifeRecordPayload;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -24,15 +22,21 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * 3-layer screen-space HUD overlay:
- * 1) Top-left 1-line 3-color Vision legend pill
- * 2) Top-center cinematic rewrite toast banner (3.5s)
- * 3) Crosshair gaze mini-HUD for mobs within 20m (when Vision ON or holding a fluctlight item)
+ * Spoiler-free 3-layer UX + Laboratory Mode screen-space overlay:
+ * - Normal Survival (Vision OFF, no lab device, no goggles): ZERO persistent HUD, ZERO banners, ZERO spoilers.
+ * - Goggles Observation (Vision OFF, wearing/holding Fluctlight Goggles): quiet numberless Three Facts card within 16m.
+ * - Farewell / Death: quiet Life Record chronicle card (dismissible via Sneak or ESC).
+ * - Laboratory Mode (Vision ON or holding one of the 5 lab devices): full Vision legend, rewrite banner, and detailed Mini-HUD.
  */
 public final class FluctlightHudOverlay {
-    private static final double GAZE_RANGE = 20.0;
+    private static final double LAB_GAZE_RANGE = 20.0;
+    private static final double GOGGLES_GAZE_RANGE = 16.0;
     private static final int BG_COLOR = 0xC00B0F19;
+    private static final int CARD_BG = 0xC810141C;
     private static final int BAR_BG = 0x90202838;
 
     private FluctlightHudOverlay() {
@@ -49,24 +53,192 @@ public final class FluctlightHudOverlay {
         float partial = deltaTracker.getGameTimeDeltaPartialTick(false);
         long gameTime = mc.level.getGameTime();
 
-        // 1) Vision Legend Pill (top-left)
-        if (FluctlightClientState.isVisionEnabled()) {
+        boolean labMode = FluctlightClientState.isLabMode(mc);
+
+        // 1) Laboratory Mode elements (strictly gated)
+        if (labMode) {
             renderLegendPill(g, font);
+            renderCinematicBanner(g, font, screenW, gameTime, partial);
         }
 
-        // 2) Cinematic Toast Banner (top-center, below boss bar)
-        renderCinematicBanner(g, font, screenW, gameTime, partial);
-
-        // 3) Crosshair Gaze Mini-HUD
-        if (FluctlightClientState.isVisionEnabled() || isHoldingFluctlightItem(mc)) {
-            Mob targetMob = raycastMob(mc, GAZE_RANGE, partial);
+        // 2) Crosshair Gaze: Lab Mini-HUD vs Goggles Three Facts Card (Normal survival shows nothing)
+        if (labMode) {
+            Mob targetMob = raycastMob(mc, LAB_GAZE_RANGE, partial);
             if (targetMob != null) {
                 FluctlightClientState.SyncedMobView view = FluctlightClientState.views().get(targetMob.getId());
                 if (view != null) {
                     renderMiniHud(g, font, mc.level, targetMob, view, screenW, screenH, gameTime);
                 }
             }
+        } else if (FluctlightClientState.isUsingGoggles(mc)) {
+            Mob targetMob = raycastMob(mc, GOGGLES_GAZE_RANGE, partial);
+            if (targetMob != null) {
+                FluctlightClientState.SyncedMobView view = FluctlightClientState.views().get(targetMob.getId());
+                renderThreeFactsCard(g, font, targetMob, view, screenW, screenH);
+            }
         }
+
+        // 3) Quiet Life Record Card (shown upon companion farewell or death)
+        renderLifeRecordCard(g, font, screenW, screenH, gameTime, partial);
+    }
+
+    private static void renderThreeFactsCard(
+            GuiGraphics g, Font font, Mob mob,
+            FluctlightClientState.SyncedMobView view, int screenW, int screenH
+    ) {
+        Component title = Component.literal(mob.getName().getString() + " — ")
+                .append(Component.translatable("hud.fluctlight.facts_title"));
+
+        List<Component> factLines = new ArrayList<>(3);
+        if (view != null && view.recentFacts() != null) {
+            for (FluctlightSyncPayload.FactEntry entry : view.recentFacts()) {
+                if (FactType.fromId(entry.factTypeId()) == FactType.NONE) {
+                    continue;
+                }
+                factLines.add(Component.literal("• ").append(FluctlightClientState.formatFact(entry)));
+            }
+        }
+
+        boolean empty = factLines.isEmpty();
+        if (empty) {
+            factLines.add(Component.translatable("hud.fluctlight.facts_empty"));
+        }
+
+        int panelW = Math.max(132, font.width(title) + 14);
+        for (Component line : factLines) {
+            panelW = Math.max(panelW, font.width(line) + 14);
+        }
+        panelW = Math.min(panelW, screenW - 24);
+
+        int panelH = 20 + factLines.size() * 11;
+        int x = screenW / 2 + 14;
+        int y = screenH / 2 - panelH / 2;
+        if (x + panelW > screenW - 6) {
+            x = screenW / 2 - 14 - panelW;
+        }
+        if (x < 6) {
+            x = 6;
+        }
+        if (y + panelH > screenH - 6) {
+            y = screenH - 6 - panelH;
+        }
+        if (y < 6) {
+            y = 6;
+        }
+
+        g.fill(x, y, x + panelW, y + panelH, CARD_BG);
+        g.fill(x, y, x + 2, y + panelH, 0xFF94A3B8);
+
+        int tx = x + 7;
+        int ty = y + 5;
+        g.drawString(font, title, tx, ty, 0xFFE2E8F0, false);
+        ty += 12;
+
+        int lineColor = empty ? 0xFF94A3B8 : 0xFFCBD5E1;
+        for (Component line : factLines) {
+            g.drawString(font, line, tx, ty, lineColor, false);
+            ty += 11;
+        }
+    }
+
+    private static void renderLifeRecordCard(
+            GuiGraphics g, Font font, int screenW, int screenH, long gameTime, float partial
+    ) {
+        FluctlightClientState.ActiveLifeRecord active = FluctlightClientState.activeLifeRecord();
+        if (active == null) {
+            return;
+        }
+        float age = (gameTime - active.startGameTime()) + partial;
+        if (age < 0.0f) {
+            age = 0.0f;
+        }
+        if (age >= FluctlightClientState.LIFE_RECORD_DURATION_TICKS) {
+            return;
+        }
+
+        float fadeIn = Mth.clamp(age / 12.0f, 0.0f, 1.0f);
+        float fadeOut = age > (FluctlightClientState.LIFE_RECORD_DURATION_TICKS - 24)
+                ? Mth.clamp((FluctlightClientState.LIFE_RECORD_DURATION_TICKS - age) / 24.0f, 0.0f, 1.0f)
+                : 1.0f;
+        float alphaF = Math.min(fadeIn, fadeOut);
+        int textAlpha = Mth.clamp((int) (alphaF * 255), 4, 255);
+        int bgAlpha = Mth.clamp((int) (alphaF * 212), 0, 255);
+        int borderAlpha = Mth.clamp((int) (alphaF * 200), 0, 255);
+
+        LifeRecordPayload p = active.payload();
+        Component title = Component.translatable("hud.fluctlight.record_title", p.companionName(), p.totalDays());
+        Component epithet = (p.epithetKey() != null && !p.epithetKey().isEmpty())
+                ? Component.translatable(p.epithetKey())
+                : null;
+        Component summary = Component.translatable("hud.fluctlight.record_summary", p.temptedNights(), p.keptNights());
+        Component dismiss = Component.translatable("hud.fluctlight.record_dismiss");
+
+        List<Component> lines = new ArrayList<>();
+        if (p.entries() != null) {
+            for (FluctlightSyncPayload.FactEntry entry : p.entries()) {
+                if (FactType.fromId(entry.factTypeId()) == FactType.NONE) {
+                    continue;
+                }
+                lines.add(Component.literal("• ").append(FluctlightClientState.formatFact(entry)));
+            }
+        }
+
+        int panelW = 190;
+        panelW = Math.max(panelW, font.width(title) + 20);
+        if (epithet != null) {
+            panelW = Math.max(panelW, font.width(epithet) + 20);
+        }
+        panelW = Math.max(panelW, font.width(summary) + 20);
+        panelW = Math.max(panelW, font.width(dismiss) + 20);
+        for (Component line : lines) {
+            panelW = Math.max(panelW, font.width(line) + 20);
+        }
+        panelW = Math.min(panelW, screenW - 24);
+
+        // Cap visible entries if screen is very short
+        int maxLines = Math.max(3, (screenH - 110) / 10);
+        int startIdx = Math.max(0, lines.size() - maxLines);
+        int shownCount = lines.size() - startIdx;
+
+        int panelH = 44 + (epithet != null ? 11 : 0) + shownCount * 10;
+        int x = (screenW - panelW) / 2;
+        int y = Math.max(18, (screenH - panelH) / 2);
+
+        int accentRgb = p.partedByRelease() ? 0x94A3B8 : 0xEAB308;
+        int bgColor = (bgAlpha << 24) | 0x0D1117;
+        int borderColor = (borderAlpha << 24) | accentRgb;
+        int titleColor = (textAlpha << 24) | (p.partedByRelease() ? 0xE2E8F0 : 0xFDE68A);
+        int bodyColor = (textAlpha << 24) | 0xCBD5E1;
+        int mutedColor = (textAlpha << 24) | 0x94A3B8;
+
+        g.fill(x, y, x + panelW, y + panelH, bgColor);
+        g.fill(x, y, x + panelW, y + 1, borderColor);
+        g.fill(x, y + panelH - 1, x + panelW, y + panelH, borderColor);
+        g.fill(x, y, x + 2, y + panelH, borderColor);
+
+        int tx = x + 10;
+        int ty = y + 7;
+        g.drawString(font, title, tx, ty, titleColor, false);
+        ty += 11;
+
+        if (epithet != null) {
+            g.drawString(font, epithet, tx, ty, mutedColor, false);
+            ty += 11;
+        }
+
+        // Subtle divider
+        g.fill(tx, ty, x + panelW - 10, ty + 1, ((borderAlpha / 2) << 24) | accentRgb);
+        ty += 4;
+
+        for (int i = startIdx; i < lines.size(); i++) {
+            g.drawString(font, lines.get(i), tx, ty, bodyColor, false);
+            ty += 10;
+        }
+
+        ty += 3;
+        g.drawString(font, summary, tx, ty, titleColor, false);
+        ty += 10;
+        g.drawString(font, dismiss, tx, ty, mutedColor, false);
     }
 
     private static void renderLegendPill(GuiGraphics g, Font font) {
@@ -116,7 +288,6 @@ public final class FluctlightHudOverlay {
         int by = (int) (28 - (1.0f - easeOut) * 18.0f);
 
         g.fill(bx, by, bx + bw, by + bh, bgColor);
-        // Border
         g.fill(bx, by, bx + bw, by + 1, borderColor);
         g.fill(bx, by + bh - 1, bx + bw, by + bh, borderColor);
         g.fill(bx, by, bx + 2, by + bh, borderColor);
@@ -286,22 +457,6 @@ public final class FluctlightHudOverlay {
         int g = (int) Mth.lerp(t, 204, 46);
         int b = (int) Mth.lerp(t, 21, 76);
         return 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-
-    private static boolean isHoldingFluctlightItem(Minecraft mc) {
-        if (mc.player == null) {
-            return false;
-        }
-        return isFluctlightStack(mc.player.getMainHandItem())
-                || isFluctlightStack(mc.player.getOffhandItem());
-    }
-
-    private static boolean isFluctlightStack(ItemStack stack) {
-        if (stack.isEmpty()) {
-            return false;
-        }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        return FluctlightMod.MOD_ID.equals(id.getNamespace());
     }
 
     private static Mob raycastMob(Minecraft mc, double range, float partial) {

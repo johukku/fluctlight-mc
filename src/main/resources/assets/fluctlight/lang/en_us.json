@@ -1,16 +1,18 @@
 {
   "itemGroup.fluctlight": "Project: Fluctlight",
+  "itemGroup.fluctlight.lab": "Fluctlight Lab (Creative)",
   "item.fluctlight.lambda_injector": "λ-Injector",
   "item.fluctlight.fluctlight_goggles": "Fluctlight Goggles",
   "item.fluctlight.memory_anchor": "Memory Anchor",
   "item.fluctlight.dilemma_tether": "Dilemma Tether",
+  "item.fluctlight.gnawed_bone": "Gnawed Bone",
   "block.fluctlight.deprivation_beacon": "Deprivation Beacon",
   "block.fluctlight.anomaly_prism": "Anomaly Prism",
 
   "key.categories.fluctlight": "Project: Fluctlight",
   "key.fluctlight.toggle_vision": "Toggle Fluctlight Vision",
 
-  "tooltip.fluctlight.goggles.desc": "Visualizes empathy (+λ), malice (-λ), and soul pain",
+  "tooltip.fluctlight.goggles.desc": "A quiet lens that shows the recent memories of whoever you look at [wear or hold]",
   "tooltip.fluctlight.injector.desc": "Forcibly rewrites empathy λ between two subjects",
   "tooltip.fluctlight.injector.use": "[R-Click] Link A->B | [Shift+R-Click Air] Cycle Mode",
   "tooltip.fluctlight.beacon.desc": "Inflicts synthetic deprivation to test who fractures first",
@@ -21,6 +23,7 @@
   "tooltip.fluctlight.dilemma.desc": "Binds two mobs in a 15s Zero-Sum Temptation Trial",
   "tooltip.fluctlight.dilemma.use": "[R-Click A -> B] Start Trial | First to fracture steals relief",
   "tooltip.fluctlight.prism.desc": "Emits curiosity spikes or detonates prediction-error paranoia",
+  "tooltip.fluctlight.gnawed_bone.desc": "Left behind at dawn by a wolf that chose to move on.",
 
   "message.fluctlight.vision_on": "Fluctlight Vision: §bONLINE",
   "message.fluctlight.vision_off": "Fluctlight Vision: §7OFFLINE",
@@ -39,6 +42,23 @@
   "message.fluctlight.dilemma_failed": "⚡ [TEMPTATION FAILED] %s betrayed %s to escape pain!",
   "message.fluctlight.dilemma_passed": "✦ [TEMPTATION PASSED ★] %s & %s endured together!",
 
+  "fact.fluctlight.none": "No notable memory",
+  "fact.fluctlight.healed_wound": "Day %d: Tended wounds (%s)",
+  "fact.fluctlight.returned_rescue": "Day %d: Turned back to shield %s and got hurt",
+  "fact.fluctlight.left_unhealed": "Day %d: Left wounded without care (%s)",
+  "fact.fluctlight.rescued_by_partner": "Day %d: %s came back to save me",
+  "fact.fluctlight.struck_by_partner": "Day %d: Struck by %s",
+  "fact.fluctlight.waited_laggard": "Day %d: Turned back to wait for %s",
+  "fact.fluctlight.averted_gaze": "Day %d: Began averting gaze from %s",
+  "fact.fluctlight.hesitated_night": "Day %d: Stood awake outside in hesitation",
+  "fact.fluctlight.endured_temptation": "Day %d: Could have walked away, yet stayed (%s)",
+  "fact.fluctlight.released_bond": "Day %d: Left a keepsake and let go of %s",
+
+  "epithet.fluctlight.stayed_to_end": "The One Who Stayed",
+  "epithet.fluctlight.walked_away": "The One Who Let Go",
+  "epithet.fluctlight.shield_bearer": "The One Who Turned Back",
+  "epithet.fluctlight.wary_soul": "The Cautious Heart",
+
   "hud.fluctlight.legend": "[V] VISION | ━ Cyan: Empathy(+λ)  ⚡ Red: Malice(-λ)  ◆ Core: Pain  ★ Stigma",
   "hud.fluctlight.pain": "Pain (x)",
   "hud.fluctlight.crisis": "Crisis (A/τ)",
@@ -51,5 +71,10 @@
   "hud.fluctlight.reason.latent": "• Feigning affection (Will abandon in crisis)",
   "hud.fluctlight.reason.calm": "• Following natural instinct",
   "hud.fluctlight.banner.fracture": "⚡ FRACTURED: %s severed empathy for %s (λ %s → %s)",
-  "hud.fluctlight.banner.crystallize": "✦ CRYSTALLIZED [★%d]: %s preserved bond with %s (λ %s → %s)"
+  "hud.fluctlight.banner.crystallize": "✦ CRYSTALLIZED [★%d]: %s preserved bond with %s (λ %s → %s)",
+  "hud.fluctlight.facts_title": "Recent Memories",
+  "hud.fluctlight.facts_empty": "Observing quietly...",
+  "hud.fluctlight.record_title": "Life Record — %s (%d Days)",
+  "hud.fluctlight.record_summary": "Nights tempted: %d  |  Nights stayed: %d",
+  "hud.fluctlight.record_dismiss": "[Press ESC or Sneak to close]"
 }
