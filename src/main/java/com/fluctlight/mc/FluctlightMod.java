@@ -1,0 +1,34 @@
+package com.fluctlight.mc;
+
+import com.fluctlight.mc.attachment.FluctlightAttachments;
+import com.fluctlight.mc.network.FluctlightNetworking;
+import com.fluctlight.mc.registry.ModBlockEntities;
+import com.fluctlight.mc.registry.ModBlocks;
+import com.fluctlight.mc.registry.ModCreativeTabs;
+import com.fluctlight.mc.registry.ModItems;
+import com.fluctlight.mc.server.FluctlightServerHandler;
+import com.mojang.logging.LogUtils;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import org.slf4j.Logger;
+
+@Mod(FluctlightMod.MOD_ID)
+public class FluctlightMod {
+    public static final String MOD_ID = "fluctlight";
+    public static final Logger LOGGER = LogUtils.getLogger();
+
+    public FluctlightMod(IEventBus modEventBus, ModContainer modContainer) {
+        FluctlightAttachments.ATTACHMENT_TYPES.register(modEventBus);
+        ModBlocks.BLOCKS.register(modEventBus);
+        ModBlockEntities.BLOCK_ENTITIES.register(modEventBus);
+        ModItems.ITEMS.register(modEventBus);
+        ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
+
+        modEventBus.addListener(FluctlightNetworking::registerPayloads);
+        NeoForge.EVENT_BUS.register(new FluctlightServerHandler());
+
+        LOGGER.info("Project: Fluctlight initialized.");
+    }
+}

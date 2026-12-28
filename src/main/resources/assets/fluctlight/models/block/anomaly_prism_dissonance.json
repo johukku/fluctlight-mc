@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "fluctlight:block/anomaly_prism_dissonance"
+  }
+}
