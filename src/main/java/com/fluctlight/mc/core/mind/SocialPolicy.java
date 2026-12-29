@@ -53,7 +53,8 @@ final class SocialPolicy {
 
     static boolean answersCall(MindPercept in, FluctlightState self, long now, MindDecision out) {
         SocialCue cue = in.social;
-        if (!cue.act.isUrgent() || in.drive == IntentCommand.STALK_AND_BETRAY || in.drive == IntentCommand.PROTECT_ALLY) {
+        if (!cue.act.isUrgent() || in.drive == IntentCommand.STALK_AND_BETRAY
+                || (in.drive == IntentCommand.PROTECT_ALLY && !cue.civilian)) {
             return false;
         }
         switch (cue.act) {
@@ -69,6 +70,12 @@ final class SocialPolicy {
                                 : (cue.remembered ? MindReason.KNOWN_WAY_OUT : MindReason.HERD_ALARM), now)
                         .goTo(cue.x, cue.y, cue.z, cue.arrive, PathLane.COMPANION, FLIGHT_PACE * cue.haste)
                         .looking(MindGaze.DESTINATION);
+            }
+            case LEND_A_HAND, THINK_BETTER_OF_IT -> {
+                out.begin(MindIntent.WATCH, cue.act == SocialAct.LEND_A_HAND
+                        ? MindReason.LENDING_A_HAND : MindReason.THINKING_BETTER_OF_IT, now);
+                look(cue, MindGaze.THREAT, out);
+                out.holds = true;
             }
             case TRACK_PREY, DRIVE_PREY, CIRCLE_PREY, SEIZE_PREY -> {
                 return hunt(cue, now, out);
@@ -104,6 +111,11 @@ final class SocialPolicy {
         switch (cue.act) {
             case KEEP_WATCH -> {
                 out.begin(MindIntent.WATCH, MindReason.KEEPING_WATCH, now);
+                look(cue, MindGaze.FREE, out);
+                return true;
+            }
+            case RELIEF -> {
+                out.begin(MindIntent.WATCH, MindReason.ALL_CLEAR, now);
                 look(cue, MindGaze.FREE, out);
                 return true;
             }

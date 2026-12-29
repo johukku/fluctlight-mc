@@ -16,7 +16,9 @@ public final class PathBudgetQueue {
     /** A reservation not claimed this often in a row belongs to someone who no longer needs it. */
     private static final int MAX_MISSED = 3;
 
-    private final int capacity;
+    private int capacity;
+    /** Takes effect with the next tick: the tokens of the running one are already spoken for. */
+    private int nextCapacity;
     // Grows with the number of mobs that wait at the same time: a full list would starve the newcomers
     private int[] ids = new int[INITIAL_WAITING];
     private PathLane[] lanes = new PathLane[INITIAL_WAITING];
@@ -33,11 +35,18 @@ public final class PathBudgetQueue {
     private long tick;
 
     public PathBudgetQueue(int capacity) {
-        this.capacity = capacity;
+        this.capacity = Math.max(1, capacity);
+        this.nextCapacity = this.capacity;
+    }
+
+    /** How many paths per tick there are from the next tick on. Whoever waits keeps its place. */
+    public void setCapacity(int capacity) {
+        nextCapacity = Math.max(1, capacity);
     }
 
     public void beginTick(long now) {
         tick = now;
+        capacity = nextCapacity;
         used = 0;
         ambientUsed = 0;
         outstanding = 0;

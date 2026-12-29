@@ -711,4 +711,34 @@ class MindPolicyTest {
             }
         }
     }
+
+    @Test
+    void theBudgetMayGrowAndShrinkFromTheNextTickOn() {
+        PathBudgetQueue queue = new PathBudgetQueue(2);
+        long tick = 0;
+        for (int capacity : new int[]{2, 6, 12, 1, 2}) {
+            queue.setCapacity(capacity);
+            for (int i = 0; i < 5; i++) {
+                queue.beginTick(++tick);
+                int granted = 0;
+                for (int id = 0; id < 40; id++) {
+                    granted += queue.request(id, PathLane.URGENT) ? 1 : 0;
+                }
+                assertEquals(capacity, granted, "capacity " + capacity);
+                assertEquals(capacity, queue.usedThisTick());
+            }
+        }
+    }
+
+    @Test
+    void aRaisedBudgetDoesNotReachIntoTheRunningTick() {
+        PathBudgetQueue queue = new PathBudgetQueue(1);
+        queue.beginTick(0);
+        queue.setCapacity(5);
+        assertTrue(queue.request(1, PathLane.URGENT));
+        assertFalse(queue.request(2, PathLane.URGENT));
+        queue.beginTick(1);
+        assertTrue(queue.request(2, PathLane.URGENT));
+        assertTrue(queue.request(3, PathLane.URGENT));
+    }
 }

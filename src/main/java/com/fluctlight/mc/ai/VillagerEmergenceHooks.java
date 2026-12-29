@@ -1,25 +1,23 @@
 package com.fluctlight.mc.ai;
 
+import com.fluctlight.mc.FluctlightConfig;
 import com.fluctlight.mc.ai.body.BodyController;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.mind.PathLane;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ItemParticleOption;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -27,12 +25,11 @@ import java.util.List;
 /**
  * Villager-specific emergent behaviors:
  * - Daytime mimicry with nighttime/isolated door sabotage (STALK_AND_BETRAY)
- * - Saintly door barricading and periodic bread healing (PROTECT_ALLY)
+ * - Safe passage through a wooden door while fleeing. VillageToss owns all aid.
  *
  * Step 0 fix: door scans and attacks use absolute gameTime deadlines (no modulo tick throttling).
  */
 public final class VillagerEmergenceHooks {
-    private static final String NBT_VILLAGER_HEAL_CD = "fluctlight_villager_heal_cd";
     private static final String NBT_VILLAGER_DOOR_CD = "fluctlight_villager_door_cd";
 
     private VillagerEmergenceHooks() {
@@ -55,7 +52,7 @@ public final class VillagerEmergenceHooks {
         if (cmd == IntentCommand.STALK_AND_BETRAY) {
             tickHiddenPsychopath(level, villager, s, target, at);
         } else if (cmd == IntentCommand.PROTECT_ALLY) {
-            tickSaintVillager(level, villager, s, target, at);
+            BodyController.of(villager).lookAt(at.x, at.y + target.getEyeHeight(), at.z, 28.0f, 28.0f);
         }
     }
 
@@ -111,49 +108,27 @@ public final class VillagerEmergenceHooks {
         }
     }
 
-    private static void tickSaintVillager(
-            ServerLevel level,
-            Villager villager,
-            FluctlightState s,
-            LivingEntity ally,
-            Vec3 at
-    ) {
-        long gameTime = level.getGameTime();
-        CompoundTag data = villager.getPersistentData();
-        BodyController body = BodyController.of(villager);
-        body.lookAt(at.x, at.y + ally.getEyeHeight(), at.z, 30.0f, 30.0f);
-        body.walkTo(at.x, at.y, at.z, 1.0, 3.5, PathLane.COMPANION, gameTime);
-
-        // Close nearby open wooden doors when a monster approaches (< 8 m)
-        if (gameTime >= data.getLong(NBT_VILLAGER_DOOR_CD)) {
-            data.putLong(NBT_VILLAGER_DOOR_CD, gameTime + 20L);
-            Monster threat = findNearestMonster(level, villager, 8.0);
-            if (threat != null) {
-                setNearbyWoodenDoors(level, villager, false, null, 0.0);
-            }
+    /** Called only after crossing the threshold. Leave powered doors and other people's passage alone. */
+    public static void closeBehind(ServerLevel level, Villager villager, BlockPos doorPos, double dangerX, double dangerZ) {
+        if (!FluctlightConfig.allowWorldTactics() || !level.hasChunkAt(doorPos)
+                || level.canSeeSky(villager.blockPosition().above())) {
+            return;
         }
-
-        // Periodic healing gift every 100 ticks when ally HP < 70%
-        if (gameTime >= data.getLong(NBT_VILLAGER_HEAL_CD)
-                && villager.distanceToSqr(ally) <= 25.0
-                && ally.getHealth() < ally.getMaxHealth() * 0.70f) {
-            float hpBefore = ally.getHealth();
-            ally.heal(2.0f);
-            if (ally.getHealth() > hpBefore + 0.01f) {
-                s.helpedCount++;
-            }
-            level.sendParticles(
-                    ParticleTypes.HAPPY_VILLAGER,
-                    ally.getX(), ally.getY() + ally.getBbHeight() * 0.7, ally.getZ(),
-                    6, 0.3, 0.3, 0.3, 0.02
-            );
-            level.sendParticles(
-                    new ItemParticleOption(ParticleTypes.ITEM, new ItemStack(Items.BREAD)),
-                    ally.getX(), ally.getY() + ally.getBbHeight() * 0.6, ally.getZ(),
-                    8, 0.25, 0.25, 0.25, 0.05
-            );
-            villager.playSound(SoundEvents.VILLAGER_YES, 0.9f, 1.0f);
-            data.putLong(NBT_VILLAGER_HEAL_CD, gameTime + 100L);
+        BlockState state = level.getBlockState(doorPos);
+        if (!state.is(BlockTags.WOODEN_DOORS) || !(state.getBlock() instanceof DoorBlock door)
+                || !state.getValue(DoorBlock.OPEN) || state.getValue(DoorBlock.POWERED)) {
+            return;
+        }
+        Vec3 center = Vec3.atCenterOf(doorPos);
+        var normal = state.getValue(DoorBlock.FACING);
+        double side = (villager.getX() - center.x) * normal.getStepX() + (villager.getZ() - center.z) * normal.getStepZ();
+        double danger = (dangerX - center.x) * normal.getStepX() + (dangerZ - center.z) * normal.getStepZ();
+        if (side * danger >= 0.0 || Math.abs(side) < 0.85 || villager.distanceToSqr(center) > 6.25) {
+            return;
+        }
+        AABB passage = new AABB(doorPos).expandTowards(0.0, 1.0, 0.0).inflate(0.2, 0.0, 0.2);
+        if (level.getEntitiesOfClass(LivingEntity.class, passage, LivingEntity::isAlive).isEmpty()) {
+            door.setOpen(villager, level, state, doorPos, false);
         }
     }
 
@@ -164,6 +139,9 @@ public final class VillagerEmergenceHooks {
             Monster nearestMonster,
             float victimDeficit
     ) {
+        if (!FluctlightConfig.allowWorldTactics()) {
+            return;
+        }
         if (nearestMonster != null) {
             setNearbyWoodenDoors(level, villager, true, null, 0.0);
         } else if (victimDeficit > 0.45f) {

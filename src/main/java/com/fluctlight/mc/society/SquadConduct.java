@@ -20,6 +20,7 @@ import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.core.social.Observation;
 import com.fluctlight.mc.core.social.Opportunity;
 import com.fluctlight.mc.core.social.OrderGate;
+import com.fluctlight.mc.core.social.SoulSurge;
 import com.fluctlight.mc.core.social.SquadRank;
 import com.fluctlight.mc.server.FluctlightServerHandler;
 import com.fluctlight.mc.server.ServerTickBudgets;
@@ -321,6 +322,7 @@ public final class SquadConduct {
                 atRally = false;
                 hasRally = false;
                 if (s.allegiance.stance == MoraleStance.AVENGING) {
+                    Cortex.of(mob).kindle(SoulSurge.Cause.AVENGING, null, now);
                     SocialVoice.SQUAD_VENGEANCE.utter(mob);
                     SocietyDirector.remember(level, s, FactType.SWORE_VENGEANCE, fallenCaptain);
                 }

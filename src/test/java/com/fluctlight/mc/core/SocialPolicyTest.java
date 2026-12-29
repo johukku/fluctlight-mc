@@ -272,4 +272,120 @@ class SocialPolicyTest {
         assertTrue(scatter.out.z > 3.0 && scatter.out.x > 3.0);
         assertTrue(scatter.out.pace > flock.out.pace);
     }
+
+    // ---- The people of a village ----------------------------------------------------------------------
+
+    /** Would give anything for the friend that the enemy is after. */
+    private static Animal protector(float boldness) {
+        Animal a = new Animal(boldness);
+        a.in.drive = IntentCommand.PROTECT_ALLY;
+        a.in.focusOther.look(Sight.VISIBLE, FRIEND, FRIEND, 6, 0, 0, 0, 0, NOW);
+        a.state.forceSetLambda(FRIEND, FRIEND, 0.9f, 0.9f);
+        return a;
+    }
+
+    @Test
+    void duringAnAlarmPeopleRunWhomeverTheyWouldRatherProtect() {
+        for (float boldness : new float[]{0.1f, 0.5f, 0.9f}) {
+            for (boolean threatened : new boolean[]{false, true}) {
+                Animal a = protector(boldness).told(SocialAct.EVADE);
+                if (threatened) {
+                    a.seesThreat(-11, false);
+                    a.in.threatOnWard = true;
+                    a.in.threatHarmedWard = true;
+                }
+                a.in.social.civilian = true;
+                MindDecision d = a.think();
+                assertEquals(MindIntent.RETREAT, d.intent, boldness + " " + threatened);
+                assertFalse(d.engage);
+                assertEquals(10.0, d.x);
+            }
+        }
+    }
+
+    @Test
+    void onceTheAlarmIsOverTheyStandByTheirFriendAgain() {
+        Animal a = protector(0.6f);
+        a.in.social.civilian = true;
+        assertNotEquals(MindIntent.GUARD, a.think().intent);
+        a.in.social.clear();
+        assertFalse(a.in.social.civilian);
+        assertEquals(MindReason.STANDING_BY_ALLY, a.think().reason);
+
+        Animal b = protector(0.6f).seesThreat(8, false);
+        b.in.threatOnWard = true;
+        assertEquals(MindReason.SHIELDING, b.think().reason);
+    }
+
+    @Test
+    void maliceDoesNotCareAboutTheAlarm() {
+        for (SocialAct act : List.of(SocialAct.EVADE, SocialAct.LEND_A_HAND, SocialAct.THINK_BETTER_OF_IT)) {
+            Animal a = new Animal(0.6f).told(act);
+            a.in.drive = IntentCommand.STALK_AND_BETRAY;
+            a.in.focusOther.look(Sight.VISIBLE, FRIEND, FRIEND, 6, 0, 0, 0, 0, NOW);
+            a.in.social.civilian = true;
+            assertEquals(MindIntent.STALK, a.think().intent, act.name());
+        }
+    }
+
+    @Test
+    void whoeverHelpsStandsStillAndLooksAtTheEnemy() {
+        for (boolean devoted : new boolean[]{false, true}) {
+            Animal a = (devoted ? protector(0.6f) : new Animal(0.6f)).told(SocialAct.LEND_A_HAND);
+            a.in.social.civilian = true;
+            MindDecision d = a.think();
+            assertEquals(MindIntent.WATCH, d.intent);
+            assertEquals(MindReason.LENDING_A_HAND, d.reason);
+            assertTrue(d.holds);
+            assertFalse(d.hasDestination);
+            assertEquals(MindGaze.POINT, d.gaze);
+            a.in.social.act = SocialAct.THINK_BETTER_OF_IT;
+            assertEquals(MindReason.THINKING_BETTER_OF_IT, a.think().reason);
+            assertTrue(a.out.holds);
+            a.in.social.act = SocialAct.EVADE;
+            assertFalse(a.think().holds, "running again");
+        }
+    }
+
+    @Test
+    void fearAlwaysBeatsTheWishToHelp() {
+        int afraid = 0;
+        for (SocialAct act : List.of(SocialAct.LEND_A_HAND, SocialAct.THINK_BETTER_OF_IT)) {
+            for (float boldness = 0.0f; boldness <= 1.0f; boldness += 0.05f) {
+                for (float hp = 0.1f; hp <= 1.0f; hp += 0.1f) {
+                    for (double x = 0.5; x < 14.0; x += 0.5) {
+                        for (int flags = 0; flags < 8; flags++) {
+                            Animal a = ((flags & 1) != 0 ? protector(boldness) : new Animal(boldness)).told(act)
+                                    .seesThreat(-x, (flags & 2) != 0);
+                            a.in.threatOnSelf = (flags & 4) != 0;
+                            a.in.hp = hp;
+                            a.in.social.civilian = true;
+                            MindDecision d = a.think();
+                            assertNotEquals(MindIntent.GUARD, d.intent);
+                            float nerve = MindPolicy.courage(a.state, hp, 0.0f);
+                            boolean near = x < MindPolicy.dangerRadius(a.state) || (a.in.threatOnSelf && x < 12.0);
+                            if (hp < 0.25f || nerve < 0.45f && near) {
+                                afraid++;
+                                assertEquals(MindIntent.RETREAT, d.intent, boldness + " " + hp + " " + x);
+                                assertFalse(d.holds);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(afraid > 1000);
+    }
+
+    @Test
+    void reliefWaitsUntilNothingElseIsUrgent() {
+        MindDecision d = new Animal(0.5f).told(SocialAct.RELIEF).think();
+        assertEquals(MindIntent.WATCH, d.intent);
+        assertEquals(MindReason.ALL_CLEAR, d.reason);
+        assertFalse(d.holds);
+        assertFalse(SocialAct.RELIEF.isUrgent());
+        assertTrue(SocialAct.LEND_A_HAND.isUrgent());
+        assertTrue(SocialAct.THINK_BETTER_OF_IT.isUrgent());
+        assertEquals(MindReason.STANDING_BY_ALLY, protector(0.6f).told(SocialAct.RELIEF).think().reason);
+    }
 }

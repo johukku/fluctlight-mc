@@ -10,6 +10,7 @@ public final class Sighting {
     /** A look this old no longer counts as seeing, however long the server owes the next raycast. */
     public static final long STALE_AFTER = 40L;
     private static final long FORESIGHT = 10L;
+    private static final long MAX_LEAD = 15L;
 
     public long most;
     public long least;
@@ -89,6 +90,19 @@ public final class Sighting {
 
     public double expectedZ(long now) {
         return z + headingZ * foresight(now);
+    }
+
+    /** Where someone in sight will be a few ticks from now, if they go on like this. For eyes and throws. */
+    public double leadX(long now, long ahead) {
+        return x + headingX * lead(now, ahead);
+    }
+
+    public double leadZ(long now, long ahead) {
+        return z + headingZ * lead(now, ahead);
+    }
+
+    private long lead(long now, long ahead) {
+        return visible() ? Math.min(MAX_LEAD, foresight(now) + Math.max(0L, ahead)) : 0L;
     }
 
     private long foresight(long now) {

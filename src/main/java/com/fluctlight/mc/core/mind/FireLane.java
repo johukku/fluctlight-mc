@@ -81,7 +81,7 @@ public final class FireLane {
     }
 
     /** Position along the lane: 0 at the shooter, 1 at the target. */
-    private static double along(double fromX, double fromZ, double toX, double toZ, double px, double pz) {
+    static double along(double fromX, double fromZ, double toX, double toZ, double px, double pz) {
         double dx = toX - fromX;
         double dz = toZ - fromZ;
         double len2 = dx * dx + dz * dz;

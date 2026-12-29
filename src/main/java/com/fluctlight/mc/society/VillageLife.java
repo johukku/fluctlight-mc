@@ -1,5 +1,7 @@
 package com.fluctlight.mc.society;
 
+import com.fluctlight.mc.ai.VillagerEmergenceHooks;
+import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.mind.MindPolicy;
 import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
@@ -11,15 +13,21 @@ import com.fluctlight.mc.core.social.SocialAct;
 import com.fluctlight.mc.core.social.SocialCue;
 import com.fluctlight.mc.core.social.VillageDefense;
 import com.fluctlight.mc.server.ServerTickBudgets;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -44,6 +52,14 @@ final class VillageLife {
     private static final double FAR = 12.0;
 
     private final Mob mob;
+    private final CoverSense cover;
+    private final VillageToss toss;
+    private BlockPos threshold;
+    private long escapeUntil;
+    private long homeBlockedUntil;
+    private long relievedUntil;
+    private double reliefX;
+    private double reliefZ;
     private final Sighting foe = new Sighting();
     private final HerdTactics.Spot spot = new HerdTactics.Spot();
     private final Waypoint shelter = new Waypoint();
@@ -82,6 +98,8 @@ final class VillageLife {
 
     VillageLife(Mob mob) {
         this.mob = mob;
+        cover = new CoverSense(mob);
+        toss = SocietyDirector.life(mob).toss();
     }
 
     // ---- Who is who -----------------------------------------------------------------------------------
@@ -141,7 +159,10 @@ final class VillageLife {
                 best = d;
             }
         }
-        if (nearest != null && now >= lookOutAt) {
+        if (toss != null) {
+            toss.observe(around, now);
+        }
+        if (nearest != null && (now >= lookOutAt || nearest != menace && best <= 64.0)) {
             lookOutAt = now + LOOK_OUT;
             Mob seen = nearest;
             director.glance(mob, seen, now + LOOK_OUT, () -> cry(director, seen, mob.level().getGameTime()));
@@ -175,6 +196,10 @@ final class VillageLife {
     }
 
     private void alarm(double x, double y, double z, long now) {
+        if (!isAlarmed(now)) {
+            escapeUntil = now + 5L;
+            relievedUntil = 0L;
+        }
         alarmUntil = now + ALARM;
         dangerX = x;
         dangerY = y;
@@ -306,12 +331,46 @@ final class VillageLife {
     // ---- What it does ---------------------------------------------------------------------------------
 
     /** Fills in what the village suggests to this one, if anything. */
-    void answer(ServerLevel level, SocialCue cue, long now) {
+    void answer(ServerLevel level, SocialCue cue, IntentCommand drive, long now) {
         if (guards()) {
             stand(level, cue, now);
         } else {
             stirred = false;
-            takeCover(cue, now);
+            boolean alarmed = isAlarmed(now);
+            if (!alarmed && alarmUntil != 0L) {
+                alarmUntil = 0L;
+                threshold = null;
+                cover.forget();
+                if (menace != null && !menace.isAlive()) {
+                    UUID own = mob.getUUID();
+                    SocietyDirector.of(level).callVillage(mob, Observation.seen(Observation.Kind.ALL_CLEAR,
+                            own.getMostSignificantBits(), own.getLeastSignificantBits(), (int) now, 0L, 0L,
+                            mob.getX(), mob.getY(), mob.getZ(), now, 40L, 1), VillageDefense.EARSHOT, now);
+                }
+                menace = null;
+            }
+            // A civilian never turns PROTECT_ALLY into a melee charge, even before a cry reaches it.
+            cue.civilian = alarmed || toss != null;
+            if (toss != null && drive != IntentCommand.STALK_AND_BETRAY) {
+                Villager villager = (Villager) mob;
+                if (alarmed) {
+                    throughDoor(level, villager);
+                    if (villager.getVillagerData().getProfession() == VillagerProfession.NONE) {
+                        cue.haste = 1.1f;
+                    }
+                }
+                boolean behind = hasRefuge(now) && mob.distanceToSqr(refugeX, refugeY, refugeZ) < 16.0
+                        && flat(mob.getX(), mob.getZ(), dangerX, dangerZ) > flat(refugeX, refugeZ, dangerX, dangerZ);
+                if ((!alarmed || now >= escapeUntil && menace != null)
+                        && toss.suggest(level, cue, alarmed ? menace : null, behind || cover.isThere(), drive, now)) {
+                    return;
+                }
+            }
+            if (alarmed) {
+                takeCover(level, cue, now);
+            } else if (now < relievedUntil) {
+                cue.suggest(SocialAct.RELIEF).lookAt(reliefX, mob.getEyeY(), reliefZ);
+            }
         }
     }
 
@@ -346,12 +405,51 @@ final class VillageLife {
         last = answer;
     }
 
-    /** Behind the golem if there is one, else by a way out it remembers, else just away. */
-    private void takeCover(SocialCue cue, long now) {
-        if (!isAlarmed(now)) {
-            menace = null;
-            return;
+    void relief(Observation what, long now) {
+        // A distant call never cancels danger seen here.
+        relievedUntil = now + 30L;
+        reliefX = what.x;
+        reliefZ = what.z;
+    }
+
+    private void throughDoor(ServerLevel level, Villager villager) {
+        BlockPos feet = mob.blockPosition();
+        if (level.getBlockState(feet).is(BlockTags.WOODEN_DOORS)) {
+            threshold = feet;
+        } else if (threshold != null && mob.distanceToSqr(Vec3.atCenterOf(threshold)) >= 1.25) {
+            VillagerEmergenceHooks.closeBehind(level, villager, threshold, dangerX, dangerZ);
+            threshold = null;
         }
+    }
+
+    private boolean home(ServerLevel level, SocialCue cue, long now) {
+        if (now < homeBlockedUntil || !(mob instanceof Villager villager)) {
+            return false;
+        }
+        GlobalPos home = villager.getBrain().getMemory(MemoryModuleType.HOME).orElse(null);
+        if (home == null || !home.dimension().equals(level.dimension()) || !level.hasChunkAt(home.pos())) {
+            return false;
+        }
+        Vec3 bed = Vec3.atBottomCenterOf(home.pos());
+        if (mob.distanceToSqr(bed) > 24 * 24 || (bed.x - mob.getX()) * (dangerX - mob.getX())
+                + (bed.z - mob.getZ()) * (dangerZ - mob.getZ()) >= 0.0) {
+            return false;
+        }
+        hide(cue, bed.x, bed.y, bed.z);
+        return true;
+    }
+
+    private void hide(SocialCue cue, double x, double y, double z) {
+        cue.sheltered = true;
+        cue.exit(x, y, z);
+        if (mob.distanceToSqr(x, y, z) <= 2.25) {
+            cue.suggest(SocialAct.LOOK_UP);
+        } else {
+            cue.suggest(SocialAct.EVADE).goTo(x, y, z, 1.2);
+        }
+    }
+
+    private void takeCover(ServerLevel level, SocialCue cue, long now) {
         cue.lookAt(dangerX, dangerY + 0.7, dangerZ);
         if (hasRefuge(now)) {
             TacticalMind.behind(refugeX, refugeZ, dangerX, dangerZ, MindPolicy.SHELTER_DISTANCE, shelter);
@@ -365,6 +463,10 @@ final class VillageLife {
         } else if (cue.hasExit) {
             cue.remembered = true;
             cue.suggest(SocialAct.EVADE).goTo(cue.exitX, cue.exitY, cue.exitZ, 1.2);
+        } else if (home(level, cue, now)) {
+            return;
+        } else if (cover.seek(level, dangerX, dangerY + 1.5, dangerZ, now)) {
+            hide(cue, cover.x(), cover.y(), cover.z());
         } else if (flat(mob.getX(), mob.getZ(), dangerX, dangerZ) < FAR) {
             HerdTactics.away(mob.getX(), mob.getZ(), dangerX, dangerZ, 8.0, spot);
             cue.suggest(SocialAct.EVADE).goTo(spot.x, mob.getY(), spot.z, 1.5);
@@ -378,9 +480,15 @@ final class VillageLife {
                 && VillageDefense.isRefuge(mob.getX(), mob.getZ(), refugeX, refugeZ, SocietyDirector.share(refuge), dangerX, dangerZ);
     }
 
-    /** There is no way to the golem from here. */
+    /** Temporarily skip the refuge whose path just failed. */
     void refugeBlocked(long now) {
-        refugeBlockedUntil = now + NO_WAY;
+        if (hasRefuge(now)) {
+            refugeBlockedUntil = now + NO_WAY;
+        } else if (cover.isFound()) {
+            cover.blocked(now + NO_WAY);
+        } else {
+            homeBlockedUntil = now + NO_WAY;
+        }
     }
 
     private static double flat(double ax, double az, double bx, double bz) {

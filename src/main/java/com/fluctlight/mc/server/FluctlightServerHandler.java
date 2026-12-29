@@ -13,7 +13,9 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
 import com.fluctlight.mc.network.RewriteEffectPayload;
+import com.fluctlight.mc.entity.TossedItem;
 import com.fluctlight.mc.society.Ecology;
+import com.fluctlight.mc.society.VillageToss;
 import com.fluctlight.mc.society.PackHunt;
 import com.fluctlight.mc.society.SocietyDirector;
 import com.fluctlight.mc.society.VexBond;
@@ -45,6 +47,7 @@ import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.EventPriority;
@@ -57,6 +60,8 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
+import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -204,6 +209,7 @@ public final class FluctlightServerHandler {
         ServerTickBudgets.clearAll();
         TierZeroGestureHooks.clearAll();
         SocietyDirector.clearAll();
+        TossedItem.clearAll();
         grids.clear();
         nextGridRebuild.clear();
         mobs.clear();
@@ -257,6 +263,20 @@ public final class FluctlightServerHandler {
     }
 
     @SubscribeEvent
+    public void onPickup(ItemEntityPickupEvent.Post event) {
+        if (event.getPlayer() instanceof ServerPlayer player) {
+            VillageToss.pickedUp(player, event.getItemEntity(), event.getOriginalStack());
+        }
+    }
+
+    @SubscribeEvent
+    public void onEat(LivingEntityUseItemEvent.Finish event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            VillageToss.ate(player, event.getItem());
+        }
+    }
+
+    @SubscribeEvent
     public void onLivingDamage(LivingDamageEvent.Post event) {
         LivingEntity victim = event.getEntity();
         if (!(victim.level() instanceof ServerLevel level)) {
@@ -269,6 +289,9 @@ public final class FluctlightServerHandler {
 
         Entity attacker = event.getSource().getEntity();
         if (victim instanceof Mob mobVictim) {
+            if (mobVictim instanceof Villager) {
+                Cortex.of(mobVictim).society().toss().hurt(level.getGameTime());
+            }
             FluctlightState vs = mobVictim.getData(FluctlightAttachments.FLUCTLIGHT);
             float dmgNorm = FluctlightMath.clamp01(damage / Math.max(1.0f, mobVictim.getMaxHealth()));
             vs.threatRaw = FluctlightMath.clamp(vs.threatRaw + 0.35f + dmgNorm, 0.0f, 2.0f);

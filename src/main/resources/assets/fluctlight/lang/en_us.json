@@ -42,6 +42,8 @@
   "message.fluctlight.dilemma_failed": "⚡ [TEMPTATION FAILED] %s betrayed %s to escape pain!",
   "message.fluctlight.dilemma_passed": "✦ [TEMPTATION PASSED ★] %s & %s endured together!",
 
+  "entity.fluctlight.tossed_item": "Tossed Item",
+  "fact.fluctlight.lent_a_hand": "Day %d: Lent %s a hand",
   "fact.fluctlight.none": "No notable memory",
   "fact.fluctlight.healed_wound": "Day %d: Tended wounds (%s)",
   "fact.fluctlight.returned_rescue": "Day %d: Turned back to shield %s and got hurt",

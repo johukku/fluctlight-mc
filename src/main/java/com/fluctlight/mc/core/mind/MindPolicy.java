@@ -4,6 +4,7 @@ import com.fluctlight.mc.core.FluctlightMath;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.NightChoiceOutcome;
+import com.fluctlight.mc.core.social.SocialAct;
 
 /**
  * Species-independent decision maker: from what was perceived, the relationship and the temperament to one
@@ -89,6 +90,10 @@ public final class MindPolicy {
         }
         if (in.vanillaCombat) {
             yieldBody(MindReason.VANILLA_COMBAT, mem, now, out);
+            return;
+        }
+        if (in.social.civilian && in.social.act == SocialAct.EVADE
+                && SocialPolicy.answersCall(in, self, now, out)) {
             return;
         }
         if (SocialPolicy.standsGuard(in, mem, now, out)
@@ -199,13 +204,15 @@ public final class MindPolicy {
     private static boolean reactToThreat(MindPercept in, FluctlightState self, MindMemory mem, long now, MindDecision out) {
         boolean fleeing = in.drive == IntentCommand.FLEE || in.hp < 0.25f;
         Sighting threat = in.threat;
+        // The people of a village run first and help from a safe place; only malice does not care about the alarm
+        boolean runs = in.social.civilian && in.drive != IntentCommand.STALK_AND_BETRAY;
         if (!threat.knownWithin(now, fleeing ? FLEE_MEMORY : THREAT_MEMORY)) {
             if (fleeing && in.person.visible() && in.distanceTo(in.person) < 12.0
                     && self.getLambda(in.person.most, in.person.least) < 0.1f && !in.tame) {
                 retreat(in, self, mem, now, out, in.person, MindReason.BADLY_HURT);
                 return true;
             }
-            return standByAlly(in, self, mem, now, out);
+            return !runs && standByAlly(in, self, mem, now, out);
         }
         if (fleeing) {
             retreat(in, self, mem, now, out, threat, MindReason.BADLY_HURT);
@@ -217,7 +224,7 @@ public final class MindPolicy {
         float wardLambda = self.getLambda(ward.most, ward.least);
         boolean estranged = ward == in.partner
                 && (self.bondReleased || self.nightChoiceOutcome() == NightChoiceOutcome.AVERT);
-        if (in.threatOnWard && ward.knownWithin(now, FLEE_MEMORY) && wardLambda >= WarpRules.BONDED_LAMBDA && !estranged) {
+        if (!runs && in.threatOnWard && ward.knownWithin(now, FLEE_MEMORY) && wardLambda >= WarpRules.BONDED_LAMBDA && !estranged) {
             guard(in, mem, now, out, ward, courage(self, in.hp, wardLambda) >= 0.5f, protects);
             return true;
         }
@@ -225,7 +232,7 @@ public final class MindPolicy {
         float nerve = courage(self, in.hp, 0.0f);
         double d = in.distanceTo(threat);
         if (in.social.tolerates && !in.threatOnSelf) {
-            return standByAlly(in, self, mem, now, out);
+            return !runs && standByAlly(in, self, mem, now, out);
         }
         boolean prey = in.threatIsPredator;
         if (nerve < (prey ? PREY_NERVE : 0.45f) && threat.visible()
@@ -236,7 +243,7 @@ public final class MindPolicy {
             }
             return true;
         }
-        return standByAlly(in, self, mem, now, out);
+        return !runs && standByAlly(in, self, mem, now, out);
     }
 
     /** The core worries about someone, but no attacker is known: stay at their side. */

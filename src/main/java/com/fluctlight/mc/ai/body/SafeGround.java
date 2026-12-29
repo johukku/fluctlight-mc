@@ -12,7 +12,7 @@ import net.minecraft.world.phys.AABB;
  * Whether a body can stand somewhere without falling, burning or getting stuck. For the few steps that are taken
  * without a computed path. Deliberately strict: whatever is not plain walkable ground does not count.
  */
-final class SafeGround {
+public final class SafeGround {
     private static final double STEP = 1.2;
 
     private SafeGround() {
@@ -22,7 +22,7 @@ final class SafeGround {
      * @param drop how far the floor may be below y
      * @return the height of the floor at (x, z), or NaN if there is none to stand on safely
      */
-    static double floorAt(ServerLevel level, Mob body, Entity except, double x, double y, double z, double drop) {
+    public static double floorAt(ServerLevel level, Mob body, Entity except, double x, double y, double z, double drop) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int top = (int) Math.floor(y + STEP);
         int bottom = (int) Math.floor(y - drop);
@@ -45,7 +45,7 @@ final class SafeGround {
     }
 
     /** Like {@link #floorAt}, and the ground halfway there is just as safe. */
-    static double stepTo(ServerLevel level, Mob body, double x, double z) {
+    public static double stepTo(ServerLevel level, Mob body, double x, double z) {
         double half = floorAt(level, body, body, (body.getX() + x) * 0.5, body.getY(), (body.getZ() + z) * 0.5, STEP);
         return Double.isNaN(half) ? half : floorAt(level, body, body, x, half, z, STEP);
     }

@@ -51,6 +51,11 @@ final class CortexSenses {
     private static final long THREAT_FORGOTTEN = 100L;
     private static final long PROTECTOR_FORGOTTEN = 100L;
     private static final int UNATTENDED_AFTER = 100;
+    /** Whoever was out of sight for so long is a surprise again. */
+    private static final long SURPRISE_AFTER = 40L;
+    private static final double STARTLING_SQ = 8.0 * 8.0;
+    /** What the sight of a threat tells about whom it is after. */
+    private static final int THREAT_BITS = 32 | 64;
 
     private final Mob mob;
     private long partnerAt;
@@ -64,16 +69,23 @@ final class CortexSenses {
     private long protectorAt;
     /** Shadow thinking only gets the raycasts that nobody who really acts needed this tick. */
     private boolean shadow;
+    /** A threat has just come into view. Stays until the mind takes notice of it. */
+    private boolean surprised;
+    private long surpriseMost;
+    private long surpriseLeast;
+    private long surprisedAt = Long.MIN_VALUE / 2;
 
     CortexSenses(Mob mob) {
         this.mob = mob;
     }
 
     /**
-     * @return true if something changed that must not wait for the next regular thought
+     * @return true if something changed that must not wait for the next regular thought. A threat that comes into view
+     *         is not among it: nobody reacts to that at once, see {@link #takeSurprise}
      */
     boolean sense(ServerLevel level, FluctlightState s, BodyTraits traits, MindPercept in, long now) {
         int before = reflexes(in);
+        surprised = false;
         senseBody(level, s, traits, in, now);
         sensePartner(level, s, in, now);
         senseFocus(level, s, in, now);
@@ -82,7 +94,15 @@ final class CortexSenses {
         if (in.drive == IntentCommand.FLEE || in.threat.known()) {
             senseProtector(level, s, in, now);
         }
-        return reflexes(in) != before;
+        int changed = reflexes(in) ^ before;
+        return (surprised ? changed & ~THREAT_BITS : changed) != 0;
+    }
+
+    /** Whether a threat came into view just now, once for each time. */
+    boolean takeSurprise() {
+        boolean news = surprised;
+        surprised = false;
+        return news;
     }
 
     boolean observe(ServerLevel level, FluctlightState s, BodyTraits traits, MindPercept in, long now) {
@@ -280,6 +300,8 @@ final class CortexSenses {
     /** Remembers the nearest candidate that looks dangerous; whether it is really seen is checked later. */
     void notice(List<LivingEntity> candidates, float dangerRadius, double predatorSight, long now) {
         double best = Double.MAX_VALUE;
+        int before = now < noticedUntil ? noticedId : -1;
+        double distanceSq = 0.0;
         for (int i = 0; i < candidates.size(); i++) {
             if (!(candidates.get(i) instanceof Mob other) || other == mob || !other.isAlive()) {
                 continue;
@@ -298,7 +320,11 @@ final class CortexSenses {
                 best = urgency;
                 noticedId = other.getId();
                 noticedUntil = now + 30L;
+                distanceSq = d;
             }
+        }
+        if (best < Double.MAX_VALUE && noticedId != before && (before == -1 || distanceSq <= STARTLING_SQ)) {
+            threatAt = Math.min(threatAt, now); // look there now, not when it is time for the next look
         }
     }
 
@@ -428,6 +454,9 @@ final class CortexSenses {
         in.threatIsPredator = Ecology.isPredatorOf(threat, mob);
         in.threatOnKin = Cortex.of(mob).society().isAfterMyKin(threat, now);
         Sight sight = look(threat, THREAT_SIGHT_SQ, in.threatHarmedWard);
+        if (sight == Sight.VISIBLE) {
+            surprised = isSurprise(in.threat, most, least, now);
+        }
         observe(in.threat, threat, most, least, sight, now);
         if (sight == Sight.VISIBLE) {
             LivingEntity prey = threat instanceof Mob hunter ? hunter.getTarget() : null;
@@ -438,6 +467,19 @@ final class CortexSenses {
             in.threatOnWard = in.threatHarmedWard || (ward != null && prey == ward);
         }
         threatAt = now + (sight == Sight.UNKNOWN ? RETRY : (in.threatHarmedWard ? 5L : 10L));
+    }
+
+    private boolean isSurprise(Sighting known, long most, long least, long now) {
+        if (known.is(most, least) && known.seenAt >= 0L && now - known.seenAt < SURPRISE_AFTER) {
+            return false;
+        }
+        if (most == surpriseMost && least == surpriseLeast && now - surprisedAt < SURPRISE_AFTER) {
+            return false;
+        }
+        surpriseMost = most;
+        surpriseLeast = least;
+        surprisedAt = now;
+        return true;
     }
 
     private LivingEntity visibleWard(ServerLevel level, MindPercept in, long now) {

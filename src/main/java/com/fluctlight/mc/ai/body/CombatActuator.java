@@ -159,6 +159,7 @@ public final class CombatActuator {
 
     private UUID truceWith;
     private long truceUntil;
+    private long distractedUntil = Long.MIN_VALUE / 2;
 
     CombatActuator(Mob mob, BodyController body) {
         this.mob = mob;
@@ -191,6 +192,14 @@ public final class CombatActuator {
         attackedAt = now;
         body.lookAt(at.x, at.y + foe.getEyeHeight(), at.z, 30.0f, 30.0f);
         Kit kit = Kit.of(mob, body);
+        if (isDistracted(now)) {
+            if (kit == Kit.MELEE) {
+                body.closeIn(foe, at, speed, lane, now);
+            } else {
+                lower();
+            }
+            return MindActionResult.RUNNING; // neither blow nor shot, and the opponent stays the same
+        }
         if (kit == Kit.SPELL) {
             return keepBack(level, foe, at, speed, lane, now);
         }
@@ -199,6 +208,15 @@ public final class CombatActuator {
         boolean givesUp = kit == Kit.POTION && heldSince >= 0L && now - heldSince >= HOLD_PATIENCE && !isInSquad();
         return kit == Kit.MELEE || givesUp ? brawl(level, foe, at, speed, lane, now)
                 : shoot(level, kit, foe, at, speed, lane, now);
+    }
+
+    /** Neither strikes nor shoots until then. */
+    void distract(long until) {
+        distractedUntil = until;
+    }
+
+    public boolean isDistracted(long now) {
+        return now < distractedUntil;
     }
 
     private boolean isInSquad() {
@@ -233,6 +251,11 @@ public final class CombatActuator {
     /** Whether the one who carries this shooter moves with it as one. */
     void moveInUnison(boolean on) {
         inUnison = on;
+    }
+
+    /** Whether it fights anyone right now. */
+    boolean isEngaged(long now) {
+        return foeId != null && now - attackedAt <= 20L;
     }
 
     public boolean isFighting(LivingEntity foe, long now) {
@@ -654,7 +677,14 @@ public final class CombatActuator {
             step = Step.NONE;
             return;
         }
-        mob.getMoveControl().setWantedPosition(stepX, stepY, stepZ, 1.0);
+        if (mob.isPassenger()) {
+            mob.getMoveControl().setWantedPosition(stepX, stepY, stepZ, 1.0); // no mount walks sideways
+        } else if (body.sidle(stepX, stepZ, foe, 1.0, now) == MindActionResult.BLOCKED) {
+            if (stepSide != 0) {
+                failed(stepSide, foe, stepBearing, now);
+            }
+            step = Step.NONE;
+        }
     }
 
     // ---- At close quarters ----------------------------------------------------------------------------
