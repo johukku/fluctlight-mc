@@ -32,6 +32,10 @@ class TacticalMindTest {
         assertEquals(FireLane.HALF_WIDTH, FireLane.halfWidth(1.0, 6.0));
         assertTrue(FireLane.halfWidth(4.8, 6.0) > 1.2, "a crossbow bolt strays this far on the way");
         assertTrue(FireLane.halfWidth(4.8, 2.0) < FireLane.halfWidth(4.8, 6.0));
+        assertTrue(FireLane.halfWidth(3.5, 12.0) > 1.0, "a snowball strays even farther");
+        assertTrue(FireLane.halfWidth(6.0, 12.0, 0.6, true) > 0.6 + 0.0172275 * 12.0 * 6.0, "the careful leave nothing to chance");
+        assertEquals(FireLane.halfWidth(6.0, 12.0), FireLane.halfWidth(6.0, 12.0, 0.6, false), "a slim friend changes nothing");
+        assertTrue(FireLane.halfWidth(4.0, 6.0, 1.95, false) > FireLane.halfWidth(4.0, 6.0) + 0.6, "a ravager is broad");
         assertTrue(FireLane.halfWidth(15.0, 10.0) <= 1.5, "but nobody waits for a whole field to clear");
     }
 

@@ -65,7 +65,8 @@ final class SocialPolicy {
                 if (!cue.hasPlace) {
                     return false;
                 }
-                out.begin(MindIntent.RETREAT, cue.remembered ? MindReason.KNOWN_WAY_OUT : MindReason.HERD_ALARM, now)
+                out.begin(MindIntent.RETREAT, cue.sheltered ? MindReason.SHELTERING_BEHIND
+                                : (cue.remembered ? MindReason.KNOWN_WAY_OUT : MindReason.HERD_ALARM), now)
                         .goTo(cue.x, cue.y, cue.z, cue.arrive, PathLane.COMPANION, FLIGHT_PACE * cue.haste)
                         .looking(MindGaze.DESTINATION);
             }

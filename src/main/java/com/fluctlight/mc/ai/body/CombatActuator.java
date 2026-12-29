@@ -2,6 +2,7 @@ package com.fluctlight.mc.ai.body;
 
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.mind.Backline;
 import com.fluctlight.mc.core.mind.DyadPolicy;
 import com.fluctlight.mc.core.mind.FireLane;
 import com.fluctlight.mc.core.mind.FlankMemory;
@@ -10,8 +11,10 @@ import com.fluctlight.mc.core.mind.PathLane;
 import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.core.mind.Waypoint;
+import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.mixin.AbstractSkeletonInvoker;
 import com.fluctlight.mc.server.ServerTickBudgets;
+import com.fluctlight.mc.society.Ecology;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -21,10 +24,12 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.animal.horse.Llama;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
+import net.minecraft.world.entity.monster.AbstractIllager;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.monster.CrossbowAttackMob;
 import net.minecraft.world.entity.monster.Drowned;
 import net.minecraft.world.entity.monster.RangedAttackMob;
+import net.minecraft.world.entity.monster.SpellcasterIllager;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.ThrownPotion;
@@ -57,7 +62,9 @@ public final class CombatActuator {
         BOW(15.0),
         CROSSBOW(8.0),
         POTION(10.0),
-        THROWN(10.0);
+        THROWN(10.0),
+        /** Vanilla casts by itself as long as there is a target; all that is left to do is to stand in the right place. */
+        SPELL(Backline.FAR);
 
         final double range;
 
@@ -66,6 +73,9 @@ public final class CombatActuator {
         }
 
         static Kit of(Mob mob, BodyController body) {
+            if (mob instanceof SpellcasterIllager && !(mob instanceof RangedAttackMob)) {
+                return SPELL;
+            }
             if (!(mob instanceof RangedAttackMob) || mob instanceof WitherBoss || body.usesAttackMemory()) {
                 return MELEE; // Brain attackers and the wither have a complete fight of their own
             }
@@ -88,6 +98,8 @@ public final class CombatActuator {
     private static final int FULL_DRAW = 20;
     private static final int DEFAULT_INTERVAL = 40;
     private static final double TOO_CLOSE = 4.0;
+    /** Four hearts of snow keep a little more room, and do not wait before the next step back. */
+    private static final double TOO_CLOSE_FOR_SNOW = 6.0;
     private static final double SPLASH_RADIUS = 4.0;
     private static final long SIGHT_INTERVAL = 5L;
     private static final long LANE_INTERVAL = 3L;
@@ -179,10 +191,25 @@ public final class CombatActuator {
         attackedAt = now;
         body.lookAt(at.x, at.y + foe.getEyeHeight(), at.z, 30.0f, 30.0f);
         Kit kit = Kit.of(mob, body);
-        // A splash that would always hit a friend too: after a while bare hands are the better idea
-        boolean givesUp = kit == Kit.POTION && heldSince >= 0L && now - heldSince >= HOLD_PATIENCE;
+        if (kit == Kit.SPELL) {
+            return keepBack(level, foe, at, speed, lane, now);
+        }
+        // A splash that would always hit a friend too: after a while bare hands are the better idea. Not in a squad:
+        // there the friend beside the enemy is the one whose part that is
+        boolean givesUp = kit == Kit.POTION && heldSince >= 0L && now - heldSince >= HOLD_PATIENCE && !isInSquad();
         return kit == Kit.MELEE || givesUp ? brawl(level, foe, at, speed, lane, now)
                 : shoot(level, kit, foe, at, speed, lane, now);
+    }
+
+    private boolean isInSquad() {
+        var allegiance = Cortex.of(mob).state().allegiance;
+        return allegiance.belongs() && allegiance.kind == CollectiveKind.SQUAD;
+    }
+
+    /** Vanilla has the body for a moment and gives it back: the opponent stays the same. */
+    void rest() {
+        lower();
+        step = Step.NONE;
     }
 
     /** Lowers the weapon and forgets the current opponent, but not what was learned. */
@@ -310,8 +337,9 @@ public final class CombatActuator {
         if (now >= laneAt && holdsForFriend(level, kit, foe, now)) {
             return MindActionResult.RUNNING;
         }
-        if (step == Step.NONE && distance < TOO_CLOSE && now >= nextBackOffAt) {
-            nextBackOffAt = now + 30L;
+        boolean fragile = mob instanceof SnowGolem;
+        if (step == Step.NONE && distance < (fragile ? TOO_CLOSE_FOR_SNOW : TOO_CLOSE) && now >= nextBackOffAt) {
+            nextBackOffAt = now + (fragile ? 5L : 30L);
             TacticalMind.behind(mob.getX(), mob.getZ(), foe.getX(), foe.getZ(), 3.0, waypoint);
             beginStep(level, Step.BACK_OFF, 0, foe, now);
         } else if (step == Step.NONE && kit == Kit.BOW && now < cooldownUntil && now >= nextCircleAt) {
@@ -319,6 +347,44 @@ public final class CombatActuator {
         }
         operate(level, kit, foe, distance, now);
         return MindActionResult.RUNNING;
+    }
+
+    /** Neither within reach of the enemy nor out of range of its own spells, and otherwise still: spells need calm. */
+    private MindActionResult keepBack(ServerLevel level, LivingEntity foe, Vec3 at, double speed, PathLane lane, long now) {
+        look(foe, now, false);
+        switch (Backline.decide(mob.distanceTo(foe), sees)) {
+            case CLOSE_UP -> {
+                step = Step.NONE;
+                MindActionResult way = body.walkTo(at.x, at.y, at.z, speed, sees ? Backline.POST : 1.0, lane, now);
+                return way == MindActionResult.BLOCKED ? way : MindActionResult.RUNNING;
+            }
+            case STEP_BACK -> {
+                body.halt();
+                if (step == Step.NONE && now >= nextBackOffAt) {
+                    nextBackOffAt = now + 5L;
+                    backOff(level, foe, Backline.STEP, now);
+                }
+            }
+            case HOLD -> body.halt();
+        }
+        continueStep(foe, now);
+        return MindActionResult.RUNNING;
+    }
+
+    /** Straight back, or past the side of the foe if there is a wall behind. */
+    private void backOff(ServerLevel level, LivingEntity foe, double length, long now) {
+        TacticalMind.behind(mob.getX(), mob.getZ(), foe.getX(), foe.getZ(), length, waypoint);
+        if (beginStep(level, Step.BACK_OFF, 0, foe, now)) {
+            return;
+        }
+        int side = choose(undecided(), foe, now);
+        for (int tries = 0; tries < 2; tries++) {
+            TacticalMind.sidestep(mob.getX(), mob.getZ(), foe.getX(), foe.getZ(), side, length, waypoint);
+            if (beginStep(level, Step.BACK_OFF, side, foe, now)) {
+                return;
+            }
+            side = -side;
+        }
     }
 
     private void operate(ServerLevel level, Kit kit, LivingEntity foe, double distance, long now) {
@@ -354,7 +420,7 @@ public final class CombatActuator {
                     cooldownUntil = now + (mob instanceof SnowGolem ? 20L : DEFAULT_INTERVAL);
                 }
             }
-            case MELEE -> {
+            case MELEE, SPELL -> {
             }
         }
     }
@@ -503,19 +569,28 @@ public final class CombatActuator {
         return null;
     }
 
-    /** Bows and crossbows of mobs are the less accurate the easier the world is. */
     private double laneWidth(ServerLevel level, Kit kit, LivingEntity friend) {
-        double inaccuracy = kit == Kit.BOW || kit == Kit.CROSSBOW ? 14.0 - 4.0 * level.getDifficulty().getId() : 0.0;
-        return FireLane.halfWidth(mob.distanceTo(friend), inaccuracy);
+        return FireLane.halfWidth(mob.distanceTo(friend), inaccuracy(level, kit), friend.getBbWidth(), mob instanceof SnowGolem);
     }
 
-    /** Friends, the one to protect, and those whom the animal below the shooter holds dear. */
+    /** How far from the line vanilla lets each of them go (1.21.1). Weapons of mobs are the worse the easier the world is. */
+    private double inaccuracy(ServerLevel level, Kit kit) {
+        return switch (kit) {
+            case BOW, CROSSBOW -> 14.0 - 4.0 * level.getDifficulty().getId();
+            case POTION -> 8.0;
+            case THROWN -> mob instanceof SnowGolem ? 12.0 : mob instanceof Llama ? 10.0 : 14.0 - 4.0 * level.getDifficulty().getId();
+            case MELEE, SPELL -> 0.0;
+        };
+    }
+
+    /** Friends, the one to protect, the village of a golem, and those whom the animal below the shooter holds dear. */
     private boolean isSpared(LivingEntity e) {
         FluctlightState s = Cortex.of(mob).state();
         long most = e.getUUID().getMostSignificantBits();
         long least = e.getUUID().getLeastSignificantBits();
         return s.getLambda(most, least) > TacticalMind.SPARED_LAMBDA
                 || (e instanceof Mob mate && s.allegiance.sharesGroupWith(Cortex.of(mate).state().allegiance))
+                || Ecology.isWardOf(mob, e)
                 || (s.command() == IntentCommand.PROTECT_ALLY && s.targetUuidMost == most && s.targetUuidLeast == least)
                 || (mob.getControlledVehicle() instanceof Mob mount
                         && Cortex.of(mount).state().getLambda(most, least) >= DyadPolicy.GUARDED);
@@ -586,6 +661,10 @@ public final class CombatActuator {
 
     private MindActionResult brawl(ServerLevel level, LivingEntity foe, Vec3 at, double speed, PathLane lane, long now) {
         step = Step.NONE;
+        if (mob instanceof AbstractIllager && !inStance) {
+            inStance = true;
+            mob.setAggressive(true); // nobody sees the axe coming otherwise
+        }
         if (body.strike(foe, now)) {
             credit();
         }
@@ -664,8 +743,8 @@ public final class CombatActuator {
                 break;
             }
             if (other == mob || other == foe
-                    || s.getLambda(other.getUUID().getMostSignificantBits(), other.getUUID().getLeastSignificantBits())
-                            < TacticalMind.COMRADE_LAMBDA) {
+                    || (s.getLambda(other.getUUID().getMostSignificantBits(), other.getUUID().getLeastSignificantBits())
+                            < TacticalMind.COMRADE_LAMBDA && !s.allegiance.sharesGroupWith(Cortex.of(other).state().allegiance))) {
                 continue;
             }
             CombatActuator theirs = BodyController.of(other).combat();

@@ -450,6 +450,29 @@ public final class FluctlightState {
     }
 
     /**
+     * A bond that is there from the beginning of an acquaintance and is what they return to: the value becomes the
+     * baseline as well, so that time does not wear it off. Only what they do to each other changes it.
+     */
+    public float forceSetLastingLambda(long most, long least, float value) {
+        float set = forceSetLambda(most, least, value, value);
+        int slot = findSlot(most, least);
+        if (slot >= 0) {
+            baselineLambda[slot] = set;
+        }
+        return set;
+    }
+
+    /** Where the bond to someone settles if nothing happens; 0 for a stranger. */
+    public float baselineTo(long most, long least) {
+        int slot = findSlot(most, least);
+        if (slot >= 0) {
+            return baselineLambda[slot];
+        }
+        int archived = findArchiveSlot(most, least);
+        return archived >= 0 ? archiveBaselineLambda[archived] : 0.0f;
+    }
+
+    /**
      * The only way to set the bond to the group from outside or by a rewrite. As with personal links, the value used
      * for reward moves along and learning pauses, so the change itself is never felt as joy or loss.
      */

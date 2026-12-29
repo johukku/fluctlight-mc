@@ -1,5 +1,7 @@
 package com.fluctlight.mc.society;
 
+import com.fluctlight.mc.FluctlightConfig;
+import com.fluctlight.mc.FluctlightConfig.CortexMode;
 import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FactType;
@@ -15,6 +17,8 @@ import com.fluctlight.mc.core.social.KinDefense;
 import com.fluctlight.mc.core.social.Morale;
 import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.core.social.Observation;
+import com.fluctlight.mc.core.social.SquadRank;
+import com.fluctlight.mc.core.social.VillageDefense;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import com.fluctlight.mc.world.SpatialMobGrid;
 import net.minecraft.resources.ResourceKey;
@@ -22,6 +26,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.PatrollingMonster;
+import net.minecraft.world.entity.npc.WanderingTrader;
 import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
@@ -32,6 +37,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * All groups of one world, and the only way anything passes between their members: a call takes time to arrive, and a
@@ -53,6 +59,7 @@ public final class SocietyDirector {
     /** Long enough to answer within the 20 ticks in which the dead lie there. */
     private static final long DEATH_VISIBLE = 18L;
     private static final long HOP = 6L;
+    private static final int VILLAGERS_LISTENING = 8;
 
     private static final Map<ResourceKey<Level>, SocietyDirector> WORLDS = new HashMap<>();
 
@@ -130,6 +137,7 @@ public final class SocietyDirector {
         SocialLife life = life(mob);
         CollectiveKind kind = Ecology.kindOf(mob);
         life.kin().lookAfter(around, now);
+        lookAfterOwn(mob, s, life, around, now);
         if (Ecology.isWildHunter(mob)) {
             Appetite.pass(s, dtSec);
             life.pack().revoke(level, now);
@@ -151,6 +159,7 @@ public final class SocietyDirector {
         double otherDistance = Double.MAX_VALUE;
         Collective neighbor = null;
         boolean loner = false;
+        boolean banner = false;
         life.beginCompany();
         float suffering = 0.0f;
         int company = 0;
@@ -170,6 +179,7 @@ public final class SocietyDirector {
             if (d > kind.joinRadius()) {
                 continue;
             }
+            banner |= carriesBanner(o);
             Collective theirs = groupOf(os);
             if (theirs == null) {
                 loner |= !os.allegiance.belongs();
@@ -193,18 +203,22 @@ public final class SocietyDirector {
             life.stayAlone(now);
             return;
         }
-        boolean captain = kind == CollectiveKind.SQUAD && mob instanceof PatrollingMonster p && p.isPatrolLeader();
+        boolean captain = kind == CollectiveKind.SQUAD && carriesBanner(mob);
+        boolean officer = kind == CollectiveKind.SQUAD && mob.getType().is(Ecology.SQUAD_OFFICERS);
+        // An officer keeps the squad it leads, also after the world was loaded again
+        boolean leads = captain || officer && a.belongs() && a.role == CollectiveRole.LEADER;
         if (other != null && !captain && now >= life.aloneUntil()) {
             if (own != null) {
                 leave(mob, s);
             }
             own = join(mob, s, other, now);
         } else if (own == null && now >= life.aloneUntil()
-                && (kind == CollectiveKind.SQUAD ? captain : loner || kind.minToForm() <= 1)) {
+                && (kind == CollectiveKind.SQUAD ? SquadRank.founds(captain, officer, banner, neighbor != null, loner) : loner || kind.minToForm() <= 1)) {
             UUID id = new UUID(rng.nextLong(), rng.nextLong());
             Collective founded = new Collective(id.getMostSignificantBits(), id.getLeastSignificantBits(), kind);
             groups.put(id, founded);
             own = join(mob, s, founded, now);
+            leads = kind == CollectiveKind.SQUAD;
         }
         if (own == null) {
             return;
@@ -214,7 +228,7 @@ public final class SocietyDirector {
             leave(mob, s);
             return;
         }
-        if (captain && !own.hasLeader()) {
+        if (leads && !own.hasLeader()) {
             own.setLeader(id.getMostSignificantBits(), id.getLeastSignificantBits());
         }
         assignRole(mob, s, own, now);
@@ -229,6 +243,28 @@ public final class SocietyDirector {
         }
     }
 
+    /** Ties that are no group: a village, a caravan, a summoner, a memory. */
+    private void lookAfterOwn(Mob mob, FluctlightState s, SocialLife life, List<LivingEntity> around, long now) {
+        VillageLife village = life.village();
+        if (village != null && isMinded()) {
+            village.lookAround(this, around, now);
+        }
+        if (mob instanceof WanderingTrader trader) {
+            Caravan.lookAround(this, trader, around, now);
+        }
+        if (life.vex() != null) {
+            life.vex().step(level, s, now);
+        }
+        if (life.echo() != null) {
+            life.echo().lookAround(this, around, now);
+        }
+    }
+
+    /** Whether the people and golems of a village are led by their own minds. Otherwise nobody would answer a cry. */
+    private static boolean isMinded() {
+        return FluctlightConfig.cortexMode() == CortexMode.REPLACE;
+    }
+
     /** Small and scattered groups grow together; a squad follows its captain and nobody else. */
     private static boolean isWorthJoining(FluctlightState s, Collective own, Collective theirs, long now) {
         if (own == null) {
@@ -238,8 +274,8 @@ public final class SocietyDirector {
             return false;
         }
         if (own.kind == CollectiveKind.SQUAD) {
-            // The last one of a squad, once it has come to terms with that
-            return own.size() <= 1 && !own.hasLeader() && theirs.hasLeader()
+            // The last one of a squad, once it has come to terms with that; also an officer with nobody left to lead
+            return own.size() <= 1 && (!own.hasLeader() || s.allegiance.role == CollectiveRole.LEADER) && theirs.hasLeader()
                     && s.allegiance.stance == MoraleStance.HOLDING && s.allegiance.grief < 0.12f;
         }
         if (own.size() > SCATTERED || own.size() + theirs.size() > own.kind.maxMembers()) {
@@ -247,6 +283,10 @@ public final class SocietyDirector {
         }
         return theirs.size() > own.size() || (theirs.size() == own.size()
                 && (theirs.idMost < own.idMost || (theirs.idMost == own.idMost && theirs.idLeast < own.idLeast)));
+    }
+
+    private static boolean carriesBanner(Mob mob) {
+        return mob instanceof PatrollingMonster p && p.isPatrolLeader();
     }
 
     private Collective join(Mob mob, FluctlightState s, Collective group, long now) {
@@ -267,12 +307,13 @@ public final class SocietyDirector {
     private static void assignRole(Mob mob, FluctlightState s, Collective group, long now) {
         UUID id = mob.getUUID();
         var duty = group.board.heldBy(id.getMostSignificantBits(), id.getLeastSignificantBits(), now);
-        if (group.isLeader(id.getMostSignificantBits(), id.getLeastSignificantBits())) {
-            s.allegiance.role = CollectiveRole.LEADER;
-        } else if (duty != null) {
+        boolean leads = group.isLeader(id.getMostSignificantBits(), id.getLeastSignificantBits());
+        if (!leads && duty != null) {
             s.allegiance.role = duty.role;
+        } else if (group.kind == CollectiveKind.SQUAD) {
+            s.allegiance.role = SquadRank.roleOf(leads, mob.getType().is(Ecology.SQUAD_VANGUARD));
         } else {
-            s.allegiance.role = group.kind == CollectiveKind.SQUAD ? CollectiveRole.SKIRMISHER : CollectiveRole.FOLLOWER;
+            s.allegiance.role = leads ? CollectiveRole.LEADER : CollectiveRole.FOLLOWER;
         }
     }
 
@@ -384,6 +425,25 @@ public final class SocietyDirector {
                 && (victim.getType().is(Ecology.HERD_STALWART) || Ecology.isTerritorial(victim))) {
             rouse(victim, foe, now);
         }
+        if (attacker instanceof Mob foe && foe != victim && grid != null && Ecology.isOfVillage(victim) && isMinded()
+                && VillageLife.isMenace(foe)) {
+            alarmVillage(victim, foe, now);
+        }
+    }
+
+    /** One of a village was hurt: it cries out, and the guardians who see it happen need no other word. */
+    private void alarmVillage(Mob victim, Mob foe, long now) {
+        VillageLife own = life(victim).village();
+        own.cry(this, foe, now);
+        own.sawHarm(victim, foe, now);
+        List<LivingEntity> near = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+        grid.queryNearby(victim, VillageDefense.EARSHOT, near);
+        for (LivingEntity e : near) {
+            if (e instanceof Mob guardian && guardian.getType().is(Ecology.VILLAGE_GUARDIANS)
+                    && !life(guardian).village().isDealingWith(foe, now)) {
+                glance(guardian, foe, now + DEATH_VISIBLE, () -> life(guardian).village().sawHarm(victim, foe, level.getGameTime()));
+            }
+        }
     }
 
     /** Those who would stand up for the victim do so if they really see who it was. */
@@ -425,20 +485,31 @@ public final class SocietyDirector {
      * @param groupOnly whether strangers of the same kind take no notice
      */
     void call(Mob caller, Observation known, SocialVoice voice, double earshot, int receivers, boolean groupOnly, long now) {
+        Allegiance own = heart(caller).allegiance;
+        call(caller, known, voice, earshot, receivers, now, receiver ->
+                own.belongs() && own.sharesGroupWith(heart(receiver).allegiance)
+                        || !groupOnly && receiver.getType() == caller.getType());
+    }
+
+    /** A cry that everyone of the village within earshot understands, people and golems. */
+    void callVillage(Mob caller, Observation known, double earshot, long now) {
+        call(caller, known, SocialVoice.VILLAGE_ALARM, earshot, VILLAGERS_LISTENING, now, Ecology::isOfVillage);
+    }
+
+    private void call(Mob caller, Observation known, SocialVoice voice, double earshot, int receivers, long now,
+                      Predicate<Mob> understands) {
         voice.utter(caller);
         if (grid == null || !known.mayBePassedOn(now) || calls.size() >= MAX_WAITING) {
             return;
         }
         Observation sound = known.calledFrom(caller.getX(), caller.getY(), caller.getZ());
-        Allegiance own = heart(caller).allegiance;
         grid.queryNearby(caller, earshot, buffer);
         int n = 0;
         for (int i = 0; i < buffer.size() && n < receivers; i++) {
             if (!(buffer.get(i) instanceof Mob receiver) || receiver == caller) {
                 continue;
             }
-            boolean ours = own.belongs() && own.sharesGroupWith(heart(receiver).allegiance);
-            if (ours || (!groupOnly && receiver.getType() == caller.getType())) {
+            if (understands.test(receiver)) {
                 calls.add(new Call(caller, receiver, sound, now + HOP + n));
                 n++;
             }

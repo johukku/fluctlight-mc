@@ -13,9 +13,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Bogged;
+import net.minecraft.world.entity.monster.Evoker;
+import net.minecraft.world.entity.monster.Pillager;
+import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.monster.Stray;
+import net.minecraft.world.entity.monster.Vindicator;
+import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -27,6 +32,9 @@ import java.util.UUID;
  * the rider the reins; the mount never writes to the legs itself. {@link DyadPolicy} settles what they do, from
  * both hearts separately; this class only looks and acts.
  *
+ * A spider lets its goals rest while someone rides it. A ravager does not: with a raider on its back vanilla leaves
+ * both of them the legs. So while the rider {@link #leads leads}, the ravager's own goal keeps its body quiet.
+ *
  * Only pairs listed here are directed. Players, boats, minecarts, stacks and every other ride stay vanilla.
  */
 public final class RidingDirector {
@@ -36,11 +44,16 @@ public final class RidingDirector {
     private static final List<Pair> VERIFIED = new ArrayList<>();
     private static final long THINK = 5L;
     private static final long FRESH_WOUND = 100L;
+    /** Goals are asked every other tick. */
+    private static final long REINS = 4L;
 
     static {
         verify(Spider.class, Skeleton.class);
         verify(Spider.class, Stray.class);
         verify(Spider.class, Bogged.class);
+        verify(Ravager.class, Pillager.class);
+        verify(Ravager.class, Vindicator.class);
+        verify(Ravager.class, Evoker.class);
     }
 
     private final Mob rider;
@@ -53,6 +66,7 @@ public final class RidingDirector {
     private LivingEntity mountFoe;
     private long warnedAt = Long.MIN_VALUE / 2;
     private UUID partedFrom;
+    private long reinsUntil;
 
     RidingDirector(Mob rider) {
         this.rider = rider;
@@ -63,10 +77,16 @@ public final class RidingDirector {
         VERIFIED.add(new Pair(mount, rider));
     }
 
-    /** The animal below this one, if the two are a verified pair and nobody else is involved. */
+    /**
+     * The animal below this one, if the two are a verified pair and nobody else is involved.
+     *
+     * Neither a spider nor a ravager has rules of its own for who holds the reins (1.21.1): the first passenger does,
+     * unless the mount has no AI. A player or a second rider never gets past this, and a raid stays all vanilla.
+     */
     public static Mob mountOf(Mob rider) {
         if (!(rider.getVehicle() instanceof Mob mount) || mount.isPassenger() || rider.isVehicle()
-                || mount.getPassengers().size() != 1 || mount.getControllingPassenger() != rider) {
+                || mount.getPassengers().size() != 1 || mount.getControllingPassenger() != rider
+                || (rider instanceof Raider raider && raider.hasActiveRaid())) {
             return null;
         }
         for (Pair pair : VERIFIED) {
@@ -87,6 +107,30 @@ public final class RidingDirector {
 
     public DyadAct act() {
         return act;
+    }
+
+    /** The rider's goal moves the legs of both in this tick. */
+    public void takeReins(long now) {
+        reinsUntil = now + REINS;
+    }
+
+    /** Whether a goal of this mod leads the pair. Otherwise a ravager may charge as vanilla would have it. */
+    private boolean leads(long now) {
+        return now < reinsUntil;
+    }
+
+    /** Whether this one carries a rider who leads, and therefore keeps still itself. */
+    public static boolean isLed(Mob mount, long now) {
+        return isCarrying(mount) && Cortex.of((Mob) mount.getFirstPassenger()).riding().leads(now);
+    }
+
+    /** The one below strikes whatever its rider fights as soon as that is close, if it has nothing against it. */
+    public void joinIn(LivingEntity foe, long now) {
+        Mob below = mountOf(rider);
+        if (below != null && lambda(Cortex.of(below).state(), foe) <= TacticalMind.SPARED_LAMBDA
+                && !Cortex.of(below).mustYieldBody(IntentCommand.VANILLA_DEFAULT)) {
+            BodyController.of(below).strike(foe, now);
+        }
     }
 
     /** The mount burns, drowns, is leashed...: neither of the two minds may steer now. */

@@ -42,6 +42,12 @@ public final class Ecology {
     public static final TagKey<EntityType<?>> TERRITORIAL_HUNTERS = tag("territorial_hunters");
     public static final TagKey<EntityType<?>> POLAR_PREY = tag("polar_prey");
     public static final TagKey<EntityType<?>> SQUAD_MEMBERS = tag("squad_members");
+    /** Those the others follow even without a banner, and those who go first. */
+    public static final TagKey<EntityType<?>> SQUAD_OFFICERS = tag("squad_officers");
+    public static final TagKey<EntityType<?>> SQUAD_VANGUARD = tag("squad_vanguard");
+    /** Not a group: whoever of these is near answers a cry. */
+    public static final TagKey<EntityType<?>> VILLAGE_FOLK = tag("village_folk");
+    public static final TagKey<EntityType<?>> VILLAGE_GUARDIANS = tag("village_guardians");
 
     /** Larger than this, and it is a landscape, not a pasture. */
     private static final int PASTURE = 1024;
@@ -103,6 +109,15 @@ public final class Ecology {
     public static HerdStyle herdStyleOf(Mob mob) {
         EntityType<?> type = mob.getType();
         return type.is(HERD_SCATTER) ? HerdStyle.SCATTER : (type.is(HERD_STALWART) ? HerdStyle.STALWART : HerdStyle.FLOCK);
+    }
+
+    public static boolean isOfVillage(Entity e) {
+        return e.getType().is(VILLAGE_FOLK) || e.getType().is(VILLAGE_GUARDIANS);
+    }
+
+    /** Whether those two belong to the same village as far as the one who guards it is concerned. */
+    public static boolean isWardOf(Entity guardian, Entity other) {
+        return guardian.getType().is(VILLAGE_GUARDIANS) && isOfVillage(other);
     }
 
     static boolean isTerritorial(Mob mob) {

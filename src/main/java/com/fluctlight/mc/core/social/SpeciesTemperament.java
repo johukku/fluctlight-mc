@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * What a species is like on average. Every animal is born somewhere around these means, and its young inherit from
+ * What a species is like on average. Everyone is born somewhere around these means, and its young inherit from
  * their parents, not from here.
  *
  * @param species name of the vanilla entity type, without its namespace
@@ -42,6 +42,20 @@ public record SpeciesTemperament(String species, float boldness, float warmth, f
         add("ocelot", 0.36f, 0.30f, 0.58f, 0.62f);
         add("cat", 0.40f, 0.52f, 0.72f, 0.56f);
         add("polar_bear", 0.82f, 0.64f, 0.26f, 0.86f);
+        // The people of a village and those who guard it
+        add("villager", 0.28f, 0.54f, 0.50f, 0.55f);
+        add("wandering_trader", 0.34f, 0.56f, 0.80f, 0.62f);
+        add("iron_golem", 0.90f, 0.55f, 0.20f, 0.95f);
+        add("snow_golem", 0.28f, 0.68f, 0.55f, 0.45f);
+        add("zombie_villager", 0.52f, 0.24f, 0.42f, 0.45f);
+        // Those who come for it
+        add("pillager", 0.68f, 0.22f, 0.30f, 0.50f);
+        add("vindicator", 0.86f, 0.16f, 0.20f, 0.62f);
+        add("evoker", 0.54f, 0.20f, 0.58f, 0.82f);
+        add("witch", 0.44f, 0.24f, 0.66f, 0.72f);
+        add("ravager", 0.92f, 0.12f, 0.14f, 0.88f);
+        add("vex", 0.78f, 0.10f, 0.48f, 0.32f);
+        add("illusioner", 0.56f, 0.22f, 0.64f, 0.78f);
     }
 
     private static void add(String species, float boldness, float warmth, float curiosity, float will) {

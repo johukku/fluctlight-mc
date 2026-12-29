@@ -12,6 +12,10 @@ public final class FireLane {
     /** Half a body, what an arrow counts as a hit beside it, and a little more. */
     private static final double BODY = 0.75;
     private static final double MAX_HALF_WIDTH = 1.5;
+    /** For those who would rather not throw at all than hit one of their own. */
+    public static final double CAREFUL_HALF_WIDTH = 2.4;
+    /** Half as wide as most: a person, a pillager. */
+    private static final double SLIM = 0.3;
     /** Sideways per block and point of inaccuracy, as projectiles have it. */
     private static final double SPREAD = 0.0172275;
     private static final double MIN_STEP = 1.5;
@@ -22,7 +26,16 @@ public final class FireLane {
 
     /** Half the width to keep free at this distance from the shooter: arrows spread the farther they fly. */
     public static double halfWidth(double distance, double inaccuracy) {
-        return Math.min(MAX_HALF_WIDTH, Math.max(HALF_WIDTH, BODY + SPREAD * inaccuracy * distance));
+        return halfWidth(distance, inaccuracy, 2.0 * SLIM, false);
+    }
+
+    /**
+     * @param friendWidth how wide the one is who must not be hit: a ravager takes more room than a pillager
+     * @param careful     waits for a wide lane rather than taking the small risk of a stray shot
+     */
+    public static double halfWidth(double distance, double inaccuracy, double friendWidth, boolean careful) {
+        double spread = Math.min(careful ? CAREFUL_HALF_WIDTH : MAX_HALF_WIDTH, Math.max(HALF_WIDTH, BODY + SPREAD * inaccuracy * distance));
+        return spread + Math.max(0.0, 0.5 * friendWidth - SLIM);
     }
 
     public static boolean isBlockedBy(double fromX, double fromY, double fromZ, double toX, double toY, double toZ,

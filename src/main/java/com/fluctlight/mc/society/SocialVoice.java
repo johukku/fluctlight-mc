@@ -8,6 +8,9 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.raid.Raider;
 
 import java.util.function.Supplier;
 
@@ -17,6 +20,7 @@ import java.util.function.Supplier;
  */
 enum SocialVoice {
     HERD_ALARM(ModSounds.HERD_ALARM, 1.0f, ParticleTypes.NOTE, 1),
+    VILLAGE_ALARM(ModSounds.VILLAGE_ALARM, 1.0f, ParticleTypes.NOTE, 1),
     PACK_CALL(ModSounds.PACK_CALL, 1.4f, null, 0),
     PACK_FEAST(ModSounds.PACK_FEAST, 0.7f, ParticleTypes.HAPPY_VILLAGER, 3),
     SQUAD_CHARGE(ModSounds.SQUAD_CHARGE, 1.4f, null, 0),
@@ -43,6 +47,12 @@ enum SocialVoice {
             mob.playAmbientSound(); // hens do not bleat, and foxes do not howl
         } else if (this == PACK_FEAST && mob.getType() != EntityType.WOLF) {
             mob.playSound(SoundEvents.GENERIC_EAT, volume, pitch);
+        } else if (this == VILLAGE_ALARM && !(mob instanceof AbstractVillager)) {
+            mob.playSound(mob instanceof IronGolem ? SoundEvents.IRON_GOLEM_STEP : SoundEvents.SNOW_GOLEM_AMBIENT, volume, pitch);
+        } else if ((this == SQUAD_CHARGE || this == SQUAD_VENGEANCE) && mob instanceof Raider raider && mob.getType() != EntityType.PILLAGER) {
+            mob.playSound(raider.getCelebrateSound(), volume, pitch); // each kind shouts in its own voice
+        } else if ((this == SQUAD_ROUT || this == SQUAD_DESERTION) && mob.getType() != EntityType.PILLAGER) {
+            mob.playAmbientSound();
         } else {
             mob.playSound(sound.get(), volume, pitch);
         }

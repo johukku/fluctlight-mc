@@ -9,6 +9,16 @@
       }
     ]
   },
+  "society.village.alarm": {
+    "subtitle": "subtitles.fluctlight.society.village.alarm",
+    "sounds": [
+      {
+        "name": "minecraft:entity.villager.no",
+        "type": "event",
+        "pitch": 1.2
+      }
+    ]
+  },
   "society.pack.call": {
     "subtitle": "subtitles.fluctlight.society.pack.call",
     "sounds": [

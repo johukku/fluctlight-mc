@@ -2,6 +2,7 @@ package com.fluctlight.mc.society;
 
 import com.fluctlight.mc.ai.body.BodyController;
 import com.fluctlight.mc.ai.body.CombatActuator;
+import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.core.FactType;
 import com.fluctlight.mc.core.FluctlightMath;
 import com.fluctlight.mc.core.FluctlightState;
@@ -19,6 +20,8 @@ import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.core.social.Observation;
 import com.fluctlight.mc.core.social.Opportunity;
 import com.fluctlight.mc.core.social.OrderGate;
+import com.fluctlight.mc.core.social.SquadRank;
+import com.fluctlight.mc.server.FluctlightServerHandler;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -35,8 +38,6 @@ import java.util.UUID;
  */
 public final class SquadConduct {
     private static final double FALL_BACK = 12.0;
-    /** What pillagers are to each other before anything happened between them. */
-    private static final float COMRADE = 0.20f;
     private static final double RALLIED_WITHIN = 3.0;
     private static final double CORNERED_SQ = 4.0 * 4.0;
     private static final double SIGHT_SQ = 24.0 * 24.0;
@@ -175,7 +176,9 @@ public final class SquadConduct {
         long most = id.getMostSignificantBits();
         long least = id.getLeastSignificantBits();
         s.allegiance.follow(most, least);
-        if (Math.abs(s.getLambda(most, least) - COMRADE) < 0.02f || (s.findSlot(most, least) < 0 && s.findArchiveSlot(most, least) < 0)) {
+        // Still what any two of their kinds are to each other: nothing has happened between them yet
+        float strangers = FluctlightServerHandler.baselineLambda(mob, leader);
+        if (Math.abs(s.getLambda(most, least) - strangers) < 0.02f || (s.findSlot(most, least) < 0 && s.findArchiveSlot(most, least) < 0)) {
             FluctlightState theirs = SocietyDirector.heart(leader);
             float regard = Morale.regardFor(theirs.warmth, theirs.boldness);
             s.forceSetLambda(most, least, regard, regard);
@@ -390,6 +393,7 @@ public final class SquadConduct {
             body.engage(enemy);
             body.combat().attack(enemy, new Vec3(where.expectedX(now), where.y, where.expectedZ(now)), 1.0,
                     PathLane.COMPANION, CombatActuator.Purpose.NONE, now);
+            Cortex.of(mob).riding().joinIn(enemy, now);
             charge(level, s, where, now);
             return;
         }
@@ -451,6 +455,10 @@ public final class SquadConduct {
         if (group == null || group.size() < 2 || group.hasLeader()) {
             return;
         }
+        boolean officer = mob.getType().is(Ecology.SQUAD_OFFICERS);
+        if (!officer && mob instanceof PatrollingMonster p && !p.canBeLeader()) {
+            return; // nobody follows a beast, or a witch
+        }
         UUID id = mob.getUUID();
         long most = id.getMostSignificantBits();
         long least = id.getLeastSignificantBits();
@@ -459,16 +467,15 @@ public final class SquadConduct {
             return;
         }
         if (!lead.isHeldBy(most, least)) {
-            group.board.offer(lead, most, least, 0.5f * s.willTrait + 0.3f * s.boldness + 0.2f * s.warmth
-                    + 0.3f * Math.max(0.0f, a.groupLambda) - 0.3f * s.x, group.epoch(), now);
+            group.board.offer(lead, most, least, SquadRank.bid(s, officer), group.epoch(), now);
             return;
         }
         group.setLeader(most, least);
         a.role = CollectiveRole.LEADER;
         a.follow(most, least);
         a.grief = FluctlightMath.clamp01(a.grief * 0.7f);
-        if (mob instanceof PatrollingMonster p) {
-            p.setPatrolLeader(true);
+        if (!officer && mob instanceof PatrollingMonster p) {
+            p.setPatrolLeader(true); // an officer needs no such sign
         }
         announce(level, s, Observation.Kind.RALLY, SocialVoice.SQUAD_RALLY, now);
     }
@@ -546,6 +553,11 @@ public final class SquadConduct {
 
     private boolean isAt(double x, double y, double z, double within) {
         return mob.distanceToSqr(x, y, z) <= within * within;
+    }
+
+    /** Whether it means to fight, as far as its squad is concerned: neither running nor on its way home. */
+    public boolean isSteady(long now) {
+        return now >= walkAwayUntil && SocietyDirector.heart(mob).allegiance.stance != MoraleStance.ROUTED;
     }
 
     // ---- For tests and tools --------------------------------------------------------------------------

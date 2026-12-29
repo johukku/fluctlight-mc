@@ -16,6 +16,7 @@ public final class ModSounds {
             DeferredRegister.create(Registries.SOUND_EVENT, FluctlightMod.MOD_ID);
 
     public static final DeferredHolder<SoundEvent, SoundEvent> HERD_ALARM = voice("society.herd.alarm");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VILLAGE_ALARM = voice("society.village.alarm");
     public static final DeferredHolder<SoundEvent, SoundEvent> PACK_CALL = voice("society.pack.call");
     public static final DeferredHolder<SoundEvent, SoundEvent> PACK_FEAST = voice("society.pack.feast");
     public static final DeferredHolder<SoundEvent, SoundEvent> SQUAD_CHARGE = voice("society.squad.charge");

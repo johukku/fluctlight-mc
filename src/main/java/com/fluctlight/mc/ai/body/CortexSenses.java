@@ -186,6 +186,10 @@ final class CortexSenses {
             // Malice or devotion keeps some awake, but BodyController never turns them back on their way to bed
             return drive != IntentCommand.STALK_AND_BETRAY && drive != IntentCommand.PROTECT_ALLY;
         }
+        if ((activity == Activity.WORK || activity == Activity.PANIC) && mob instanceof AbstractVillager
+                && Cortex.of(mob).society().isAlarmed(mob.level().getGameTime())) {
+            return false; // no work now, and panic only knows away: the mind knows where the golem stands
+        }
         return activity != Activity.IDLE && activity != Activity.MEET;
     }
 
