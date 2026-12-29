@@ -1,6 +1,7 @@
 package com.fluctlight.mc.ai.body;
 
 import com.fluctlight.mc.mixin.FollowOwnerGoalAccessor;
+import com.fluctlight.mc.mixin.PanicGoalAccessor;
 import com.fluctlight.mc.mixin.RandomStrollGoalAccessor;
 import net.minecraft.world.entity.FlyingMob;
 import net.minecraft.world.entity.Mob;
@@ -11,8 +12,10 @@ import net.minecraft.world.entity.ai.goal.FollowParentGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.PanicGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.TemptGoal;
 import net.minecraft.world.entity.ai.goal.TryFindWaterGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -40,6 +43,10 @@ final class BodyTraits {
     double strollSpeed;
     double followSpeed;
     int followPriority = DEFAULT_FOLLOW_PRIORITY;
+    /** How fast the species runs for its life; 0 if it has no such goal. */
+    double panicSpeed;
+    /** The vanilla priority of food in an outstretched hand; 0 if there is no such thing. */
+    int temptPriority;
 
     /**
      * Walking animals, pets, golems and villagers. Enemies keep the v0.3 interruptions (their combat is
@@ -96,6 +103,8 @@ final class BodyTraits {
         canFollow = false;
         canFight = false;
         followPriority = DEFAULT_FOLLOW_PRIORITY;
+        panicSpeed = 0.0;
+        temptPriority = 0;
     }
 
     void learn(Goal goal, int priority) {
@@ -107,6 +116,11 @@ final class BodyTraits {
         }
         if (goal instanceof MeleeAttackGoal) {
             canFight = true;
+        }
+        if (goal instanceof PanicGoal) {
+            panicSpeed = ((PanicGoalAccessor) goal).fluctlight$speedModifier();
+        } else if (goal instanceof TemptGoal) {
+            temptPriority = Math.max(temptPriority, priority);
         }
         if (!isReplaced(goal)) {
             return;

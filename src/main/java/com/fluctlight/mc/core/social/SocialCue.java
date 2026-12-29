@@ -18,6 +18,13 @@ public final class SocialCue {
     /** Whom it goes for: only ever someone it sees itself. */
     public long quarryMost;
     public long quarryLeast;
+    /** Drives that one off without hurting it. */
+    public boolean gentle;
+    /** Shows its teeth before it comes to that. */
+    public boolean warns;
+    /** How far from straight away it flees, in radians, and how much faster than others. */
+    public double fan;
+    public float haste = 1.0f;
     /** The place is a way out it remembers. */
     public boolean remembered;
 
@@ -37,6 +44,10 @@ public final class SocialCue {
         arrive = 0.0;
         quarryMost = 0L;
         quarryLeast = 0L;
+        gentle = false;
+        warns = false;
+        fan = 0.0;
+        haste = 1.0f;
         remembered = false;
         hasExit = false;
         tolerates = false;

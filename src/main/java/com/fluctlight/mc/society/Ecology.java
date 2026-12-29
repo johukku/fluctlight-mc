@@ -5,6 +5,7 @@ import com.fluctlight.mc.FluctlightConfig.CortexMode;
 import com.fluctlight.mc.FluctlightConfig.WarScale;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.core.social.CollectiveKind;
+import com.fluctlight.mc.core.social.HerdStyle;
 import com.fluctlight.mc.core.social.PreyRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -33,6 +34,13 @@ public final class Ecology {
     public static final TagKey<EntityType<?>> HERDING = tag("herding");
     public static final TagKey<EntityType<?>> PACK_HUNTERS = tag("pack_hunters");
     public static final TagKey<EntityType<?>> PACK_PREY = tag("pack_prey");
+    /** Herds that run apart, and herds whose bold ones stand their ground. The others run together. */
+    public static final TagKey<EntityType<?>> HERD_SCATTER = tag("herd_scatter");
+    public static final TagKey<EntityType<?>> HERD_STALWART = tag("herd_stalwart");
+    public static final TagKey<EntityType<?>> SMALL_HUNTERS = tag("small_hunters");
+    public static final TagKey<EntityType<?>> SMALL_PREY = tag("small_prey");
+    public static final TagKey<EntityType<?>> TERRITORIAL_HUNTERS = tag("territorial_hunters");
+    public static final TagKey<EntityType<?>> POLAR_PREY = tag("polar_prey");
     public static final TagKey<EntityType<?>> SQUAD_MEMBERS = tag("squad_members");
 
     /** Larger than this, and it is a landscape, not a pasture. */
@@ -70,15 +78,41 @@ public final class Ecology {
     }
 
     public static boolean isWildHunter(Entity e) {
-        return e.getType().is(PACK_HUNTERS) && !(e instanceof TamableAnimal pet && pet.isTame());
+        EntityType<?> type = e.getType();
+        if (type.is(TERRITORIAL_HUNTERS)) {
+            return e instanceof LivingEntity living && !living.isBaby();
+        }
+        // Foxes and ocelots may trust someone, but they are nobody's pets
+        return (type.is(PACK_HUNTERS) || type.is(SMALL_HUNTERS)) && !(e instanceof TamableAnimal pet && pet.isTame());
     }
 
     public static boolean isPrey(Entity e) {
-        return e.getType().is(PACK_PREY);
+        EntityType<?> type = e.getType();
+        return type.is(PACK_PREY) || type.is(SMALL_PREY) || type.is(POLAR_PREY);
     }
 
+    /** Whether this one hunts animals of that kind when it is hungry. */
     public static boolean isPredatorOf(Entity hunter, Entity prey) {
-        return prey.getType().is(PACK_PREY) && isWildHunter(hunter);
+        EntityType<?> h = hunter.getType();
+        EntityType<?> p = prey.getType();
+        return h != p && ((p.is(PACK_PREY) && h.is(PACK_HUNTERS)) || (p.is(SMALL_PREY) && h.is(SMALL_HUNTERS))
+                || (p.is(POLAR_PREY) && h.is(TERRITORIAL_HUNTERS))) && isWildHunter(hunter);
+    }
+
+    /** How a herd of this kind meets danger. */
+    public static HerdStyle herdStyleOf(Mob mob) {
+        EntityType<?> type = mob.getType();
+        return type.is(HERD_SCATTER) ? HerdStyle.SCATTER : (type.is(HERD_STALWART) ? HerdStyle.STALWART : HerdStyle.FLOCK);
+    }
+
+    static boolean isTerritorial(Mob mob) {
+        return mob.getType().is(TERRITORIAL_HUNTERS);
+    }
+
+    /** Whether this one is of a kind, and an age, to stand up for its own against others. */
+    public static boolean defendsKin(Entity e) {
+        return e instanceof Mob mob && !mob.isBaby()
+                && (isTerritorial(mob) || (mob.getType().is(HERDING) && herdStyleOf(mob) == HerdStyle.STALWART));
     }
 
     // ---- Who is no prey -------------------------------------------------------------------------------

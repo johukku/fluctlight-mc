@@ -294,12 +294,13 @@ public final class MindPolicy {
         double uz = len > 1e-3 ? dz / len : 0.0;
         // A way that proved blocked is left for one 60 degrees to the side, alternately
         double turn = mem.retreatTurns == 0 ? 0.0 : (mem.retreatTurns == 1 ? Math.PI / 3.0 : -Math.PI / 3.0);
+        turn += in.social.fan;
         double cos = Math.cos(turn);
         double sin = Math.sin(turn);
         double rx = ux * cos - uz * sin;
         double rz = ux * sin + uz * cos;
         out.begin(MindIntent.RETREAT, reason, now)
-                .goTo(in.x + rx * 8.0, in.y, in.z + rz * 8.0, 1.5, PathLane.URGENT, 1.3f)
+                .goTo(in.x + rx * 8.0, in.y, in.z + rz * 8.0, 1.5, PathLane.URGENT, 1.3f * in.social.haste)
                 .looking(MindGaze.DESTINATION)
                 .about(from);
         if (in.tame && !self.bondReleased && in.partner.visible() && !in.partner.is(from.most, from.least)

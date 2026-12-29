@@ -24,6 +24,15 @@ public final class HerdTactics {
         out.z = z + (len > 1e-3 ? dz / len : 0.0) * distance;
     }
 
+    /** Away from the danger, but this far to the side of straight away. */
+    public static void fanOut(double x, double z, double dangerX, double dangerZ, double turn, double distance, Spot out) {
+        double dx = x - dangerX;
+        double dz = z - dangerZ;
+        double cos = Math.cos(turn);
+        double sin = Math.sin(turn);
+        away(x, z, x - (dx * cos - dz * sin), z - (dx * sin + dz * cos), distance, out);
+    }
+
     /**
      * Between the danger and the young one, but never in its way out: then to the side of it on which the guardian
      * already is.

@@ -35,6 +35,10 @@ public final class MindDecision {
     public boolean engage;
     public long engageMost;
     public long engageLeast;
+    /** Pushes them away instead. */
+    public boolean gentle;
+    /** Threatens someone to keep them away. */
+    public boolean warns;
     /** Must not be interrupted by any vanilla goal (reflexes are handled by YIELD). */
     public boolean firm;
 
@@ -54,6 +58,8 @@ public final class MindDecision {
         gaze = MindGaze.FREE;
         lieDown = false;
         engage = false;
+        gentle = false;
+        warns = false;
         engageMost = 0L;
         engageLeast = 0L;
         firm = false;

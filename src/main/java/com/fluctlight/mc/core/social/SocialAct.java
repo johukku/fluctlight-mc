@@ -4,14 +4,14 @@ package com.fluctlight.mc.core.social;
 public enum SocialAct {
     NONE,
     // Any group
-    KEEP_WATCH, LOOK_UP, EVADE, SHIELD_YOUNG, REGROUP,
+    KEEP_WATCH, LOOK_UP, EVADE, SHIELD_YOUNG, STAND_GROUND, REGROUP,
     // A pack on the hunt
     PROWL, TRACK_PREY, DRIVE_PREY, CIRCLE_PREY, SEIZE_PREY, SHARE_KILL;
 
     /** Worth dropping affection and curiosity for. */
     public boolean isUrgent() {
         return switch (this) {
-            case LOOK_UP, EVADE, SHIELD_YOUNG, TRACK_PREY, DRIVE_PREY, CIRCLE_PREY, SEIZE_PREY -> true;
+            case LOOK_UP, EVADE, SHIELD_YOUNG, STAND_GROUND, TRACK_PREY, DRIVE_PREY, CIRCLE_PREY, SEIZE_PREY -> true;
             default -> false;
         };
     }
