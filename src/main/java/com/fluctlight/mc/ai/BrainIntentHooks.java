@@ -44,7 +44,10 @@ public final class BrainIntentHooks {
             return;
         }
         IntentCommand cmd = s.command();
-        if (cmd != IntentCommand.VANILLA_DEFAULT && !s.isCommandExpired(now)) {
+        if (cmd == IntentCommand.VANILLA_DEFAULT || s.isCommandExpired(now) || cortex.mustYieldBody(cmd)) {
+            // Nothing to say, or trade, work, restocking, sleep, danger...: only our own memories are cleared
+            cortex.body().release();
+        } else {
             applyIntent(level, mob, cortex.body(), s, cmd, resolveTarget(level, s), now);
         }
     }
@@ -61,7 +64,9 @@ public final class BrainIntentHooks {
                                     IntentCommand cmd, LivingEntity target, long now) {
         if (mob instanceof Villager villager
                 && (cmd == IntentCommand.STALK_AND_BETRAY || cmd == IntentCommand.PROTECT_ALLY)) {
-            VillagerEmergenceHooks.tickVillager(level, villager, s, cmd, target);
+            if (target != null) {
+                VillagerEmergenceHooks.tickVillager(level, villager, s, cmd, target, target.position());
+            }
             return;
         }
         Brain<?> brain = mob.getBrain();
@@ -72,7 +77,7 @@ public final class BrainIntentHooks {
                     threat = target;
                 }
                 if (threat != null) {
-                    brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+                    body.spare(threat);
                     if (brain.checkMemory(MemoryModuleType.AVOID_TARGET, MemoryStatus.REGISTERED)) {
                         brain.setMemory(MemoryModuleType.AVOID_TARGET, threat);
                     } else if (mob.distanceToSqr(threat) < 144.0) {
@@ -86,7 +91,7 @@ public final class BrainIntentHooks {
                     LivingEntity attacker = target.getLastHurtByMob();
                     if (attacker != null && attacker.isAlive() && attacker != mob) {
                         body.lookAt(attacker, 30.0f, 30.0f);
-                        attack(mob, body, brain, attacker, 1.2, now);
+                        attack(body, attacker, 1.2, now);
                     } else {
                         body.lookAt(target, 30.0f, 30.0f);
                         body.walkTo(target, 1.0, 3.0, PathLane.COMPANION, now);
@@ -97,7 +102,7 @@ public final class BrainIntentHooks {
                 if (target != null) {
                     body.lookAt(target, 30.0f, 30.0f);
                     if (FluctlightOverrideGoal.isWeak(target) || mob.distanceToSqr(target) < 25.0) {
-                        attack(mob, body, brain, target, 1.0, now);
+                        attack(body, target, 1.0, now);
                     } else {
                         body.walkTo(target, 0.9, 6.0, PathLane.COMPANION, now);
                     }
@@ -127,9 +132,9 @@ public final class BrainIntentHooks {
     }
 
     /** Species with an attack behavior of their own get a target; for the others the body itself strikes. */
-    private static void attack(Mob mob, BodyController body, Brain<?> brain, LivingEntity victim, double speed, long now) {
-        if (brain.checkMemory(MemoryModuleType.ATTACK_TARGET, MemoryStatus.REGISTERED)) {
-            brain.setMemory(MemoryModuleType.ATTACK_TARGET, victim);
+    private static void attack(BodyController body, LivingEntity victim, double speed, long now) {
+        if (body.usesAttackMemory()) {
+            body.engage(victim);
         } else {
             body.walkTo(victim, speed, 1.0, PathLane.COMPANION, now);
             body.strike(victim, now);

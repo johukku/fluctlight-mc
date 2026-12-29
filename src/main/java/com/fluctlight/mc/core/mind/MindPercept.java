@@ -77,6 +77,14 @@ public final class MindPercept {
         return orderedToSit || leashed || riding;
     }
 
+    /**
+     * The body belongs to vanilla whatever the mind wants. Checked again right before every bodily command,
+     * because all of this can change between two thoughts.
+     */
+    public boolean mustYield() {
+        return inBodilyDanger() || heldByOwner() || inLove || vanillaDuty;
+    }
+
     /** Feedback of the body. Only the latest one counts, and the mind reads it once. */
     public void reportResult(MindActionResult result) {
         this.result = result;

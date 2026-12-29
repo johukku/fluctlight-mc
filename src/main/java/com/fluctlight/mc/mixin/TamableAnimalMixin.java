@@ -5,6 +5,7 @@ import net.minecraft.world.entity.TamableAnimal;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -19,6 +20,14 @@ public abstract class TamableAnimalMixin {
         Cortex cortex = Cortex.of(pet);
         if (cortex.guardsWarp()) {
             cir.setReturnValue(cortex.mayWarpToOwner(pet));
+        }
+    }
+
+    /** Whoever asks for it, in every cortex mode: one that let go is never brought back. */
+    @Inject(method = "tryToTeleportToOwner", at = @At("HEAD"), cancellable = true)
+    private void fluctlight$neverBringBackReleased(CallbackInfo ci) {
+        if (!Cortex.of((TamableAnimal) (Object) this).mayFollowOwner()) {
+            ci.cancel();
         }
     }
 }

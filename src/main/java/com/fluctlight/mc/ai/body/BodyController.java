@@ -21,12 +21,15 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.BlockPosTracker;
+import net.minecraft.world.entity.ai.behavior.PositionTracker;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.ai.util.LandRandomPos;
 import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.Vec3;
@@ -39,10 +42,16 @@ import java.util.UUID;
  *
  * A path is computed only when the destination really changed or the last path ended short of it, and only
  * with a token of the shared 2/tick budget. Meanwhile the running path simply goes on.
+ *
+ * Paths, memories and attack targets are remembered by reference. Whatever is not the very object issued here
+ * was put there by vanilla or another mod and is never cleared.
  */
 public final class BodyController {
     private static final double REPATH_DISTANCE_SQ = 1.5 * 1.5;
     private static final double PATH_END_SLACK = 1.5;
+    /** The vanilla sink computes a new path once a walk target moved by more than 2 blocks. */
+    private static final double BRAIN_REPATH_DISTANCE_SQ = 2.25 * 2.25;
+    private static final long BRAIN_REPATH_TICKS = 20L;
     private static final long STRIKE_COOLDOWN = 20L;
     private static final long STRIKE_RECHECK = 4L;
 
@@ -55,7 +64,11 @@ public final class BodyController {
     private double goalY;
     private double goalZ;
     private boolean pathReaches;
-    private BlockPos issuedTarget;
+    private Path ownPath;
+    private BlockPos ownPathTarget;
+    private WalkTarget ownWalkTarget;
+    private PositionTracker ownLookTarget;
+    private UUID ownAttackTarget;
     private long nextRepathAt;
     private long nextStrikeAt;
 
@@ -94,16 +107,33 @@ public final class BodyController {
 
     public void lookAt(double x, double y, double z, float yawSpeed, float pitchSpeed) {
         if (isBrainDriven()) {
-            mob.getBrain().setMemory(MemoryModuleType.LOOK_TARGET, new BlockPosTracker(new Vec3(x, y, z)));
+            ownLookTarget = new BlockPosTracker(new Vec3(x, y, z));
+            mob.getBrain().setMemory(MemoryModuleType.LOOK_TARGET, ownLookTarget);
         } else {
             mob.getLookControl().setLookAt(x, y, z, yawSpeed, pitchSpeed);
         }
+    }
+
+    /** Looks to where someone in sight should be, or else to where they were last perceived. */
+    public void lookAt(Sighting who, float yawSpeed, float pitchSpeed, long now) {
+        if (who.known()) {
+            lookAt(who.expectedX(now), who.y + eyeHeight(who), who.expectedZ(now), yawSpeed, pitchSpeed);
+        }
+    }
+
+    private double eyeHeight(Sighting who) {
+        Entity e = mob.level() instanceof ServerLevel level ? resolve(level, who) : null;
+        return e != null ? e.getEyeHeight() : mob.getEyeHeight();
     }
 
     // ---- Legs -----------------------------------------------------------------------------------------
 
     public MindActionResult walkTo(Entity target, double speed, double arrive, PathLane lane, long now) {
         return walkTo(target.getX(), target.getY(), target.getZ(), speed, arrive, lane, now);
+    }
+
+    public MindActionResult walkTo(Sighting who, double speed, double arrive, PathLane lane, long now) {
+        return walkTo(who.expectedX(now), who.y, who.expectedZ(now), speed, arrive, lane, now);
     }
 
     /**
@@ -121,8 +151,11 @@ public final class BodyController {
             return walkByBrain(x, y, z, speed, arrive, lane, now);
         }
         PathNavigation nav = mob.getNavigation();
-        boolean moved = !hasGoal || distanceSq(goalX, goalY, goalZ, x, y, z) > REPATH_DISTANCE_SQ;
         boolean walking = ownsPath() && !nav.isDone();
+        if (!walking && !nav.isDone()) {
+            hasGoal = false; // someone else walks this body since: nothing to conclude about our own way
+        }
+        boolean moved = !hasGoal || distanceSq(goalX, goalY, goalZ, x, y, z) > REPATH_DISTANCE_SQ;
         if (walking) {
             nav.setSpeedModifier(speed);
             if (!moved) {
@@ -155,9 +188,9 @@ public final class BodyController {
         goalX = x;
         goalY = y;
         goalZ = z;
-        issuedTarget = nav.getTargetPos();
-        Path path = nav.getPath();
-        pathReaches = found && path != null && path.canReach();
+        ownPath = nav.getPath();
+        ownPathTarget = nav.getTargetPos();
+        pathReaches = found && ownPath != null && ownPath.canReach();
         progress.issued(mob.getX(), mob.getY(), mob.getZ(), distance, now);
         if (!found) {
             halt();
@@ -168,16 +201,32 @@ public final class BodyController {
 
     private MindActionResult walkByBrain(double x, double y, double z, double speed, double arrive, PathLane lane, long now) {
         Brain<?> brain = mob.getBrain();
-        boolean moved = !hasGoal || distanceSq(goalX, goalY, goalZ, x, y, z) > REPATH_DISTANCE_SQ;
+        WalkTarget current = brain.getMemory(MemoryModuleType.WALK_TARGET).orElse(null);
+        boolean ours = current != null && current == ownWalkTarget;
+        if (current != null && !ours && (lane == PathLane.AMBIENT || isBedtime(brain))) {
+            return MindActionResult.RUNNING; // the Brain is on its way somewhere: a whim can wait
+        }
+        boolean moved = !hasGoal || distanceSq(goalX, goalY, goalZ, x, y, z) > BRAIN_REPATH_DISTANCE_SQ;
+        double distance = Math.sqrt(mob.distanceToSqr(x, y, z));
         if (!moved) {
             Long unreachableSince = brain.hasMemoryValue(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE)
                     ? brain.getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).orElse(null) : null;
             if (unreachableSince != null && now - unreachableSince > 60L) {
-                hasGoal = false;
+                halt();
                 return MindActionResult.BLOCKED;
             }
-            if (brain.hasMemoryValue(MemoryModuleType.WALK_TARGET)) {
+            if (ours) {
                 return MindActionResult.RUNNING;
+            }
+            if (current == null) {
+                // The Brain finished or gave up this walk. Issuing it again would only cost the same path twice
+                if (distance <= arrive + PATH_END_SLACK) {
+                    return MindActionResult.SUCCEEDED;
+                }
+                if (!progress.gained(distance)) {
+                    halt();
+                    return MindActionResult.BLOCKED;
+                }
             }
         }
         if (now < nextRepathAt) {
@@ -187,33 +236,41 @@ public final class BodyController {
         if (!ServerTickBudgets.tryConsumePathfind(mob, lane)) {
             return MindActionResult.BUDGET_WAIT;
         }
-        nextRepathAt = now + 20L;
+        nextRepathAt = now + BRAIN_REPATH_TICKS;
         hasGoal = true;
         goalX = x;
         goalY = y;
         goalZ = z;
-        brain.setMemory(MemoryModuleType.WALK_TARGET,
-                new WalkTarget(new Vec3(x, y, z), (float) speed, Math.max(1, Mth.floor(arrive))));
+        progress.issued(mob.getX(), mob.getY(), mob.getZ(), distance, now);
+        ownWalkTarget = new WalkTarget(new Vec3(x, y, z), (float) speed, Math.max(1, Mth.floor(arrive)));
+        brain.setMemory(MemoryModuleType.WALK_TARGET, ownWalkTarget);
         return MindActionResult.RUNNING;
     }
 
-    /** Stands still. Only for a body that is currently ours. */
+    private static boolean isBedtime(Brain<?> brain) {
+        return brain.isActive(Activity.REST);
+    }
+
+    /** Ends the walk begun here, if it is still going on. A way someone else took is left alone. */
     public void halt() {
         if (isBrainDriven()) {
-            if (hasGoal) {
-                mob.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            Brain<?> brain = mob.getBrain();
+            if (ownWalkTarget != null && brain.getMemory(MemoryModuleType.WALK_TARGET).orElse(null) == ownWalkTarget) {
+                brain.eraseMemory(MemoryModuleType.WALK_TARGET);
             }
-        } else {
+            ownWalkTarget = null;
+        } else if (ownsPath()) {
             mob.getNavigation().stop();
         }
         hasGoal = false;
-        issuedTarget = null;
+        ownPath = null;
+        ownPathTarget = null;
     }
 
     /** A single small step or start, on the ground only. */
     public void nudge(double dx, double dy, double dz) {
         if (mob.onGround() && !mob.isPassenger() && !mob.isLeashed()
-                && !(mob instanceof TamableAnimal pet && pet.isInSittingPose())) {
+                && !(mob instanceof TamableAnimal pet && (pet.isOrderedToSit() || pet.isInSittingPose()))) {
             mob.setDeltaMovement(mob.getDeltaMovement().add(dx, dy, dz));
             mob.hurtMarked = true;
         }
@@ -237,25 +294,38 @@ public final class BodyController {
     }
 
     /**
-     * Hands the body back: ends only what this controller started, never a path vanilla has just begun.
+     * Hands the body back: ends and clears only what this controller began.
      */
     public void release() {
-        if (hasGoal) {
-            if (isBrainDriven()) {
-                hasGoal = false;
-            } else if (ownsPath()) {
-                halt();
-            } else {
-                hasGoal = false;
-                issuedTarget = null;
+        halt();
+        if (ownLookTarget != null) {
+            Brain<?> brain = mob.getBrain();
+            if (brain.getMemory(MemoryModuleType.LOOK_TARGET).orElse(null) == ownLookTarget) {
+                brain.eraseMemory(MemoryModuleType.LOOK_TARGET);
             }
+            ownLookTarget = null;
         }
+        disengage();
         wade(false);
         lieDown(false);
     }
 
+    /**
+     * By reference: another path to the very same block is another path. When the ground changes, the navigation
+     * recomputes our path into a new object, but keeps our target object.
+     */
     private boolean ownsPath() {
-        return hasGoal && issuedTarget != null && issuedTarget.equals(mob.getNavigation().getTargetPos());
+        Path path = mob.getNavigation().getPath();
+        if (path == null || ownPath == null) {
+            return false;
+        }
+        if (path != ownPath) {
+            if (ownPathTarget == null || mob.getNavigation().getTargetPos() != ownPathTarget) {
+                return false;
+            }
+            ownPath = path;
+        }
+        return true;
     }
 
     /** Like vanilla FollowOwnerGoal: a pet on its way to someone does not shy away from water. */
@@ -273,6 +343,57 @@ public final class BodyController {
     }
 
     // ---- Teeth ----------------------------------------------------------------------------------------
+
+    /** Makes someone the vanilla attack target. The only place where Fluctlight sets one. */
+    public void engage(LivingEntity victim) {
+        if (attackTarget() == victim) {
+            return; // already so, perhaps by vanilla's own choice: then it is not ours to take back
+        }
+        if (usesAttackMemory()) {
+            mob.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, victim);
+        } else {
+            mob.setTarget(victim);
+        }
+        ownAttackTarget = attackTarget() == victim ? victim.getUUID() : null;
+    }
+
+    /** Takes back a target set by {@link #engage}, unless it attacked this animal: then it is self-defence. */
+    public void disengage() {
+        if (ownAttackTarget == null) {
+            return;
+        }
+        LivingEntity current = attackTarget();
+        if (current != null && current.getUUID().equals(ownAttackTarget) && current != mob.getLastHurtByMob()) {
+            clearAttackTarget();
+        }
+        ownAttackTarget = null;
+    }
+
+    /** Stops attacking this one, whoever chose it as a target. Any other target stays. */
+    public void spare(LivingEntity who) {
+        if (who != null && attackTarget() == who) {
+            clearAttackTarget();
+            ownAttackTarget = null;
+        }
+    }
+
+    private LivingEntity attackTarget() {
+        return usesAttackMemory()
+                ? mob.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) : mob.getTarget();
+    }
+
+    private void clearAttackTarget() {
+        if (usesAttackMemory()) {
+            mob.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        } else {
+            mob.setTarget(null);
+        }
+    }
+
+    /** Whether the species' own Brain attacks. */
+    public boolean usesAttackMemory() {
+        return isBrainDriven() && mob.getBrain().checkMemory(MemoryModuleType.ATTACK_TARGET, MemoryStatus.REGISTERED);
+    }
 
     /**
      * Attacks if the target is within real melee reach and in sight. Safe to call every tick.
@@ -298,7 +419,7 @@ public final class BodyController {
      */
     MindActionResult perform(ServerLevel level, MindDecision d, MindPercept in, BodyTraits traits, boolean settled, long now) {
         lieDown(d.lieDown && !d.hasDestination && !d.roam);
-        look(level, d, in, now);
+        look(d, in, now);
         if (settled) {
             return MindActionResult.RUNNING;
         }
@@ -306,14 +427,12 @@ public final class BodyController {
             return roam(d, traits, now);
         }
         if (!d.hasDestination) {
-            if (hasGoal || !isBrainDriven()) {
-                halt();
-            }
+            halt();
             return MindActionResult.RUNNING;
         }
         double speed = d.pace * (isBrainDriven() ? brainWalkSpeed() : traits.walkSpeed());
         MindActionResult result = walkTo(d.x, d.y, d.z, speed, d.arrive, d.lane, now);
-        if (d.engage && resolve(level, in.threat) instanceof LivingEntity foe && foe.isAlive()) {
+        if (d.engage && level.getEntity(new UUID(d.engageMost, d.engageLeast)) instanceof LivingEntity foe && foe.isAlive()) {
             if (strike(foe, now)) {
                 Cortex.of(mob).state().helpedCount++;
             }
@@ -358,12 +477,12 @@ public final class BodyController {
         return null;
     }
 
-    private void look(ServerLevel level, MindDecision d, MindPercept in, long now) {
+    private void look(MindDecision d, MindPercept in, long now) {
         switch (d.gaze) {
-            case PARTNER -> lookToward(level, in.partner, now);
-            case FOCUS -> lookToward(level, in.focus(), now);
-            case THREAT -> lookToward(level, in.threat, now);
-            case PERSON -> lookToward(level, in.person, now);
+            case PARTNER -> lookToward(in.partner, now);
+            case FOCUS -> lookToward(in.focus(), now);
+            case THREAT -> lookToward(in.threat, now);
+            case PERSON -> lookToward(in.person, now);
             case AVERT -> {
                 Vec3 away = awayFrom(in.partner.x, in.partner.z);
                 lookAt(mob.getX() - away.z * 4.0, mob.getEyeY() - 0.2, mob.getZ() + away.x * 4.0, 20.0f, 20.0f);
@@ -385,17 +504,11 @@ public final class BodyController {
         }
     }
 
-    /** Follows someone in sight; toward someone out of sight, looks at the last known place. */
-    private void lookToward(ServerLevel level, Sighting s, long now) {
-        if (!s.known()) {
-            glance(now);
-            return;
-        }
-        Entity e = s.visible() ? resolve(level, s) : null;
-        if (e != null) {
-            lookAt(e, 25.0f, 25.0f);
+    private void lookToward(Sighting s, long now) {
+        if (s.known()) {
+            lookAt(s, 25.0f, 25.0f, now);
         } else {
-            lookAt(s.x, s.y + mob.getEyeHeight(), s.z, 20.0f, 20.0f);
+            glance(now);
         }
     }
 

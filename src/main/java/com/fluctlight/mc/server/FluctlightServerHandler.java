@@ -76,6 +76,8 @@ public final class FluctlightServerHandler {
     private final Set<UUID> activeWolvesScratch = new HashSet<>();
     private final Random rng = new Random();
     private final List<Mob> dueLod0 = new ArrayList<>();
+    private final List<Mob> shadowMinds = new ArrayList<>();
+    private int shadowCursor;
     private long nextCastPruneTick;
 
     // Last player -> mob interaction. Feeding heals synchronously inside the same interaction, so a heal
@@ -182,6 +184,7 @@ public final class FluctlightServerHandler {
         nextGridRebuild.clear();
         candidateBuffer.clear();
         dueLod0.clear();
+        shadowMinds.clear();
         nextCastPruneTick = 0L;
         careMobId = null;
         carePlayer = null;
@@ -333,6 +336,7 @@ public final class FluctlightServerHandler {
         }
 
         stepDueLod0Mobs();
+        observeShadowMinds();
 
         if (pruneCast) {
             ServerTickBudgets.pruneMissing(activeWolvesScratch);
@@ -354,6 +358,24 @@ public final class FluctlightServerHandler {
             }
         }
         dueLod0.clear();
+    }
+
+    /**
+     * Shadow minds come last, after everything in this tick that acts, and start with another one each tick so
+     * that the leftover raycasts reach all of them.
+     */
+    private void observeShadowMinds() {
+        int n = shadowMinds.size();
+        if (n > 0) {
+            shadowCursor = (shadowCursor + 1) % n;
+            for (int i = 0; i < n; i++) {
+                Mob mob = shadowMinds.get((shadowCursor + i) % n);
+                if (mob.level() instanceof ServerLevel level) {
+                    Cortex.of(mob).observe(level, level.getGameTime());
+                }
+            }
+            shadowMinds.clear();
+        }
     }
 
     /**
@@ -404,7 +426,9 @@ public final class FluctlightServerHandler {
             }
 
             FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
-            Cortex.of(mob).housekeeping(level, gameTime);
+            if (Cortex.of(mob).housekeeping(level, gameTime)) {
+                shadowMinds.add(mob);
+            }
             if (lod == 0) {
                 TierZeroGestureHooks.tickMob(level, mob, s, gameTime);
             }

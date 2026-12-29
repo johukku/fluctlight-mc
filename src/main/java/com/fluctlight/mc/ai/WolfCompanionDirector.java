@@ -56,7 +56,10 @@ public final class WolfCompanionDirector {
     private static final double RESCUE_DETECT_RADIUS_SQ = RESCUE_DETECT_RADIUS * RESCUE_DETECT_RADIUS;
     private static final double FAREWELL_EYE_RADIUS_SQ = 12.0 * 12.0;
     private static final double FAREWELL_ABORT_RADIUS_SQ = 16.0 * 16.0;
-    private static final double FAREWELL_HANDOVER_RADIUS_SQ = 8.0 * 8.0;
+    /** Within arm's reach, measured to where the partner really stands. */
+    private static final double FAREWELL_HANDOVER_RADIUS_SQ = 3.2 * 3.2;
+    private static final double FAREWELL_APPROACH = 2.4;
+    private static final long FAREWELL_APPROACH_TICKS = 160L;
     private static final long FAREWELL_RETRY_TICKS = 200L;
     private static final double REST_CONTROL_MAX_DIST_SQ = 11.5 * 11.5;
 
@@ -80,6 +83,7 @@ public final class WolfCompanionDirector {
 
     private static final String NBT_FAREWELL_STAGE = "fluctlight_farewell_stage";
     private static final String NBT_FAREWELL_DEADLINE = "fluctlight_farewell_deadline";
+    private static final String NBT_FAREWELL_NEXT_LOOK = "fluctlight_farewell_next_look";
     private static final String NBT_FAREWELL_RETRY = "fluctlight_farewell_retry";
 
     private static final String NBT_REST_REACT_AT = "fluctlight_rest_react_at";
@@ -319,24 +323,24 @@ public final class WolfCompanionDirector {
     public static MindActionResult performScene(ServerLevel level, Wolf wolf, FluctlightState s, long gameTime) {
         CompoundTag data = wolf.getPersistentData();
         ServerPlayer partner = partnerInLevel(level, s);
+        // Real coordinates of the partner are not used below: only where the wolf saw or heard them
+        Sighting known = Cortex.of(wolf).partnerSighting(level, gameTime);
         BodyController body = BodyController.of(wolf);
         body.lieDown(false);
         switch (s.gesture()) {
             // 1. On-camera farewell choreography (highest priority)
-            case FAREWELL_GIFT -> tickFarewellGift(level, wolf, s, partner, data, gameTime);
+            case FAREWELL_GIFT -> tickFarewellGift(level, wolf, s, partner, known, data, gameTime);
             // 2. Crisis rescue hesitation & rush
-            case RESCUE_HESITATE -> tickRescueHesitate(level, wolf, s, partner, data, gameTime);
+            case RESCUE_HESITATE -> tickRescueHesitate(level, wolf, s, known, data, gameTime);
             case RESCUE_RUSH -> {
                 return tickRescueRush(level, wolf, s, data, gameTime);
             }
             // 3. Laggard look-back wait
-            case WAIT_LOOK_BACK -> tickLaggardWait(level, wolf, s, partner, data, gameTime);
+            case WAIT_LOOK_BACK -> tickLaggardWait(level, wolf, s, known, data, gameTime);
             // 4. Averting wolf that refuses this crisis: it stops and only watches
             default -> {
                 body.halt();
-                if (partner != null) {
-                    body.lookAt(partner, 25.0f, 25.0f);
-                }
+                body.lookAt(known, 25.0f, 25.0f, gameTime);
             }
         }
         return MindActionResult.RUNNING;
@@ -421,8 +425,8 @@ public final class WolfCompanionDirector {
                 s.setGesture(GestureState.AVERTING);
                 wolf.getPersistentData().putLong(NBT_AVERT_STARE_UNTIL, gameTime + 30L);
                 wolf.getPersistentData().putLong(NBT_REFUSE_UNTIL, gameTime + 200L);
-                if (wolf.getTarget() == attacker && wolf.getLastHurtByMob() != attacker) {
-                    wolf.setTarget(null);
+                if (wolf.getLastHurtByMob() != attacker) {
+                    BodyController.of(wolf).spare(attacker);
                 }
                 continue;
             }
@@ -600,7 +604,7 @@ public final class WolfCompanionDirector {
     private static void beginFarewellGift(Wolf wolf, FluctlightState s, CompoundTag data, long gameTime) {
         s.setGesture(GestureState.FAREWELL_GIFT);
         data.putInt(NBT_FAREWELL_STAGE, 1);
-        data.putLong(NBT_FAREWELL_DEADLINE, gameTime + 80L);
+        data.putLong(NBT_FAREWELL_DEADLINE, gameTime + FAREWELL_APPROACH_TICKS);
     }
 
     private static void tickFarewellGift(
@@ -608,6 +612,7 @@ public final class WolfCompanionDirector {
             Wolf wolf,
             FluctlightState s,
             ServerPlayer partner,
+            Sighting known,
             CompoundTag data,
             long gameTime
     ) {
@@ -621,18 +626,26 @@ public final class WolfCompanionDirector {
                 abortFarewell(s, data, gameTime);
                 return;
             }
-            body.lookAt(partner, 25.0f, 25.0f);
-            boolean arrived = body.walkTo(partner, 0.95, 3.2, PathLane.URGENT, gameTime) == MindActionResult.SUCCEEDED;
-            if (!arrived && gameTime < deadline) {
-                return;
+            body.lookAt(known, 25.0f, 25.0f, gameTime);
+            if (known.known()) {
+                body.walkTo(known, 0.95, FAREWELL_APPROACH, PathLane.URGENT, gameTime);
             }
             // The world may have changed since the scene began: everything is checked again right here
-            Sight sight = canReceive(wolf, partner, FAREWELL_HANDOVER_RADIUS_SQ)
-                    ? ServerTickBudgets.hasLineOfSightBudgeted(wolf, partner, true) : Sight.HIDDEN;
-            if (sight == Sight.UNKNOWN || (sight == Sight.HIDDEN && gameTime < deadline)) {
+            Sight sight = Sight.HIDDEN;
+            if (canReceive(wolf, partner, FAREWELL_HANDOVER_RADIUS_SQ) && gameTime >= data.getLong(NBT_FAREWELL_NEXT_LOOK)) {
+                sight = ServerTickBudgets.hasLineOfSightBudgeted(wolf, partner, true);
+                data.putLong(NBT_FAREWELL_NEXT_LOOK, gameTime + (sight == Sight.HIDDEN ? 5L : 1L));
+            }
+            if (sight != Sight.VISIBLE) {
+                // Too far, behind something, or no raycast left for too long: nothing is dropped from afar
+                if (gameTime >= deadline) {
+                    body.halt();
+                    abortFarewell(s, data, gameTime);
+                }
                 return;
             }
-            if (sight == Sight.HIDDEN || !handOverMemento(level, wolf, s)) {
+            if (!handOverMemento(level, wolf, s)) {
+                body.halt();
                 abortFarewell(s, data, gameTime);
                 return;
             }
@@ -647,15 +660,17 @@ public final class WolfCompanionDirector {
         } else if (stage == 2) {
             // Stage 2: gaze quietly for 1.5s
             body.halt();
-            body.lookAt(partner, 20.0f, 20.0f);
+            body.lookAt(known, 20.0f, 20.0f, gameTime);
             if (gameTime >= deadline) {
                 data.putInt(NBT_FAREWELL_STAGE, 3);
                 data.putLong(NBT_FAREWELL_DEADLINE, gameTime + 45L);
             }
         } else {
             // Stage 3: turn face away and walk ~8.0m away
-            Vec3 dir = FluctlightOverrideGoal.awayFrom(wolf, partner, 1.0).subtract(wolf.position());
-            Vec3 dest = partner.position().add(dir.scale(8.0));
+            Vec3 from = known.known() ? new Vec3(known.x, known.y, known.z) : wolf.position();
+            Vec3 away = wolf.position().subtract(from).multiply(1.0, 0.0, 1.0);
+            Vec3 dir = away.lengthSqr() > 1e-4 ? away.normalize() : new Vec3(1.0, 0.0, 0.0);
+            Vec3 dest = from.add(dir.scale(8.0));
             body.lookAt(dest.x, wolf.getEyeY(), dest.z, 30.0f, 30.0f);
             if (wolf.distanceToSqr(partner) >= 49.0 || gameTime >= deadline) {
                 body.halt();
@@ -707,19 +722,19 @@ public final class WolfCompanionDirector {
             ServerLevel level,
             Wolf wolf,
             FluctlightState s,
-            ServerPlayer partner,
+            Sighting partner,
             CompoundTag data,
             long gameTime
     ) {
         BodyController body = BodyController.of(wolf);
         body.halt();
-        if (partner != null) {
+        if (partner.known()) {
             boolean lookAtPartner = ((gameTime / 4L) & 1L) == 0L;
             if (lookAtPartner) {
-                body.lookAt(partner, 40.0f, 40.0f);
+                body.lookAt(partner, 40.0f, 40.0f, gameTime);
             } else {
                 // Glance toward escape direction (opposite partner)
-                Vec3 away = wolf.position().subtract(partner.position());
+                Vec3 away = wolf.position().subtract(partner.x, partner.y, partner.z);
                 Vec3 dir = away.lengthSqr() > 1e-4 ? away.normalize() : new Vec3(1.0, 0.0, 0.0);
                 body.lookAt(
                         wolf.getX() + dir.x * 5.0,
@@ -758,24 +773,19 @@ public final class WolfCompanionDirector {
         }
         if (gameTime >= data.getLong(NBT_RESCUE_NEXT_LOOK)) {
             Sight sight = ServerTickBudgets.hasLineOfSightBudgeted(wolf, attacker, true);
-            foe.look(sight, aMost, aLeast, attacker.getX(), attacker.getY(), attacker.getZ(), 0.0, 0.0, gameTime);
+            Vec3 heading = attacker.getKnownMovement();
+            foe.look(sight, aMost, aLeast, attacker.getX(), attacker.getY(), attacker.getZ(), heading.x, heading.z, gameTime);
             data.putLong(NBT_RESCUE_NEXT_LOOK, gameTime + (sight == Sight.UNKNOWN ? 1L : 5L));
         }
 
         BodyController body = cortex.body();
-        wolf.setTarget(attacker);
+        body.engage(attacker);
         // Runs to where it last saw or heard the attacker, not to where it is behind a wall
-        MindActionResult way;
-        if (foe.visible()) {
-            body.lookAt(attacker, 35.0f, 35.0f);
-            way = body.walkTo(attacker, 1.35, 1.0, PathLane.URGENT, gameTime);
-        } else {
-            body.lookAt(foe.x, foe.y + 0.5, foe.z, 35.0f, 35.0f);
-            way = body.walkTo(foe.x, foe.y, foe.z, 1.35, 1.8, PathLane.URGENT, gameTime);
-            if (way == MindActionResult.SUCCEEDED) {
-                endRescue(level, wolf, s, data, gameTime); // nobody here any more
-                return MindActionResult.RUNNING;
-            }
+        body.lookAt(foe, 35.0f, 35.0f, gameTime);
+        MindActionResult way = body.walkTo(foe, 1.35, foe.visible() ? 1.0 : 1.8, PathLane.URGENT, gameTime);
+        if (way == MindActionResult.SUCCEEDED && foe.sight == Sight.HIDDEN) {
+            endRescue(level, wolf, s, data, gameTime); // nobody here any more
+            return MindActionResult.RUNNING;
         }
         if (body.strike(attacker, gameTime)) {
             s.helpedCount++;
@@ -785,7 +795,7 @@ public final class WolfCompanionDirector {
     }
 
     private static void endRescue(ServerLevel level, Wolf wolf, FluctlightState s, CompoundTag data, long gameTime) {
-        wolf.setTarget(null);
+        BodyController.of(wolf).disengage();
         data.putLong(NBT_RESCUE_WOUND_WINDOW, gameTime + 60L);
         s.setGesture(restingGesture(level, s));
         FluctlightServerHandler.sendSync(level, wolf, s, true);
@@ -848,7 +858,7 @@ public final class WolfCompanionDirector {
             ServerLevel level,
             Wolf wolf,
             FluctlightState s,
-            ServerPlayer partner,
+            Sighting partner,
             CompoundTag data,
             long gameTime
     ) {
@@ -862,8 +872,8 @@ public final class WolfCompanionDirector {
                     data.getDouble(NBT_LAGGARD_Z),
                     30.0f, 30.0f
             );
-        } else if (partner != null) {
-            body.lookAt(partner, 30.0f, 30.0f);
+        } else {
+            body.lookAt(partner, 30.0f, 30.0f, gameTime);
         }
 
         if (gameTime >= data.getLong(NBT_LAGGARD_UNTIL)) {

@@ -58,7 +58,7 @@ public class FluctlightOverrideGoal extends Goal {
         }
         // One writer per body: the cortex, or the Brain, or this goal. Reflexes always belong to vanilla.
         Cortex cortex = Cortex.of(mob);
-        if (cortex.governs() || body.isBrainDriven() || cortex.inBodilyDanger()) {
+        if (cortex.governs() || body.isBrainDriven() || cortex.mustYieldBody(IntentCommand.VANILLA_DEFAULT)) {
             return false;
         }
         long gameTime = level.getGameTime();
@@ -115,6 +115,10 @@ public class FluctlightOverrideGoal extends Goal {
         if (!(mob.level() instanceof ServerLevel level)) {
             return;
         }
+        if (Cortex.of(mob).mustYieldBody(IntentCommand.VANILLA_DEFAULT)) {
+            body.release(); // caught fire, was told to sit, leashed... since the last selector pass
+            return;
+        }
         long gameTime = level.getGameTime();
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
 
@@ -140,7 +144,7 @@ public class FluctlightOverrideGoal extends Goal {
             case PROTECT_ALLY -> tickProtectAlly(s, target, gameTime);
             case STALK_AND_BETRAY -> {
                 if (target != null) {
-                    stalk(mob, s, target, gameTime);
+                    stalk(mob, s, target, target.position(), gameTime);
                 }
             }
             case SHARE_OR_APPROACH -> tickApproach(target, gameTime);
@@ -166,7 +170,7 @@ public class FluctlightOverrideGoal extends Goal {
         if (threat == null) {
             threat = mob.level().getNearestPlayer(mob, 12.0);
         }
-        mob.setTarget(null);
+        body.spare(threat);
         if (threat != null && gameTime >= nextFleeTick) {
             nextFleeTick = gameTime + 12L;
             fleeTo = awayFrom(mob, threat, 10.0);
@@ -182,7 +186,7 @@ public class FluctlightOverrideGoal extends Goal {
         }
         LivingEntity attacker = ally.getLastHurtByMob();
         if (attacker != null && attacker.isAlive() && attacker != mob && !mob.isAlliedTo(attacker)) {
-            mob.setTarget(attacker);
+            body.engage(attacker);
             body.lookAt(attacker, 30.0f, 30.0f);
             body.walkTo(attacker, 1.25, 1.0, PathLane.URGENT, gameTime);
             if (body.strike(attacker, gameTime)) {
@@ -194,21 +198,25 @@ public class FluctlightOverrideGoal extends Goal {
         }
     }
 
-    /** Shadowing someone from afar, closing in once they are weak or near. */
-    static MindActionResult stalk(Mob mob, FluctlightState s, LivingEntity victim, long gameTime) {
+    /**
+     * Shadowing someone from afar, closing in once they are weak or near.
+     *
+     * @param at where the stalker believes the victim to be
+     */
+    static MindActionResult stalk(Mob mob, FluctlightState s, LivingEntity victim, Vec3 at, long gameTime) {
         BodyController body = BodyController.of(mob);
-        body.lookAt(victim, 30.0f, 30.0f);
-        double d2 = mob.distanceToSqr(victim);
+        body.lookAt(at.x, at.y + victim.getEyeHeight(), at.z, 30.0f, 30.0f);
+        double d2 = mob.distanceToSqr(at);
         if (isWeak(victim) || d2 < 25.0) {
-            mob.setTarget(victim);
-            MindActionResult way = body.walkTo(victim, 1.25, 1.0, PathLane.COMPANION, gameTime);
+            body.engage(victim);
+            MindActionResult way = body.walkTo(at.x, at.y, at.z, 1.25, 1.0, PathLane.COMPANION, gameTime);
             if (body.strike(victim, gameTime)) {
                 s.harmedCount++;
             }
             return way == MindActionResult.BLOCKED ? way : MindActionResult.RUNNING;
         }
         if (d2 > 49.0) {
-            return body.walkTo(victim, 0.90, 6.0, PathLane.COMPANION, gameTime);
+            return body.walkTo(at.x, at.y, at.z, 0.90, 6.0, PathLane.COMPANION, gameTime);
         }
         return MindActionResult.RUNNING;
     }
@@ -217,7 +225,7 @@ public class FluctlightOverrideGoal extends Goal {
         if (friend == null) {
             return;
         }
-        mob.setTarget(null);
+        body.spare(friend);
         body.lookAt(friend, 20.0f, 20.0f);
         if (mob.distanceToSqr(friend) <= 256.0) {
             body.walkTo(friend, 1.0, 3.5, PathLane.COMPANION, gameTime);

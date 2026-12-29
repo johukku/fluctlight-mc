@@ -12,13 +12,21 @@ public final class WarpRules {
     private WarpRules() {
     }
 
+    /**
+     * An animal that let its bond go neither follows nor teleports to its former owner. This holds in every
+     * cortex mode and before the first thought, so it depends on nothing but the saved bond.
+     */
+    public static boolean mayFollowOwner(boolean released) {
+        return !released;
+    }
+
     /** Whether the answer depends on the owner seeing the pet (the only case worth a raycast). */
     public static boolean needsSight(double distanceSq) {
         return distanceSq >= UNSEEN_DISTANCE * UNSEEN_DISTANCE && distanceSq < ALWAYS_DISTANCE * ALWAYS_DISTANCE;
     }
 
     public static boolean mayWarp(double distanceSq, Sight ownerSeesPet, float lambda, boolean released, boolean deliberate) {
-        if (released || deliberate || lambda < BONDED_LAMBDA) {
+        if (!mayFollowOwner(released) || deliberate || lambda < BONDED_LAMBDA) {
             return false;
         }
         return distanceSq >= ALWAYS_DISTANCE * ALWAYS_DISTANCE

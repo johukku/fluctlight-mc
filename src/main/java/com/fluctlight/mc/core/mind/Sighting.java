@@ -7,6 +7,9 @@ package com.fluctlight.mc.core.mind;
 public final class Sighting {
     /** Hearing only tells the rough direction: positions snap to cells of this size. */
     public static final double HEARING_CELL = 3.0;
+    /** A look this old no longer counts as seeing, however long the server owes the next raycast. */
+    public static final long STALE_AFTER = 40L;
+    private static final long FORESIGHT = 10L;
 
     public long most;
     public long least;
@@ -40,7 +43,10 @@ public final class Sighting {
             }
             case HIDDEN -> sight = Sight.HIDDEN;
             case UNKNOWN -> {
-                // No budget: neither seen nor lost
+                // No budget: neither seen nor lost, for a while
+                if (sight == Sight.VISIBLE && now - seenAt > STALE_AFTER) {
+                    sight = Sight.HIDDEN;
+                }
             }
         }
     }
@@ -59,6 +65,36 @@ public final class Sighting {
         knownAt = now;
     }
 
+    /** Takes over what is known about the same person elsewhere, including how old it is. */
+    public void copyFrom(Sighting other) {
+        most = other.most;
+        least = other.least;
+        x = other.x;
+        y = other.y;
+        z = other.z;
+        headingX = other.headingX;
+        headingZ = other.headingZ;
+        sight = other.sight;
+        knownAt = other.knownAt;
+        seenAt = other.seenAt;
+    }
+
+    /**
+     * Where someone in sight should be by now, judged from the last look alone. Between two raycasts this
+     * stands in for the real position, which may already be behind a wall.
+     */
+    public double expectedX(long now) {
+        return x + headingX * foresight(now);
+    }
+
+    public double expectedZ(long now) {
+        return z + headingZ * foresight(now);
+    }
+
+    private long foresight(long now) {
+        return visible() ? Math.max(0L, Math.min(FORESIGHT, now - seenAt)) : 0L;
+    }
+
     public void forget() {
         most = 0L;
         least = 0L;
@@ -73,6 +109,11 @@ public final class Sighting {
 
     public boolean knownWithin(long now, long ticks) {
         return known() && now - knownAt <= ticks;
+    }
+
+    /** In sight, confirmed by a raycast at most this many ticks ago. */
+    public boolean seenWithin(long now, long ticks) {
+        return visible() && now - seenAt <= ticks;
     }
 
     public boolean visible() {

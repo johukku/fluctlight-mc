@@ -74,7 +74,7 @@ public final class MobEmergenceHooks {
         if (target != null && target.isAlive()) {
             float l = s.getLambda(target.getUUID().getMostSignificantBits(), target.getUUID().getLeastSignificantBits());
             if (l >= 0.25f) {
-                enderman.setTarget(null);
+                BodyController.of(enderman).spare(target);
                 enderman.setRemainingPersistentAngerTime(0);
                 BodyController.of(enderman).lookAt(target, 20.0f, 20.0f);
             }
@@ -110,7 +110,7 @@ public final class MobEmergenceHooks {
 
         switch (cmd) {
             case SHARE_OR_APPROACH -> {
-                creeper.setTarget(null);
+                body.spare(target);
                 creeper.setSwellDir(-1);
                 if (target != null) {
                     body.lookAt(target, 20.0f, 20.0f);
@@ -132,7 +132,7 @@ public final class MobEmergenceHooks {
                 }
                 LivingEntity attacker = target.getLastHurtByMob();
                 if (attacker != null && attacker.isAlive() && attacker != creeper) {
-                    creeper.setTarget(attacker);
+                    body.engage(attacker);
                     body.lookAt(attacker, 30.0f, 30.0f);
                     double dAttackerSq = creeper.distanceToSqr(attacker);
                     if (dAttackerSq < 12.25) {
@@ -156,7 +156,8 @@ public final class MobEmergenceHooks {
                     }
                 } else {
                     creeper.setSwellDir(-1);
-                    creeper.setTarget(null);
+                    body.disengage();
+                    body.spare(target);
                     body.lookAt(target, 20.0f, 20.0f);
                     body.walkTo(target, 1.15, 3.5, PathLane.COMPANION, gameTime);
                 }
@@ -184,7 +185,7 @@ public final class MobEmergenceHooks {
                     body.halt();
                     creeper.setSwellDir(-1);
                 } else {
-                    creeper.setTarget(target);
+                    body.engage(target);
                     body.walkTo(target, 1.45, 1.0, PathLane.COMPANION, gameTime);
                     creeper.setSwellDir(d2 <= 10.24 ? 1 : -1);
                 }
@@ -200,7 +201,7 @@ public final class MobEmergenceHooks {
     private static boolean handleWolf(ServerLevel level, Wolf wolf, FluctlightState s, IntentCommand cmd, LivingEntity target) {
         long gameTime = level.getGameTime();
         if (cmd == IntentCommand.STALK_AND_BETRAY && target != null && hatesEnoughToHunt(wolf, s, target)) {
-            stalkAsWolf(wolf, s, target, gameTime);
+            stalkAsWolf(wolf, s, target, target.position(), gameTime);
             return true;
         }
 
@@ -214,7 +215,7 @@ public final class MobEmergenceHooks {
                 Vec3 guardPos = len > 1e-4
                         ? target.position().add(dirToAttacker.scale(1.6 / len))
                         : target.position();
-                wolf.setTarget(attacker);
+                body.engage(attacker);
                 body.lookAt(attacker, 30.0f, 30.0f);
                 body.walkTo(guardPos.x, guardPos.y, guardPos.z, 1.35, 1.0, PathLane.URGENT, gameTime);
                 if (body.strike(attacker, gameTime)) {
@@ -228,12 +229,14 @@ public final class MobEmergenceHooks {
 
     /**
      * Malice carried out for one tick, for any species.
+     *
+     * @param at where the stalker believes the victim to be
      */
-    public static MindActionResult stalk(ServerLevel level, Mob mob, FluctlightState s, LivingEntity victim, long gameTime) {
+    public static MindActionResult stalk(Mob mob, FluctlightState s, LivingEntity victim, Vec3 at, long gameTime) {
         if (mob instanceof Wolf wolf && hatesEnoughToHunt(wolf, s, victim)) {
-            return stalkAsWolf(wolf, s, victim, gameTime);
+            return stalkAsWolf(wolf, s, victim, at, gameTime);
         }
-        return FluctlightOverrideGoal.stalk(mob, s, victim, gameTime);
+        return FluctlightOverrideGoal.stalk(mob, s, victim, at, gameTime);
     }
 
     private static boolean hatesEnoughToHunt(Wolf wolf, FluctlightState s, LivingEntity target) {
@@ -246,14 +249,14 @@ public final class MobEmergenceHooks {
     }
 
     /** Circles while watched, strikes when the back is turned or the prey is weak. */
-    private static MindActionResult stalkAsWolf(Wolf wolf, FluctlightState s, LivingEntity target, long gameTime) {
+    private static MindActionResult stalkAsWolf(Wolf wolf, FluctlightState s, LivingEntity target, Vec3 at, long gameTime) {
         CompoundTag data = wolf.getPersistentData();
         BodyController body = BodyController.of(wolf);
         body.lieDown(false);
         wolf.setRemainingPersistentAngerTime(40);
-        body.lookAt(target, 30.0f, 30.0f);
+        body.lookAt(at.x, at.y + target.getEyeHeight(), at.z, 30.0f, 30.0f);
 
-        Vec3 toWolf = wolf.position().subtract(target.position());
+        Vec3 toWolf = wolf.position().subtract(at);
         double dist = toWolf.length();
         double lookDot = dist > 1e-4 ? target.getLookAngle().dot(toWolf.scale(1.0 / dist)) : 0.0;
         boolean backTurned = lookDot < -0.35;
@@ -265,17 +268,17 @@ public final class MobEmergenceHooks {
             }
             Vec3 radial = dist > 1e-4 ? toWolf.scale(1.0 / dist) : new Vec3(1.0, 0.0, 0.0);
             Vec3 tangent = new Vec3(-radial.z, 0.0, radial.x);
-            Vec3 dest = target.position().add(radial.scale(7.0)).add(tangent.scale(2.5));
+            Vec3 dest = at.add(radial.scale(7.0)).add(tangent.scale(2.5));
             body.walkTo(dest.x, dest.y, dest.z, 1.05, 1.0, PathLane.COMPANION, gameTime);
             return MindActionResult.RUNNING;
         }
-        wolf.setTarget(target);
+        body.engage(target);
         if (gameTime >= data.getLong(NBT_WOLF_POUNCE_CD) && dist >= 1.5 && dist <= 10.0) {
-            Vec3 lunge = target.position().subtract(wolf.position()).normalize();
+            Vec3 lunge = at.subtract(wolf.position()).normalize();
             body.nudge(lunge.x * 0.55, 0.28, lunge.z * 0.55);
             data.putLong(NBT_WOLF_POUNCE_CD, gameTime + 60L);
         }
-        MindActionResult way = body.walkTo(target, 1.35, 1.0, PathLane.COMPANION, gameTime);
+        MindActionResult way = body.walkTo(at.x, at.y, at.z, 1.35, 1.0, PathLane.COMPANION, gameTime);
         if (body.strike(target, gameTime)) {
             target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
             s.harmedCount++;

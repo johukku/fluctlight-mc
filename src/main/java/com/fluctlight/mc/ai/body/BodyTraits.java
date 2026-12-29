@@ -5,12 +5,15 @@ import com.fluctlight.mc.mixin.RandomStrollGoalAccessor;
 import net.minecraft.world.entity.FlyingMob;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.goal.FollowBoatGoal;
 import net.minecraft.world.entity.ai.goal.FollowOwnerGoal;
+import net.minecraft.world.entity.ai.goal.FollowParentGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.TryFindWaterGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
@@ -25,7 +28,12 @@ import net.minecraft.world.entity.monster.Enemy;
 final class BodyTraits {
     private static final int DEFAULT_FOLLOW_PRIORITY = 6;
 
+    /** Vanilla goals that walk without declaring MOVE, so the selector would let them run beside another walker. */
+    private static final String CAT_RELAX_ON_OWNER = "net.minecraft.world.entity.animal.Cat$CatRelaxOnOwnerGoal";
+
     boolean movesByGoals;
+    /** Has a mod goal that declares nothing at all: it may walk whenever it likes, so the body is not ours. */
+    boolean ownershipUnclear;
     boolean canStroll;
     boolean canFollow;
     boolean canFight;
@@ -68,7 +76,21 @@ final class BodyTraits {
         return goal.getFlags().contains(Goal.Flag.MOVE) || goal.getFlags().contains(Goal.Flag.LOOK);
     }
 
+    static boolean isUndeclaredWalker(Goal goal) {
+        return goal instanceof FollowParentGoal || goal instanceof FollowBoatGoal || goal instanceof TryFindWaterGoal
+                || goal.getClass().getName().equals(CAT_RELAX_ON_OWNER);
+    }
+
+    private static boolean isOpaque(Goal goal) {
+        if (!goal.getFlags().isEmpty() || isUndeclaredWalker(goal)) {
+            return false;
+        }
+        String name = goal.getClass().getName();
+        return !name.startsWith("net.minecraft.") && !name.startsWith("net.neoforged.");
+    }
+
     void reset() {
+        ownershipUnclear = false;
         movesByGoals = false;
         canStroll = false;
         canFollow = false;
@@ -79,6 +101,9 @@ final class BodyTraits {
     void learn(Goal goal, int priority) {
         if (goal.getFlags().contains(Goal.Flag.MOVE)) {
             movesByGoals = true;
+        }
+        if (isOpaque(goal)) {
+            ownershipUnclear = true;
         }
         if (goal instanceof MeleeAttackGoal) {
             canFight = true;

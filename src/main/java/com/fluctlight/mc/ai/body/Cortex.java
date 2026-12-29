@@ -22,6 +22,7 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.Startle;
 import com.fluctlight.mc.core.mind.WarpRules;
+import com.fluctlight.mc.mixin.FollowOwnerGoalAccessor;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -34,6 +35,7 @@ import net.minecraft.world.entity.ai.goal.SitWhenOrderedToGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 import java.util.UUID;
@@ -77,6 +79,8 @@ public final class Cortex {
     private long passAt = Long.MIN_VALUE / 2;
     private boolean misplaced;
     private boolean vanillaHoldsBody;
+    private boolean holding;
+    private boolean releaseNoticed;
 
     private long thinkAt;
     private long thoughtAt = Long.MIN_VALUE / 2;
@@ -118,6 +122,44 @@ public final class Cortex {
                 || CortexSenses.isHurtBySurroundings(mob);
     }
 
+    /**
+     * Whether danger, an order, a leash, a ride, breeding, trade, work or sleep forbids any bodily command now.
+     * Asked right before every command, in every mode.
+     */
+    public boolean mustYieldBody(IntentCommand drive) {
+        senses.senseHold(percept, drive);
+        return percept.mustYield();
+    }
+
+    /** What this animal knows about where its partner is. Looks again if it is time to. */
+    public Sighting partnerSighting(ServerLevel level, long now) {
+        senses.sensePartner(level, state(), percept, now);
+        return percept.partner;
+    }
+
+    // ---- A bond that was let go -----------------------------------------------------------------------
+
+    public boolean mayFollowOwner() {
+        return WarpRules.mayFollowOwner(state().bondReleased);
+    }
+
+    /** Independent of cortex mode, species support and whether the cortex has run at all. */
+    public static boolean isForbidden(Goal candidate) {
+        return candidate instanceof FollowOwnerGoal
+                && !of(((FollowOwnerGoalAccessor) candidate).fluctlight$tamable()).mayFollowOwner();
+    }
+
+    /** The moment the bond breaks, a walk after the former owner ends in mid-step. */
+    private boolean breaksOffFollowing() {
+        boolean released = !mayFollowOwner();
+        boolean news = released && !releaseNoticed;
+        releaseNoticed = released;
+        if (news) {
+            body.halt();
+        }
+        return news;
+    }
+
     // ---- Who owns this animal -------------------------------------------------------------------------
 
     /** Whether this mind decides for the animal (vanilla reflexes and duties may still own the body). */
@@ -138,26 +180,23 @@ public final class Cortex {
 
     /**
      * Called once per server tick, outside of any goal iteration.
+     *
+     * @return true if this animal only thinks along: {@link #observe} is due once all others are done
      */
-    public void housekeeping(ServerLevel level, long now) {
+    public boolean housekeeping(ServerLevel level, long now) {
         tendedAt = now;
         CortexMode mode = FluctlightConfig.cortexMode();
         if (mode == CortexMode.PATCH || !isSupported()) {
             resign();
-            return;
+            return false;
         }
         if (now >= checkAt) {
             checkAt = now + CHECK_INTERVAL;
             eligible = inspect(level);
         }
-        if (!eligible) {
+        if (!eligible || mode == CortexMode.SHADOW) {
             resign();
-            return;
-        }
-        if (mode == CortexMode.SHADOW) {
-            resign();
-            thinkInShadow(level, now);
-            return;
+            return eligible;
         }
         FluctlightState s = state();
         if (!governing) {
@@ -177,14 +216,21 @@ public final class Cortex {
                 mob.goalSelector.addGoal(0, goal);
             }
             if (!goal.isRunning()) {
-                body.release();
+                letGo();
             }
         }
+        return false;
     }
 
     private void resign() {
-        if (governing) {
-            governing = false;
+        governing = false;
+        letGo();
+    }
+
+    /** Ends what this mind made the body do. Does nothing if the body was not in its hands. */
+    void letGo() {
+        if (holding) {
+            holding = false;
             body.release();
         }
     }
@@ -205,7 +251,8 @@ public final class Cortex {
             return true;
         }
         scanGoals();
-        return traits.movesByGoals;
+        // A mod goal that hides what it does could fight us for the legs: that individual stays on the v0.3 path
+        return traits.movesByGoals && !traits.ownershipUnclear;
     }
 
     /** An animal that let its bond go makes the place where it did so its territory. */
@@ -235,8 +282,12 @@ public final class Cortex {
             }
             ((CortexMutable) wrapped).fluctlight$attachCortex(this);
             traits.learn(inner, wrapped.getPriority());
-            if (wrapped.isRunning() && !BodyTraits.isReplaced(inner) && BodyTraits.usesBody(inner)
-                    && wrapped.getPriority() <= bodyPriority) {
+            if (!wrapped.isRunning() || BodyTraits.isReplaced(inner)) {
+                continue;
+            }
+            // The selector does not stop an undeclared walker for us: wait until interrupts() has ended it
+            if (BodyTraits.isUndeclaredWalker(inner)
+                    || (BodyTraits.usesBody(inner) && wrapped.getPriority() <= bodyPriority)) {
                 vanillaHoldsBody = true;
             }
         }
@@ -247,24 +298,30 @@ public final class Cortex {
      * Whether this vanilla goal must not start now. Goals stay registered; they are only not asked.
      */
     public boolean mutes(Goal candidate, int priority) {
-        if (candidate == goal || candidate instanceof FluctlightOverrideGoal) {
+        if (candidate == goal || candidate instanceof FluctlightOverrideGoal || !hasSay()) {
             return false;
         }
-        boolean released = state().bondReleased && replacesVanilla();
-        if (released && candidate instanceof FollowOwnerGoal) {
-            return true;
-        }
-        if (!governs() || body.isBrainDriven() || mob.level().getGameTime() - passAt > HEARTBEAT) {
-            return false;
-        }
-        if (released && candidate instanceof SitWhenOrderedToGoal
+        if (candidate instanceof SitWhenOrderedToGoal && !mayFollowOwner()
                 && mob instanceof TamableAnimal pet && !pet.isOrderedToSit()) {
             return true; // vanilla sits down whenever the owner is offline
         }
         if (decision.yields()) {
             return false;
         }
-        return BodyTraits.isReplaced(candidate) || (BodyTraits.usesBody(candidate) && priority > bodyPriority);
+        return BodyTraits.isReplaced(candidate) || isOutranked(candidate, priority);
+    }
+
+    /** Whether a running goal must end now because the selector itself does not know that it uses the legs. */
+    public boolean interrupts(Goal running, int priority) {
+        return hasSay() && !decision.yields() && BodyTraits.isUndeclaredWalker(running) && isOutranked(running, priority);
+    }
+
+    private boolean hasSay() {
+        return governs() && !body.isBrainDriven() && mob.level().getGameTime() - passAt <= HEARTBEAT;
+    }
+
+    private boolean isOutranked(Goal other, int priority) {
+        return priority > bodyPriority && (BodyTraits.usesBody(other) || BodyTraits.isUndeclaredWalker(other));
     }
 
     /** The vanilla priority the current intent stands for: remaining goals above it still win. */
@@ -302,10 +359,14 @@ public final class Cortex {
 
     private void think(ServerLevel level, long now) {
         FluctlightState s = state();
-        boolean reflex = senses.sense(level, s, traits, percept, now);
+        boolean reflex = senses.sense(level, s, traits, percept, now) | breaksOffFollowing();
         if (!reflex && now < thinkAt) {
             return;
         }
+        decide(s, now);
+    }
+
+    private void decide(FluctlightState s, long now) {
         MindPolicy.decide(percept, s, memory, now, decision);
         boolean close = percept.tame || percept.threat.known() || percept.scene != CompanionScene.NONE;
         thoughtAt = now;
@@ -313,10 +374,15 @@ public final class Cortex {
         bodyPriority = priorityOf(decision);
     }
 
-    private void thinkInShadow(ServerLevel level, long now) {
+    /** Shadow mode: thinks and logs, but writes nothing into the world and takes no budget from anyone. */
+    public void observe(ServerLevel level, long now) {
+        FluctlightState s = state();
+        if (!senses.observe(level, s, traits, percept, now) && now < thinkAt) {
+            return;
+        }
         MindIntent beforeIntent = decision.intent;
         MindReason beforeReason = decision.reason;
-        think(level, now);
+        decide(s, now);
         if (decision.intent != beforeIntent || decision.reason != beforeReason) {
             FluctlightMod.LOGGER.debug("[cortex shadow] {} #{}: {} because {} (target {})",
                     mob.getType().toShortString(), mob.getId(), decision.intent, decision.reason,
@@ -330,20 +396,29 @@ public final class Cortex {
     /** Carries the current decision out for one tick. The body must be ours. */
     void act(ServerLevel level, long now) {
         FluctlightState s = state();
+        holding = true;
+        if (mustYieldBody(percept.drive) || breaksOffFollowing()) {
+            // Something happened since the last thought. The body is free at once, the mind catches up next pass
+            nudgePending = false;
+            letGo();
+            thinkAt = 0L;
+            return;
+        }
         if (nudgePending) {
             nudgePending = false;
             body.nudge(nudgeX, nudgeY, nudgeZ);
         }
-        if (decision.reason == MindReason.BADLY_HURT && mob.getTarget() != null) {
-            mob.setTarget(null);
+        if (decision.reason == MindReason.BADLY_HURT) {
+            body.spare(resolveTarget(level));
         }
         MindActionResult result;
         if (percept.scene != CompanionScene.NONE && decision.firm && decision.intent != MindIntent.WAIT_BLOCKED
                 && mob instanceof Wolf wolf) {
             result = WolfCompanionDirector.performScene(level, wolf, s, now);
         } else if (decision.intent == MindIntent.STALK) {
-            result = BodyController.resolve(level, percept.focus()) instanceof LivingEntity prey && prey.isAlive()
-                    ? MobEmergenceHooks.stalk(level, mob, s, prey, now) : MindActionResult.TARGET_LOST;
+            LivingEntity prey = resolveTarget(level);
+            Vec3 at = prey == null ? null : whereabouts(now);
+            result = at == null ? MindActionResult.TARGET_LOST : MobEmergenceHooks.stalk(mob, s, prey, at, now);
         } else {
             result = body.perform(level, decision, percept, traits, settledSerial == decision.serial, now);
         }
@@ -356,20 +431,41 @@ public final class Cortex {
         insureAgainstLoss(now);
     }
 
+    /** The one the current decision is about, fixed when it was made. */
+    private LivingEntity resolveTarget(ServerLevel level) {
+        if (decision.targetMost == 0L && decision.targetLeast == 0L) {
+            return null;
+        }
+        return level.getEntity(new UUID(decision.targetMost, decision.targetLeast)) instanceof LivingEntity living
+                && living.isAlive() ? living : null;
+    }
+
+    /** Where the target of the decision is as far as this animal can tell, or null if it lost sight of it. */
+    private Vec3 whereabouts(long now) {
+        Sighting focus = percept.focus();
+        return focus.is(decision.targetMost, decision.targetLeast) && focus.visible()
+                ? new Vec3(focus.expectedX(now), focus.y, focus.expectedZ(now)) : null;
+    }
+
     /** Brain-driven species: called right after the vanilla Brain, whose memories are the only output. */
     public void actThroughBrain(ServerLevel level, long now) {
         passAt = now;
         think(level, now);
         switch (decision.intent) {
             // Everyday life is the Brain's own business
-            case YIELD, REST, WANDER, INDEPENDENT_LIFE, FOLLOW, SEARCH_LAST_SEEN -> body.release();
+            case YIELD, REST, WANDER, INDEPENDENT_LIFE, FOLLOW, SEARCH_LAST_SEEN -> letGo();
             default -> {
                 IntentCommand role = decision.intent == MindIntent.STALK ? IntentCommand.STALK_AND_BETRAY
                         : (decision.intent == MindIntent.GUARD && percept.drive == IntentCommand.PROTECT_ALLY
                                 ? IntentCommand.PROTECT_ALLY : null);
                 if (role != null && mob instanceof Villager villager) {
-                    if (BodyController.resolve(level, percept.focus()) instanceof LivingEntity target) {
-                        VillagerEmergenceHooks.tickVillager(level, villager, state(), role, target);
+                    LivingEntity target = resolveTarget(level);
+                    Vec3 at = whereabouts(now);
+                    if (target != null && at != null) {
+                        holding = true;
+                        VillagerEmergenceHooks.tickVillager(level, villager, state(), role, target, at);
+                    } else {
+                        act(level, now);
                     }
                 } else {
                     act(level, now);
@@ -382,7 +478,7 @@ public final class Cortex {
 
     /** Whether the owner-teleport rules of this mind apply, even while nobody is near enough to govern. */
     public boolean guardsWarp() {
-        return replacesVanilla() && state().initialized;
+        return !mayFollowOwner() || (replacesVanilla() && state().initialized);
     }
 
     public boolean mayWarpToOwner(TamableAnimal pet) {
@@ -393,7 +489,7 @@ public final class Cortex {
         FluctlightState s = state();
         double distanceSq = pet.distanceToSqr(owner);
         boolean deliberate = governs() && WarpRules.isDeliberate(decision.intent);
-        if (s.bondReleased || deliberate) {
+        if (!mayFollowOwner() || deliberate) {
             return false;
         }
         Sight seen = WarpRules.needsSight(distanceSq)

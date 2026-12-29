@@ -43,6 +43,7 @@ final class CortexSenses {
     private static final double HEARING_SQ = 10.0 * 10.0;
     private static final double MOVING_SQ = 0.01;
     private static final long RETRY = 2L;
+    private static final long SEEN_JUST_NOW = 12L;
     private static final long THREAT_FRESH = 60L;
     private static final long THREAT_FORGOTTEN = 100L;
     private static final int UNATTENDED_AFTER = 100;
@@ -54,6 +55,8 @@ final class CortexSenses {
     private long threatAt;
     private int noticedId = -1;
     private long noticedUntil;
+    /** Shadow thinking only gets the raycasts that nobody who really acts needed this tick. */
+    private boolean shadow;
 
     CortexSenses(Mob mob) {
         this.mob = mob;
@@ -70,6 +73,15 @@ final class CortexSenses {
         sensePerson(level, in, now);
         senseThreat(level, s, in, now);
         return reflexes(in) != before;
+    }
+
+    boolean observe(ServerLevel level, FluctlightState s, BodyTraits traits, MindPercept in, long now) {
+        shadow = true;
+        try {
+            return sense(level, s, traits, in, now);
+        } finally {
+            shadow = false;
+        }
     }
 
     private static int reflexes(MindPercept in) {
@@ -105,23 +117,14 @@ final class CortexSenses {
         in.y = mob.getY();
         in.z = mob.getZ();
         in.hp = mob.getHealth() / Math.max(1.0f, mob.getMaxHealth());
-        in.burning = isBurning(mob);
-        in.inLava = mob.isInLava();
-        in.suffocating = isSuffocating(mob);
-        in.hurtBySurroundings = isHurtBySurroundings(mob);
-        TamableAnimal pet = mob instanceof TamableAnimal t && t.isTame() ? t : null;
-        in.tame = pet != null;
-        in.orderedToSit = pet != null && pet.isOrderedToSit();
-        in.leashed = mob.isLeashed();
-        in.riding = mob.isPassenger() || mob.isVehicle();
-        in.inLove = mob instanceof Animal animal && animal.isInLove();
+        in.tame = mob instanceof TamableAnimal pet && pet.isTame();
+        in.drive = s.isCommandExpired(now) ? IntentCommand.VANILLA_DEFAULT : s.command();
+        senseHold(in, in.drive);
         in.unattended = mob.getNoActionTime() >= UNATTENDED_AFTER;
         in.canStroll = traits.canStroll;
         in.canFight = traits.canFight;
         in.night = !level.isDay();
-        in.drive = s.isCommandExpired(now) ? IntentCommand.VANILLA_DEFAULT : s.command();
         in.scene = mob instanceof Wolf wolf ? WolfCompanionDirector.scene(wolf, s, now) : in.scene;
-        in.vanillaDuty = isOnDuty(in);
         in.vanillaCombat = isInVanillaCombat(s, in);
 
         Vec3 lure = in.drive == IntentCommand.INVESTIGATE_CURIOSITY ? MobEmergenceHooks.resolvePrismTarget(level, mob) : null;
@@ -137,22 +140,40 @@ final class CortexSenses {
         in.homeZ = s.homeZ;
     }
 
-    private boolean isOnDuty(MindPercept in) {
+    /**
+     * Everything that takes the body away from the mind at once. Costs no raycast, so it is asked every tick.
+     */
+    void senseHold(MindPercept in, IntentCommand drive) {
+        in.burning = isBurning(mob);
+        in.inLava = mob.isInLava();
+        in.suffocating = isSuffocating(mob);
+        in.hurtBySurroundings = isHurtBySurroundings(mob);
+        in.orderedToSit = mob instanceof TamableAnimal pet && pet.isTame() && pet.isOrderedToSit();
+        in.leashed = mob.isLeashed();
+        in.riding = mob.isPassenger() || mob.isVehicle();
+        in.inLove = mob instanceof Animal animal && animal.isInLove();
+        in.vanillaDuty = isOnDuty(drive);
+    }
+
+    /** Trading, sleeping, working, restocking, looking for a workplace, breeding, panicking... */
+    private boolean isOnDuty(IntentCommand drive) {
         if (mob.isSleeping() || (mob instanceof AbstractVillager v && v.isTrading())) {
             return true;
         }
-        if (!Cortex.of(mob).body().isBrainDriven()) {
+        // Hostile Brain species keep the v0.3 interruptions of their fights and hunts
+        if (mob instanceof Enemy || !Cortex.of(mob).body().isBrainDriven()) {
             return false;
         }
         var brain = mob.getBrain();
         if (brain.hasMemoryValue(MemoryModuleType.IS_PANICKING) || brain.hasMemoryValue(MemoryModuleType.IS_TEMPTED)
-                || brain.hasMemoryValue(MemoryModuleType.BREED_TARGET)) {
+                || brain.hasMemoryValue(MemoryModuleType.BREED_TARGET)
+                || brain.hasMemoryValue(MemoryModuleType.POTENTIAL_JOB_SITE)) {
             return true;
         }
         Activity activity = brain.getActiveNonCoreActivity().orElse(Activity.IDLE);
         if (activity == Activity.REST) {
-            // On the way to bed, unless malice or devotion keeps it up
-            return in.drive != IntentCommand.STALK_AND_BETRAY && in.drive != IntentCommand.PROTECT_ALLY;
+            // Malice or devotion keeps some awake, but BodyController never turns them back on their way to bed
+            return drive != IntentCommand.STALK_AND_BETRAY && drive != IntentCommand.PROTECT_ALLY;
         }
         return activity != Activity.IDLE && activity != Activity.MEET;
     }
@@ -169,7 +190,7 @@ final class CortexSenses {
 
     // ---- Others ---------------------------------------------------------------------------------------
 
-    private void sensePartner(ServerLevel level, FluctlightState s, MindPercept in, long now) {
+    void sensePartner(ServerLevel level, FluctlightState s, MindPercept in, long now) {
         if (s.partnerUuidMost == 0L && s.partnerUuidLeast == 0L) {
             if (in.partner.known()) {
                 in.partner.forget();
@@ -211,7 +232,7 @@ final class CortexSenses {
         Entity target = level.getEntity(new UUID(s.targetUuidMost, s.targetUuidLeast));
         Sight sight = look(target, FOCUS_SIGHT_SQ, false);
         observe(in.focusOther, target, s.targetUuidMost, s.targetUuidLeast, sight, now);
-        focusAt = now + (sight == Sight.UNKNOWN ? RETRY : 10L);
+        focusAt = now + (sight == Sight.UNKNOWN ? RETRY : (in.drive == IntentCommand.STALK_AND_BETRAY ? 5L : 10L));
     }
 
     private void sensePerson(ServerLevel level, MindPercept in, long now) {
@@ -229,7 +250,12 @@ final class CortexSenses {
         UUID id = nearest.getUUID();
         long most = id.getMostSignificantBits();
         long least = id.getLeastSignificantBits();
-        Sight sight = in.partner.is(most, least) ? in.partner.sight : look(nearest, PERSON_RADIUS * PERSON_RADIUS, false);
+        if (in.partner.is(most, least)) {
+            in.person.copyFrom(in.partner); // one look for both, with its real age
+            personAt = now + 5L;
+            return;
+        }
+        Sight sight = look(nearest, PERSON_RADIUS * PERSON_RADIUS, false);
         observe(in.person, nearest, most, least, sight, now);
         personAt = now + (sight == Sight.UNKNOWN ? RETRY : 20L);
     }
@@ -289,7 +315,7 @@ final class CortexSenses {
         if (now < threatAt) {
             return;
         }
-        LivingEntity ward = visibleWard(level, in);
+        LivingEntity ward = visibleWard(level, in, now);
         LivingEntity threat = pickThreat(level, in, ward, now);
         if (threat == null) {
             if (!in.threat.knownWithin(now, THREAT_FORGOTTEN) || !isAlive(level, in.threat)) {
@@ -321,9 +347,9 @@ final class CortexSenses {
         threatAt = now + (sight == Sight.UNKNOWN ? RETRY : (in.threatHarmedWard ? 5L : 10L));
     }
 
-    private LivingEntity visibleWard(ServerLevel level, MindPercept in) {
+    private LivingEntity visibleWard(ServerLevel level, MindPercept in, long now) {
         Sighting ward = in.drive == IntentCommand.PROTECT_ALLY && in.focus().known() ? in.focus() : in.partner;
-        return ward.visible() && BodyController.resolve(level, ward) instanceof LivingEntity living ? living : null;
+        return ward.seenWithin(now, SEEN_JUST_NOW) && BodyController.resolve(level, ward) instanceof LivingEntity living ? living : null;
     }
 
     private LivingEntity pickThreat(ServerLevel level, MindPercept in, LivingEntity ward, long now) {
@@ -357,10 +383,11 @@ final class CortexSenses {
                 || mob.distanceToSqr(target) > rangeSq) {
             return Sight.HIDDEN;
         }
-        return ServerTickBudgets.hasLineOfSightBudgeted(mob, target, urgent);
+        return shadow ? ServerTickBudgets.hasLineOfSightLeftover(mob, target)
+                : ServerTickBudgets.hasLineOfSightBudgeted(mob, target, urgent);
     }
 
-    private static void observe(Sighting sighting, Entity target, long most, long least, Sight sight, long now) {
+    static void observe(Sighting sighting, Entity target, long most, long least, Sight sight, long now) {
         if (sight == Sight.VISIBLE) {
             Vec3 heading = target.getKnownMovement();
             sighting.look(sight, most, least, target.getX(), target.getY(), target.getZ(), heading.x, heading.z, now);

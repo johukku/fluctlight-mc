@@ -28,8 +28,10 @@ public final class MindDecision {
     public PathLane lane = PathLane.AMBIENT;
     public MindGaze gaze = MindGaze.FREE;
     public boolean lieDown;
-    /** Bite the threat when it is within reach. */
+    /** Bite this very attacker when it is within reach; fixed when the decision is made. */
     public boolean engage;
+    public long engageMost;
+    public long engageLeast;
     /** Must not be interrupted by any vanilla goal (reflexes are handled by YIELD). */
     public boolean firm;
 
@@ -49,6 +51,8 @@ public final class MindDecision {
         gaze = MindGaze.FREE;
         lieDown = false;
         engage = false;
+        engageMost = 0L;
+        engageLeast = 0L;
         firm = false;
         return this;
     }
@@ -56,6 +60,13 @@ public final class MindDecision {
     MindDecision about(Sighting who) {
         targetMost = who.most;
         targetLeast = who.least;
+        return this;
+    }
+
+    MindDecision engaging(Sighting foe) {
+        engage = true;
+        engageMost = foe.most;
+        engageLeast = foe.least;
         return this;
     }
 

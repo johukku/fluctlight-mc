@@ -37,7 +37,11 @@ public final class FluctlightCortexGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        return cortex.governs() && mob.level() instanceof ServerLevel level
+        if (!cortex.governs()) {
+            cortex.letGo();
+            return false;
+        }
+        return mob.level() instanceof ServerLevel level
                 && cortex.claimsBody(level, level.getGameTime());
     }
 

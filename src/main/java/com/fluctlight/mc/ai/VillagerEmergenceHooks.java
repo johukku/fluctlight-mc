@@ -38,20 +38,24 @@ public final class VillagerEmergenceHooks {
     private VillagerEmergenceHooks() {
     }
 
+    /**
+     * @param at where the villager believes the target to be
+     */
     public static void tickVillager(
             ServerLevel level,
             Villager villager,
             FluctlightState s,
             IntentCommand cmd,
-            LivingEntity target
+            LivingEntity target,
+            Vec3 at
     ) {
         if (target == null || !target.isAlive()) {
             return;
         }
         if (cmd == IntentCommand.STALK_AND_BETRAY) {
-            tickHiddenPsychopath(level, villager, s, target);
+            tickHiddenPsychopath(level, villager, s, target, at);
         } else if (cmd == IntentCommand.PROTECT_ALLY) {
-            tickSaintVillager(level, villager, s, target);
+            tickSaintVillager(level, villager, s, target, at);
         }
     }
 
@@ -59,19 +63,20 @@ public final class VillagerEmergenceHooks {
             ServerLevel level,
             Villager villager,
             FluctlightState s,
-            LivingEntity victim
+            LivingEntity victim,
+            Vec3 at
     ) {
         long gameTime = level.getGameTime();
         CompoundTag data = villager.getPersistentData();
         boolean isDay = level.isDay();
         boolean witnessed = hasWitness(level, villager, victim);
         BodyController body = BodyController.of(villager);
-        body.lookAt(victim, 30.0f, 30.0f);
+        body.lookAt(at.x, at.y + victim.getEyeHeight(), at.z, 30.0f, 30.0f);
 
         if (isDay && witnessed) {
             // Perfect daytime mimicry: stay calm, keep trading open, just watch.
-            if (villager.distanceToSqr(victim) > 36.0) {
-                body.walkTo(victim, 0.7, 5.0, PathLane.AMBIENT, gameTime);
+            if (villager.distanceToSqr(at) > 36.0) {
+                body.walkTo(at.x, at.y, at.z, 0.7, 5.0, PathLane.AMBIENT, gameTime);
             }
             return;
         }
@@ -89,7 +94,7 @@ public final class VillagerEmergenceHooks {
         }
 
         // Direct strike only when isolated (no witnesses within 10 m) or at night, never through a wall
-        body.walkTo(victim, 0.9, 1.0, PathLane.COMPANION, gameTime);
+        body.walkTo(at.x, at.y, at.z, 0.9, 1.0, PathLane.COMPANION, gameTime);
         if (body.strike(victim, gameTime)) {
             s.harmedCount++;
             if (nearestMonster == null) {
@@ -110,13 +115,14 @@ public final class VillagerEmergenceHooks {
             ServerLevel level,
             Villager villager,
             FluctlightState s,
-            LivingEntity ally
+            LivingEntity ally,
+            Vec3 at
     ) {
         long gameTime = level.getGameTime();
         CompoundTag data = villager.getPersistentData();
         BodyController body = BodyController.of(villager);
-        body.lookAt(ally, 30.0f, 30.0f);
-        body.walkTo(ally, 1.0, 3.5, PathLane.COMPANION, gameTime);
+        body.lookAt(at.x, at.y + ally.getEyeHeight(), at.z, 30.0f, 30.0f);
+        body.walkTo(at.x, at.y, at.z, 1.0, 3.5, PathLane.COMPANION, gameTime);
 
         // Close nearby open wooden doors when a monster approaches (< 8 m)
         if (gameTime >= data.getLong(NBT_VILLAGER_DOOR_CD)) {

@@ -71,6 +71,18 @@ public final class ServerTickBudgets {
     }
 
     /**
+     * For observers without influence (shadow mode). They run after everyone who acts in this tick and share the
+     * same hard cap, so they can only use what would have been wasted.
+     */
+    public static Sight hasLineOfSightLeftover(LivingEntity looker, Entity target) {
+        if (losUsed >= MAX_LOS_PER_TICK) {
+            return Sight.UNKNOWN;
+        }
+        losUsed++;
+        return looker.hasLineOfSight(target) ? Sight.VISIBLE : Sight.HIDDEN;
+    }
+
+    /**
      * Asks for one mod-initiated path computation (hard cap 2/tick, shared fairly). A refused mob keeps its
      * place in the queue as long as it keeps asking.
      */

@@ -257,8 +257,10 @@ public final class MindPolicy {
         boolean engage = in.threatHarmedWard && (in.canFight || protects);
         if (engage) {
             pursue(MindIntent.GUARD, MindReason.SHIELDING, threat.x, threat.y, threat.z, 0.0, 1.25f, MindGaze.THREAT, mem, now, out);
-            out.engage = out.intent == MindIntent.GUARD;
-            out.firm = out.engage;
+            if (out.intent == MindIntent.GUARD) {
+                out.engaging(threat);
+                out.firm = true;
+            }
         } else {
             double reach = Math.min(1.6, len * 0.5);
             pursue(MindIntent.GUARD, MindReason.SHIELDING, ward.x + ux * reach, ward.y, ward.z + uz * reach,

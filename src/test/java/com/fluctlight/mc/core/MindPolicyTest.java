@@ -163,6 +163,39 @@ class MindPolicyTest {
         assertFalse(s.known());
     }
 
+    @Test
+    void anOldLookIsNoLongerSeeingHoweverLongTheServerOwesTheNextOne() {
+        Sighting s = new Sighting();
+        s.look(Sight.VISIBLE, OWNER, OWNER, 5, 0, 5, 0.2, 0, 100);
+        s.look(Sight.UNKNOWN, OWNER, OWNER, 99, 0, 99, 0, 0, 100 + Sighting.STALE_AFTER);
+        assertTrue(s.visible());
+        s.look(Sight.UNKNOWN, OWNER, OWNER, 99, 0, 99, 0, 0, 101 + Sighting.STALE_AFTER);
+        assertFalse(s.visible(), "without a raycast for this long nobody is in sight");
+        assertTrue(s.known());
+        assertEquals(5.0, s.x, 1e-9, "the refused look must not have told the real position");
+        assertEquals(100L, s.seenAt);
+    }
+
+    @Test
+    void positionsBetweenTwoLooksAreExpectedFromTheLastOneAlone() {
+        Sighting s = new Sighting();
+        s.look(Sight.VISIBLE, OWNER, OWNER, 5, 0, 5, 0.2, -0.1, 100);
+        assertEquals(6.0, s.expectedX(105), 1e-9);
+        assertEquals(4.5, s.expectedZ(105), 1e-9);
+        assertEquals(s.expectedX(110), s.expectedX(139), 1e-9, "foresight is short");
+        assertTrue(s.seenWithin(112, 12));
+        assertFalse(s.seenWithin(113, 12));
+
+        Sighting copy = new Sighting();
+        copy.copyFrom(s);
+        assertEquals(100L, copy.seenAt, "a copied look does not become younger");
+        assertEquals(100L, copy.knownAt);
+
+        s.look(Sight.HIDDEN, OWNER, OWNER, 0, 0, 0, 0, 0, 106);
+        assertEquals(5.0, s.expectedX(106), 1e-9, "out of sight: only the last seen place remains");
+        assertFalse(s.seenWithin(106, 12));
+    }
+
     // ---- Blocked ways ---------------------------------------------------------------------------------
 
     @Test
@@ -225,6 +258,89 @@ class MindPolicyTest {
         assertTrue(granted[5] > granted[11], "urgent requests go first");
     }
 
+    /** Lets many mobs ask again and again in the same lane, each every {@code askEvery} ticks. */
+    private static int[] serve(PathBudgetQueue queue, int mobs, int ticks, int askEvery, PathLane lane) {
+        int[] granted = new int[mobs];
+        for (long tick = 0; tick < ticks; tick++) {
+            queue.beginTick(tick);
+            for (int id = 0; id < mobs; id++) {
+                if ((tick + id) % askEvery == 0 && queue.request(id, lane)) {
+                    granted[id]++;
+                }
+            }
+            assertTrue(queue.usedThisTick() <= 2);
+        }
+        return granted;
+    }
+
+    private static void assertNobodyStarved(int[] granted) {
+        for (int id = 0; id < granted.length; id++) {
+            assertTrue(granted[id] > 0, "mob " + id + " starved");
+        }
+    }
+
+    @Test
+    void strollersAloneDoNotStarveEachOther() {
+        int[] granted = serve(new PathBudgetQueue(2), 12, 240, 1, PathLane.AMBIENT);
+        assertNobodyStarved(granted);
+        int total = 0;
+        for (int g : granted) {
+            assertTrue(g >= 10, "a turn is due about every 12 ticks");
+            total += g;
+        }
+        assertTrue(total <= 240, "one token per tick stays free for those who need it more");
+    }
+
+    @Test
+    void moreThanSixtyFourWaitingMobsAreAllServed() {
+        for (PathLane lane : PathLane.values()) {
+            assertNobodyStarved(serve(new PathBudgetQueue(2), 200, 900, 1, lane));
+        }
+    }
+
+    @Test
+    void aRequestKeepsItsPlaceWhenItsReservationWasMissed() {
+        // The goal selector asks only every second tick: half of all reservations meet a mob that is not asking
+        assertNobodyStarved(serve(new PathBudgetQueue(2), 100, 900, 2, PathLane.AMBIENT));
+
+        PathBudgetQueue queue = new PathBudgetQueue(2);
+        queue.beginTick(0);
+        assertTrue(queue.request(1, PathLane.AMBIENT));
+        assertFalse(queue.request(2, PathLane.AMBIENT));
+        queue.beginTick(1); // reserved for 2, who is in mid-air
+        assertFalse(queue.request(3, PathLane.AMBIENT), "a reserved token counts as spent");
+        queue.beginTick(2);
+        assertFalse(queue.request(3, PathLane.AMBIENT), "2 still waits longer");
+        assertTrue(queue.request(2, PathLane.AMBIENT));
+    }
+
+    @Test
+    void someoneWhoStoppedAskingDoesNotBlockTheOthers() {
+        PathBudgetQueue queue = new PathBudgetQueue(2);
+        queue.beginTick(0);
+        for (int id = 0; id < 10; id++) {
+            queue.request(id, PathLane.AMBIENT);
+        }
+        int granted = 0;
+        for (long tick = 1; tick <= 60; tick++) {
+            queue.beginTick(tick);
+            granted += queue.request(99, PathLane.AMBIENT) ? 1 : 0;
+        }
+        assertTrue(granted >= 30, "granted only " + granted);
+    }
+
+    @Test
+    void strollersNeverTakeTheLastTokenFromSomeoneInNeed() {
+        PathBudgetQueue queue = new PathBudgetQueue(2);
+        for (long tick = 0; tick < 100; tick++) {
+            queue.beginTick(tick);
+            for (int id = 0; id < 20; id++) {
+                queue.request(id, PathLane.AMBIENT);
+            }
+            assertTrue(queue.request(500, PathLane.URGENT), "tick " + tick);
+        }
+    }
+
     @Test
     void standingStillWhileWalkingIsNoticed() {
         ProgressTracker p = new ProgressTracker();
@@ -283,6 +399,38 @@ class MindPolicyTest {
                 IntentCommand.PROTECT_ALLY, IntentCommand.INVESTIGATE_CURIOSITY}) {
             a.in.drive = drive;
             assertEquals(MindIntent.INDEPENDENT_LIFE, a.think(120).intent, drive.name());
+        }
+    }
+
+    @Test
+    void lettingGoEndsAWalkAfterTheOwnerWithTheNextThought() {
+        for (boolean searching : new boolean[]{false, true}) {
+            Animal a = Animal.pet(0.6f);
+            assertEquals(MindIntent.FOLLOW, a.seesOwner(14, 0, 100).think(100).intent);
+            if (searching) {
+                a.losesOwner(110);
+                assertEquals(MindIntent.SEARCH_LAST_SEEN, a.think(110).intent);
+            }
+            a.state.bondReleased = true;
+            for (long now = 111; now < 400; now += 10) {
+                MindDecision d = a.think(now);
+                assertNotEquals(MindIntent.FOLLOW, d.intent);
+                assertNotEquals(MindIntent.SEARCH_LAST_SEEN, d.intent);
+                assertFalse(d.hasDestination && Math.abs(d.x - 14) < 4.0, "no way leads to the former owner");
+            }
+        }
+    }
+
+    @Test
+    void aReleasedAnimalMayNeitherFollowNorWarpWhateverElseHolds() {
+        assertTrue(WarpRules.mayFollowOwner(false));
+        assertFalse(WarpRules.mayFollowOwner(true));
+        for (double distance = 0; distance < 200; distance += 4) {
+            for (Sight sight : Sight.values()) {
+                for (float lambda : new float[]{-1.0f, 0.0f, 0.5f, 1.0f}) {
+                    assertFalse(WarpRules.mayWarp(distance * distance, sight, lambda, true, false));
+                }
+            }
         }
     }
 
@@ -350,6 +498,54 @@ class MindPolicyTest {
         assertTrue(a.out.yields());
         a.in.vanillaDuty = false;
         assertEquals(MindIntent.RESCUE, a.think(105).intent);
+    }
+
+    /**
+     * The check right before a bodily command must know every reason for which the mind itself steps aside;
+     * otherwise the last decision would go on until the next thought.
+     */
+    @Test
+    void theCheckBeforeEveryCommandAgreesWithTheMind() throws IllegalAccessException, NoSuchFieldException {
+        String[] holds = {"burning", "inLava", "suffocating", "hurtBySurroundings",
+                "orderedToSit", "leashed", "riding", "inLove", "vanillaDuty"};
+        for (CompanionScene scene : CompanionScene.values()) {
+            for (String hold : holds) {
+                Animal a = Animal.pet(0.6f);
+                a.in.scene = scene;
+                a.seesOwner(12, 0, 100).seesThreat(3, 0, 100);
+                assertFalse(a.think(100).yields());
+                assertFalse(a.in.mustYield());
+
+                Field f = MindPercept.class.getField(hold);
+                f.setBoolean(a.in, true);
+                assertTrue(a.in.mustYield(), hold);
+                assertTrue(a.think(101).yields(), hold + " during " + scene);
+                f.setBoolean(a.in, false);
+                assertFalse(a.in.mustYield(), hold);
+            }
+        }
+    }
+
+    @Test
+    void theOneToAttackIsFixedWhenTheDecisionIsMade() {
+        Animal a = Animal.pet(0.9f, 0.5f, 0.3f, 0.6f, 0.6f);
+        a.in.canFight = true;
+        a.in.threatOnWard = true;
+        a.in.threatHarmedWard = true;
+        MindDecision d = a.seesOwner(3, 0, 100).seesThreat(5, 0, 100).think(100);
+        assertTrue(d.engage);
+        assertEquals(FOE, d.engageMost);
+
+        // The senses turn to someone else before the next thought: the bite still belongs to the first one
+        a.in.threat.look(Sight.VISIBLE, STRANGER, STRANGER, 4, 0, 0, 0, 0, 102);
+        assertEquals(FOE, d.engageMost);
+        assertEquals(FOE, d.engageLeast);
+
+        a.in.threat.forget();
+        a.in.threatOnWard = false;
+        a.in.threatHarmedWard = false;
+        assertFalse(a.think(110).engage);
+        assertEquals(0L, a.out.engageMost);
     }
 
     // ---- Temperament ----------------------------------------------------------------------------------
