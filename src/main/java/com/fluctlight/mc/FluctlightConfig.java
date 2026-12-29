@@ -2,6 +2,8 @@ package com.fluctlight.mc;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.Arrays;
+
 /**
  * Server config ({@code <world>/serverconfig/fluctlight-server.toml}).
  */
@@ -14,6 +16,24 @@ public final class FluctlightConfig {
         SHADOW,
         /** The Fluctlight mind decides; vanilla keeps reflexes, orders, breeding, work and its attack goals. */
         REPLACE
+    }
+
+    /** How large the conflicts between groups may become. */
+    public enum WarScale {
+        /** Pillagers fight each for themselves, as in vanilla. */
+        OFF,
+        /** A captain and those around them. */
+        SKIRMISH,
+        /** Reserved for larger formations of later versions; behaves like skirmish. */
+        CAMPAIGN;
+
+        static WarScale of(String name) {
+            return switch (name) {
+                case "off" -> OFF;
+                case "campaign" -> CAMPAIGN;
+                default -> SKIRMISH;
+            };
+        }
     }
 
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder().push("cortex");
@@ -29,6 +49,14 @@ public final class FluctlightConfig {
                     "false (default): the order to sit is absolute.")
             .define("allowSitBreakOnCrisis", false);
 
+    private static final ModConfigSpec.ConfigValue<String> WAR_SCALE = BUILDER.pop().push("society")
+            .comment("How large the conflicts between groups may become.",
+                    "off: no squads, pillagers fight as in vanilla.",
+                    "skirmish: a captain and the pillagers around them hold together, rout, rally or avenge (default).",
+                    "campaign: reserved for larger formations of later versions; the same as skirmish for now.")
+            // Not List.of: a config file from before v0.6 has no such entry, and List.of throws when asked for null
+            .defineInList("warScale", "skirmish", Arrays.asList("off", "skirmish", "campaign"));
+
     public static final ModConfigSpec SPEC = BUILDER.pop().build();
 
     private FluctlightConfig() {
@@ -36,6 +64,10 @@ public final class FluctlightConfig {
 
     public static CortexMode cortexMode() {
         return SPEC.isLoaded() ? CORTEX_MODE.get() : CortexMode.REPLACE;
+    }
+
+    public static WarScale warScale() {
+        return SPEC.isLoaded() ? WarScale.of(WAR_SCALE.get()) : WarScale.SKIRMISH;
     }
 
     public static boolean allowSitBreakOnCrisis() {

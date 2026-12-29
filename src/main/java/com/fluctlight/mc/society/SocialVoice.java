@@ -1,0 +1,45 @@
+package com.fluctlight.mc.society;
+
+import com.fluctlight.mc.registry.ModSounds;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.entity.Mob;
+
+import java.util.function.Supplier;
+
+/**
+ * How a group makes itself heard and seen by players. Only the outward sign: what the others learn from a call is
+ * decided by {@link SocietyDirector}, whatever it sounds like.
+ */
+enum SocialVoice {
+    HERD_ALARM(ModSounds.HERD_ALARM, 1.0f, ParticleTypes.NOTE, 1),
+    PACK_CALL(ModSounds.PACK_CALL, 1.4f, null, 0),
+    PACK_FEAST(ModSounds.PACK_FEAST, 0.7f, ParticleTypes.HAPPY_VILLAGER, 3),
+    SQUAD_CHARGE(ModSounds.SQUAD_CHARGE, 1.4f, null, 0),
+    SQUAD_ROUT(ModSounds.SQUAD_ROUT, 1.0f, ParticleTypes.CLOUD, 4),
+    SQUAD_RALLY(ModSounds.SQUAD_RALLY, 1.6f, ParticleTypes.HAPPY_VILLAGER, 5),
+    SQUAD_VENGEANCE(ModSounds.SQUAD_VENGEANCE, 1.2f, ParticleTypes.ANGRY_VILLAGER, 3),
+    SQUAD_DESERTION(ModSounds.SQUAD_DESERTION, 1.0f, ParticleTypes.SMOKE, 6);
+
+    private final Supplier<SoundEvent> sound;
+    private final float volume;
+    private final ParticleOptions sign;
+    private final int count;
+
+    SocialVoice(Supplier<SoundEvent> sound, float volume, ParticleOptions sign, int count) {
+        this.sound = sound;
+        this.volume = volume;
+        this.sign = sign;
+        this.count = count;
+    }
+
+    void utter(Mob mob) {
+        float pitch = (mob.isBaby() ? 1.4f : 1.0f) + (mob.getRandom().nextFloat() - 0.5f) * 0.15f;
+        mob.playSound(sound.get(), volume, pitch);
+        if (sign != null && mob.level() instanceof ServerLevel level) {
+            level.sendParticles(sign, mob.getX(), mob.getEyeY() + 0.5, mob.getZ(), count, 0.25, 0.15, 0.25, 0.02);
+        }
+    }
+}

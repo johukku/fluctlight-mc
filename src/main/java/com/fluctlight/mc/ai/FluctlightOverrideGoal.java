@@ -17,6 +17,7 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.core.mind.Waypoint;
+import com.fluctlight.mc.society.SquadConduct;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -86,7 +87,13 @@ public class FluctlightOverrideGoal extends Goal {
         if (mob instanceof Wolf wolf && WolfCompanionDirector.needsGoalControl(level, wolf, s, gameTime)) {
             return true;
         }
-        return hasActionableIntent(s, gameTime);
+        // Asked first, because it keeps its own memory of the enemy
+        return cortex.society().squad().wants(level, s, gameTime) | hasActionableIntent(s, gameTime);
+    }
+
+    /** What its heart wants more than anything its squad may expect of it. */
+    private static boolean isOwnConcern(IntentCommand cmd) {
+        return cmd == IntentCommand.FLEE || cmd == IntentCommand.PROTECT_ALLY || cmd == IntentCommand.STALK_AND_BETRAY;
     }
 
     /**
@@ -161,7 +168,13 @@ public class FluctlightOverrideGoal extends Goal {
             return;
         }
 
-        if (!hasActionableIntent(s, gameTime)) {
+        boolean actionable = hasActionableIntent(s, gameTime);
+        SquadConduct squad = Cortex.of(mob).society().squad();
+        if (!(actionable && isOwnConcern(s.command())) && squad.wants(level, s, gameTime)) {
+            squad.perform(level, s, gameTime);
+            return;
+        }
+        if (!actionable) {
             return;
         }
         IntentCommand cmd = s.command();

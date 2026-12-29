@@ -1,0 +1,82 @@
+{
+  "society.herd.alarm": {
+    "subtitle": "subtitles.fluctlight.society.herd.alarm",
+    "sounds": [
+      {
+        "name": "minecraft:entity.sheep.ambient",
+        "type": "event",
+        "pitch": 1.45
+      }
+    ]
+  },
+  "society.pack.call": {
+    "subtitle": "subtitles.fluctlight.society.pack.call",
+    "sounds": [
+      {
+        "name": "minecraft:entity.wolf.howl",
+        "type": "event",
+        "pitch": 1.0
+      }
+    ]
+  },
+  "society.pack.feast": {
+    "subtitle": "subtitles.fluctlight.society.pack.feast",
+    "sounds": [
+      {
+        "name": "minecraft:entity.fox.eat",
+        "type": "event",
+        "pitch": 0.7
+      }
+    ]
+  },
+  "society.squad.charge": {
+    "subtitle": "subtitles.fluctlight.society.squad.charge",
+    "sounds": [
+      {
+        "name": "minecraft:entity.pillager.celebrate",
+        "type": "event",
+        "pitch": 1.1
+      }
+    ]
+  },
+  "society.squad.rout": {
+    "subtitle": "subtitles.fluctlight.society.squad.rout",
+    "sounds": [
+      {
+        "name": "minecraft:entity.pillager.hurt",
+        "type": "event",
+        "pitch": 1.25
+      }
+    ]
+  },
+  "society.squad.rally": {
+    "subtitle": "subtitles.fluctlight.society.squad.rally",
+    "sounds": [
+      {
+        "name": "minecraft:event.raid.horn",
+        "type": "event",
+        "pitch": 1.3
+      }
+    ]
+  },
+  "society.squad.vengeance": {
+    "subtitle": "subtitles.fluctlight.society.squad.vengeance",
+    "sounds": [
+      {
+        "name": "minecraft:entity.vindicator.celebrate",
+        "type": "event",
+        "pitch": 0.8
+      }
+    ]
+  },
+  "society.squad.desertion": {
+    "subtitle": "subtitles.fluctlight.society.squad.desertion",
+    "sounds": [
+      {
+        "name": "minecraft:entity.pillager.ambient",
+        "type": "event",
+        "pitch": 0.75
+      }
+    ]
+  }
+}

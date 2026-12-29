@@ -13,6 +13,10 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
 import com.fluctlight.mc.network.RewriteEffectPayload;
+import com.fluctlight.mc.society.Ecology;
+import com.fluctlight.mc.society.PackHunt;
+import com.fluctlight.mc.society.SocietyDirector;
+import com.fluctlight.mc.core.social.Appetite;
 import com.fluctlight.mc.world.DeprivationBeaconTracker;
 import com.fluctlight.mc.world.SpatialMobGrid;
 import net.minecraft.nbt.CompoundTag;
@@ -56,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -75,6 +80,9 @@ public final class FluctlightServerHandler {
 
     private final Map<ResourceKey<Level>, SpatialMobGrid> grids = new HashMap<>();
     private final Map<ResourceKey<Level>, Long> nextGridRebuild = new HashMap<>();
+    /** Mobs of each level, refreshed together with its grid. Between two refreshes only newcomers are added. */
+    private final Map<ResourceKey<Level>, Set<Mob>> mobs = new HashMap<>();
+    private final List<Mob> newcomers = new ArrayList<>();
     private final List<LivingEntity> candidateBuffer = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
     private final Set<UUID> activeWolvesScratch = new HashSet<>();
     private final Random rng = new Random();
@@ -98,6 +106,7 @@ public final class FluctlightServerHandler {
             return;
         }
 
+        newcomers.add(mob);
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
         if (!s.temperamentInitialized) {
             float lived = s.integrity;
@@ -183,8 +192,11 @@ public final class FluctlightServerHandler {
     public void onServerStopped(ServerStoppedEvent event) {
         ServerTickBudgets.clearAll();
         TierZeroGestureHooks.clearAll();
+        SocietyDirector.clearAll();
         grids.clear();
         nextGridRebuild.clear();
+        mobs.clear();
+        newcomers.clear();
         candidateBuffer.clear();
         dueLod0.clear();
         shadowMinds.clear();
@@ -210,6 +222,11 @@ public final class FluctlightServerHandler {
                 && WolfCompanionDirector.refusesTarget(level, wolf, event.getNewAboutToBeSetTarget())) {
             event.setCanceled(true);
         }
+        if (!event.isCanceled() && event.getEntity() instanceof Mob hunter && event.getNewAboutToBeSetTarget() != null
+                && hunter.level() instanceof ServerLevel level
+                && PackHunt.refuses(level, hunter, event.getNewAboutToBeSetTarget(), Cortex.of(hunter).governs(), level.getGameTime())) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent
@@ -217,6 +234,9 @@ public final class FluctlightServerHandler {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
             grids.remove(serverLevel.dimension());
             nextGridRebuild.remove(serverLevel.dimension());
+            mobs.remove(serverLevel.dimension());
+            newcomers.removeIf(m -> m.level() == serverLevel);
+            SocietyDirector.clearLevel(serverLevel.dimension());
             DeprivationBeaconTracker.clearLevel(serverLevel.dimension());
         }
     }
@@ -243,6 +263,7 @@ public final class FluctlightServerHandler {
                 // Step 0 Bug #4 fix: route harm credit strictly to harmTrace (never positive eTrace)
                 vs.addHarmEligibility(aid.getMostSignificantBits(), aid.getLeastSignificantBits(), base, 0.90f);
                 Cortex.of(mobVictim).onHurt(livingAttacker, level.getGameTime());
+                SocietyDirector.of(level).onHurt(mobVictim, livingAttacker, dmgNorm, level.getGameTime());
             }
             if (mobVictim instanceof Wolf wolf) {
                 WolfCompanionDirector.onWolfDamaged(level, wolf, attacker, damage);
@@ -343,9 +364,14 @@ public final class FluctlightServerHandler {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onLivingDeath(LivingDeathEvent event) {
-        if (event.getEntity() instanceof Wolf wolf && wolf.level() instanceof ServerLevel level) {
+        if (!(event.getEntity().level() instanceof ServerLevel level)) {
+            return;
+        }
+        if (event.getEntity() instanceof Wolf wolf) {
             WolfCompanionDirector.onWolfDeath(level, wolf);
         }
+        LivingEntity killer = event.getSource().getEntity() instanceof LivingEntity living ? living : null;
+        SocietyDirector.of(level).onDeath(event.getEntity(), killer, level.getGameTime());
     }
 
     /** Before the entities tick, so that their AI and the Post handler below share one budget window. */
@@ -364,6 +390,14 @@ public final class FluctlightServerHandler {
             nextCastPruneTick = serverTick + 200L;
         }
 
+        for (int i = 0; i < newcomers.size(); i++) {
+            Mob mob = newcomers.get(i);
+            Set<Mob> known = mobs.get(mob.level().dimension());
+            if (known != null) {
+                known.add(mob);
+            }
+        }
+        newcomers.clear();
         for (ServerLevel level : event.getServer().getAllLevels()) {
             tickLevel(level, pruneCast);
         }
@@ -428,6 +462,8 @@ public final class FluctlightServerHandler {
 
     private void tickLevel(ServerLevel level, boolean collectActiveWolves) {
         if (level.players().isEmpty()) {
+            mobs.remove(level.dimension());
+            nextGridRebuild.remove(level.dimension()); // look again as soon as someone is back
             return;
         }
         long gameTime = level.getGameTime();
@@ -438,15 +474,24 @@ public final class FluctlightServerHandler {
         if (gameTime >= nextRebuild) {
             nextGridRebuild.put(level.dimension(), gameTime + 10L);
             grid.clear();
+            Set<Mob> index = mobs.computeIfAbsent(level.dimension(), k -> new LinkedHashSet<>());
+            index.clear();
             for (Entity e : level.getAllEntities()) {
                 if (e instanceof LivingEntity living && living.isAlive() && !living.isRemoved() && !living.isSpectator()) {
                     grid.insert(living);
+                    if (living instanceof Mob mob) {
+                        index.add(mob);
+                    }
                 }
             }
         }
 
-        for (Entity e : level.getAllEntities()) {
-            if (!(e instanceof Mob mob) || !mob.isAlive() || mob.isRemoved()) {
+        SocietyDirector society = SocietyDirector.of(level);
+        society.useGrid(grid);
+        society.tick(gameTime);
+
+        for (Mob mob : mobs.get(level.dimension())) {
+            if (!mob.isAlive() || mob.isRemoved() || !mob.isAddedToLevel() || mob.level() != level) {
                 continue;
             }
             if (collectActiveWolves && mob instanceof Wolf) {
@@ -495,6 +540,9 @@ public final class FluctlightServerHandler {
 
         float hpDeficit = FluctlightMath.clamp01(1.0f - mob.getHealth() / Math.max(1.0f, mob.getMaxHealth()));
         float fatigue = computeFatigue(mob);
+        if (Ecology.isWildHunter(mob)) {
+            fatigue = Math.min(1.0f, fatigue + Appetite.strain(s));
+        }
 
         if (lod <= 1) {
             int cap = lod == 0 ? FluctlightState.MAX_LINKS : 4;
@@ -518,10 +566,12 @@ public final class FluctlightServerHandler {
                 added++;
             }
             Cortex.of(mob).notice(candidateBuffer, gameTime);
+            SocietyDirector.of(level).observe(mob, s, candidateBuffer, dtSec, gameTime);
         }
 
         RewriteEvent rewrite = FluctlightMath.step(s, hpDeficit, fatigue, dtSec, lod, rng);
         if (lod <= 1) {
+            SocietyDirector.of(level).afterStep(mob, s, dtSec, gameTime);
             // Only a core step that re-selected the command renews its lease
             s.cmdExpiryTick = s.command() == IntentCommand.VANILLA_DEFAULT ? 0L : gameTime + COMMAND_LEASE_TICKS;
         }
@@ -618,6 +668,7 @@ public final class FluctlightServerHandler {
         float c = FluctlightMath.clamp01(mCur + (float) (rng.nextGaussian() * SPAWN_TEMPERAMENT_SIGMA));
         float will = FluctlightMath.clamp01(mWill + (float) (rng.nextGaussian() * SPAWN_TEMPERAMENT_SIGMA));
         s.initTemperament(b, w, c, will);
+        s.hunger = 0.15f + 0.25f * rng.nextFloat();
     }
 
     private static final String CHRONICLE_KEY = "fluctlight_chronicle";

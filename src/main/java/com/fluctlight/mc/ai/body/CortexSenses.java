@@ -9,6 +9,7 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.server.ServerTickBudgets;
+import com.fluctlight.mc.society.Ecology;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
@@ -273,22 +274,31 @@ final class CortexSenses {
     // ---- Threats --------------------------------------------------------------------------------------
 
     /** Remembers the nearest candidate that looks dangerous; whether it is really seen is checked later. */
-    void notice(List<LivingEntity> candidates, float dangerRadius, long now) {
+    void notice(List<LivingEntity> candidates, float dangerRadius, double predatorSight, long now) {
         double best = Double.MAX_VALUE;
         for (int i = 0; i < candidates.size(); i++) {
             if (!(candidates.get(i) instanceof Mob other) || other == mob || !other.isAlive()) {
                 continue;
             }
-            boolean hunting = other.getTarget() == mob;
+            boolean hunting = isAfter(other, mob);
             boolean hostile = other instanceof Enemy && !(other instanceof NeutralMob);
+            boolean predator = Ecology.isPredatorOf(other, mob);
             double d = other.distanceToSqr(mob);
-            double reach = hunting ? 12.0 : dangerRadius;
-            if ((hunting || hostile) && d <= reach * reach && d < best) {
+            double reach = hunting ? 12.0 : (predator ? predatorSight : dangerRadius);
+            if (predator && hunting) {
+                reach = Math.max(reach, predatorSight);
+            }
+            if ((hunting || hostile || predator) && d <= reach * reach && d < best) {
                 best = d;
                 noticedId = other.getId();
                 noticedUntil = now + 30L;
             }
         }
+    }
+
+    /** Whether someone is visibly after this one: by its vanilla target, or on a hunt of its pack. */
+    private static boolean isAfter(Mob other, LivingEntity prey) {
+        return other.getTarget() == prey || Cortex.of(other).society().isHunting(prey);
     }
 
     /** Remembers the friend most worth running to; whether they are really seen is checked when it matters. */
@@ -357,6 +367,7 @@ final class CortexSenses {
             in.threatOnWard = false;
             in.threatHarmedWard = false;
         }
+        in.threatIsPredator = Ecology.isPredatorOf(attacker, mob);
         hearAttacker(in.threat, victim, attacker, now);
         if (victim == mob) {
             in.threatOnSelf = true;
@@ -384,6 +395,7 @@ final class CortexSenses {
         if (threat == null) {
             if (!in.threat.knownWithin(now, THREAT_FORGOTTEN) || !isAlive(level, in.threat)) {
                 in.threat.forget();
+                in.threatIsPredator = false;
                 in.threatOnSelf = false;
                 in.threatOnWard = false;
                 in.threatHarmedWard = false;
@@ -399,11 +411,13 @@ final class CortexSenses {
             in.threatOnWard = false;
             in.threatHarmedWard = false;
         }
+        in.threatIsPredator = Ecology.isPredatorOf(threat, mob);
         Sight sight = look(threat, THREAT_SIGHT_SQ, in.threatHarmedWard);
         observe(in.threat, threat, most, least, sight, now);
         if (sight == Sight.VISIBLE) {
             LivingEntity prey = threat instanceof Mob hunter ? hunter.getTarget() : null;
-            in.threatOnSelf = prey == mob || mob.getLastHurtByMob() == threat;
+            in.threatOnSelf = prey == mob || mob.getLastHurtByMob() == threat
+                    || (in.threatIsPredator && threat instanceof Mob hunter && isAfter(hunter, mob));
             boolean harmed = ward != null && ward.getLastHurtByMob() == threat;
             in.threatHarmedWard = harmed || (in.threatHarmedWard && ward == null);
             in.threatOnWard = in.threatHarmedWard || (ward != null && prey == ward);

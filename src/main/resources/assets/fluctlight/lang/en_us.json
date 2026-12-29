@@ -76,5 +76,19 @@
   "hud.fluctlight.facts_empty": "Observing quietly...",
   "hud.fluctlight.record_title": "Life Record — %s (%d Days)",
   "hud.fluctlight.record_summary": "Nights tempted: %d  |  Nights stayed: %d",
-  "hud.fluctlight.record_dismiss": "[Press ESC or Sneak to close]"
+  "hud.fluctlight.record_dismiss": "[Press ESC or Sneak to close]",
+  "fact.fluctlight.saw_comrade_fall": "Day %d: Saw %s fall",
+  "fact.fluctlight.found_way_out": "Day %d: Got away, and remembers the way",
+  "fact.fluctlight.shielded_young": "Day %d: Stood between a young one and danger",
+  "fact.fluctlight.swore_vengeance": "Day %d: Swore to avenge %s",
+  "fact.fluctlight.left_the_group": "Day %d: Turned its back on the others",
+  "fact.fluctlight.rallied": "Day %d: Came back to stand with the others",
+  "subtitles.fluctlight.society.herd.alarm": "Sheep bleats in alarm",
+  "subtitles.fluctlight.society.pack.call": "Wolf calls the pack",
+  "subtitles.fluctlight.society.pack.feast": "Wolves eat",
+  "subtitles.fluctlight.society.squad.charge": "Captain gives the word",
+  "subtitles.fluctlight.society.squad.rout": "Pillager breaks and runs",
+  "subtitles.fluctlight.society.squad.rally": "Squad rallies",
+  "subtitles.fluctlight.society.squad.vengeance": "Pillager swears revenge",
+  "subtitles.fluctlight.society.squad.desertion": "Pillager turns its back"
 }

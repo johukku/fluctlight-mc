@@ -509,6 +509,7 @@ public final class CombatActuator {
         long most = e.getUUID().getMostSignificantBits();
         long least = e.getUUID().getLeastSignificantBits();
         return s.getLambda(most, least) > TacticalMind.SPARED_LAMBDA
+                || (e instanceof Mob mate && s.allegiance.sharesGroupWith(Cortex.of(mate).state().allegiance))
                 || (s.command() == IntentCommand.PROTECT_ALLY && s.targetUuidMost == most && s.targetUuidLeast == least)
                 || (mob.getControlledVehicle() instanceof Mob mount
                         && Cortex.of(mount).state().getLambda(most, least) >= DyadPolicy.GUARDED);
