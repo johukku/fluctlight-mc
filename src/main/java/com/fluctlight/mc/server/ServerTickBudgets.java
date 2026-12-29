@@ -1,5 +1,7 @@
 package com.fluctlight.mc.server;
 
+import com.fluctlight.mc.FluctlightConfig;
+import com.fluctlight.mc.FluctlightConfig.PerformanceTier;
 import com.fluctlight.mc.core.mind.PathBudgetQueue;
 import com.fluctlight.mc.core.mind.PathLane;
 import com.fluctlight.mc.core.mind.Sight;
@@ -17,29 +19,36 @@ import java.util.UUID;
 /**
  * Server-wide 20 TPS hard budget gate and Tier-1 cast capacity manager.
  *
- * Hard per-tick limits across all dimensions:
- * - Line-of-sight raycasts (hasLineOfSight): <= 24 / tick
- * - Mod-initiated Navigation#moveTo pathfinds: <= 2 / tick
- * - LOD0 detailed FluctlightMath steps: <= 10 / tick
+ * Hard per-tick limits across all dimensions, by {@link PerformanceTier} (standard / high / unleashed):
+ * - Line-of-sight raycasts (hasLineOfSight): <= 24 / 64 / 128, of which everyday perception gets two thirds
+ * - Mod-initiated Navigation#moveTo pathfinds: <= 2 / 6 / 12
+ * - LOD0 detailed FluctlightMath steps: <= 10 / 24 / 48
+ *
+ * The same in every tier:
+ * - Raycasts in search of cover: 1 / tick, out of the everyday ones
+ * - Looks at the ground when a path is walked in a straighter line: <= 96 / tick
+ * - Heads turned by a sound: <= 16 / tick
  *
  * Tier-1 cast wolf limits:
  * - Max 4 active cast wolves per player
  * - Max 16 active cast wolves server-wide
  */
 public final class ServerTickBudgets {
-    public static final int MAX_LOS_PER_TICK = 24;
-    /** Everyday perception may not use up the raycasts that attacks and rescues need. */
-    private static final int MAX_AMBIENT_LOS_PER_TICK = 16;
-    public static final int MAX_PATHFINDS_PER_TICK = 2;
-    public static final int MAX_LOD0_UPDATES_PER_TICK = 10;
+    private static final int MAX_FLOOR_CHECKS = 96;
+    private static final int MAX_REFLEXES = 16;
 
     public static final int MAX_CAST_PER_PLAYER = 4;
     public static final int MAX_CAST_GLOBAL = 16;
 
     private static long currentTick = Long.MIN_VALUE;
+    /** Read once per tick, so that a change of the config never splits one. */
+    private static PerformanceTier tier = PerformanceTier.HIGH;
     private static int losUsed;
     private static int lod0Used;
-    private static final PathBudgetQueue PATHFINDS = new PathBudgetQueue(MAX_PATHFINDS_PER_TICK);
+    private static boolean coverClipUsed;
+    private static int floorChecksUsed;
+    private static int reflexesUsed;
+    private static final PathBudgetQueue PATHFINDS = new PathBudgetQueue(PerformanceTier.HIGH.pathfinds);
 
     private static final Map<UUID, UUID> CAST_WOLF_TO_OWNER = new HashMap<>();
     private static final Map<UUID, Set<UUID>> OWNER_TO_CAST_WOLVES = new HashMap<>();
@@ -50,20 +59,46 @@ public final class ServerTickBudgets {
     public static void beginTick(long tick) {
         if (tick != currentTick) {
             currentTick = tick;
-            losUsed = 0;
-            lod0Used = 0;
+            tier = FluctlightConfig.performanceTier();
+            resetUsed();
+            PATHFINDS.setCapacity(tier.pathfinds);
             PATHFINDS.beginTick(tick);
         }
     }
 
+    private static void resetUsed() {
+        losUsed = 0;
+        lod0Used = 0;
+        coverClipUsed = false;
+        floorChecksUsed = 0;
+        reflexesUsed = 0;
+    }
+
+    public static int losPerTick() {
+        return tier.lineOfSight;
+    }
+
+    /** Everyday perception may not use up the raycasts that attacks and rescues need. */
+    private static int ambientLosPerTick() {
+        return tier.lineOfSight * 2 / 3;
+    }
+
+    public static int pathfindsPerTick() {
+        return tier.pathfinds;
+    }
+
+    public static int lod0UpdatesPerTick() {
+        return tier.lod0;
+    }
+
     /**
-     * Checks line of sight within the 24/tick global budget. Without budget the answer is UNKNOWN: distance
+     * Checks line of sight within the global budget of this tick. Without budget the answer is UNKNOWN: distance
      * says nothing about walls, so callers must keep their previous belief or ask again next tick.
      *
      * @param urgent an attack, rescue or farewell depends on the answer
      */
     public static Sight hasLineOfSightBudgeted(LivingEntity looker, Entity target, boolean urgent) {
-        if (losUsed >= (urgent ? MAX_LOS_PER_TICK : MAX_AMBIENT_LOS_PER_TICK)) {
+        if (losUsed >= (urgent ? losPerTick() : ambientLosPerTick())) {
             return Sight.UNKNOWN;
         }
         losUsed++;
@@ -75,15 +110,43 @@ public final class ServerTickBudgets {
      * same hard cap, so they can only use what would have been wasted.
      */
     public static Sight hasLineOfSightLeftover(LivingEntity looker, Entity target) {
-        if (losUsed >= MAX_LOS_PER_TICK) {
+        if (losUsed >= losPerTick()) {
             return Sight.UNKNOWN;
         }
         losUsed++;
         return looker.hasLineOfSight(target) ? Sight.VISIBLE : Sight.HIDDEN;
     }
 
+    /** One raycast in search of cover: at most one per tick, and one of those of everyday perception. */
+    public static boolean tryConsumeCoverClip() {
+        if (coverClipUsed || losUsed >= ambientLosPerTick()) {
+            return false;
+        }
+        coverClipUsed = true;
+        losUsed++;
+        return true;
+    }
+
+    /** Asks to look at so many places on the ground at once, or not at all. */
+    public static boolean tryConsumeFloorChecks(int cells) {
+        if (floorChecksUsed + cells > MAX_FLOOR_CHECKS) {
+            return false;
+        }
+        floorChecksUsed += cells;
+        return true;
+    }
+
+    /** One head that turns because something was heard or flew past. */
+    public static boolean tryConsumeReflex() {
+        if (reflexesUsed >= MAX_REFLEXES) {
+            return false;
+        }
+        reflexesUsed++;
+        return true;
+    }
+
     /**
-     * Asks for one mod-initiated path computation (hard cap 2/tick, shared fairly). A refused mob keeps its
+     * Asks for one mod-initiated path computation (capped per tick, shared fairly). A refused mob keeps its
      * place in the queue as long as it keeps asking.
      */
     public static boolean tryConsumePathfind(Mob mob, PathLane lane) {
@@ -91,7 +154,7 @@ public final class ServerTickBudgets {
     }
 
     public static boolean tryConsumeLod0Update() {
-        if (lod0Used < MAX_LOD0_UPDATES_PER_TICK) {
+        if (lod0Used < lod0UpdatesPerTick()) {
             lod0Used++;
             return true;
         }
@@ -163,8 +226,7 @@ public final class ServerTickBudgets {
         CAST_WOLF_TO_OWNER.clear();
         OWNER_TO_CAST_WOLVES.clear();
         currentTick = Long.MIN_VALUE;
-        losUsed = 0;
-        lod0Used = 0;
+        resetUsed();
         PATHFINDS.clear();
     }
 }

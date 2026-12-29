@@ -36,6 +36,23 @@ public final class FluctlightConfig {
         }
     }
 
+    /** How much of a server tick the minds may use: raycasts, path computations, and steps of the nearest minds. */
+    public enum PerformanceTier {
+        STANDARD(24, 2, 10),
+        HIGH(64, 6, 24),
+        UNLEASHED(128, 12, 48);
+
+        public final int lineOfSight;
+        public final int pathfinds;
+        public final int lod0;
+
+        PerformanceTier(int lineOfSight, int pathfinds, int lod0) {
+            this.lineOfSight = lineOfSight;
+            this.pathfinds = pathfinds;
+            this.lod0 = lod0;
+        }
+    }
+
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder().push("cortex");
 
     private static final ModConfigSpec.EnumValue<CortexMode> CORTEX_MODE = BUILDER
@@ -57,6 +74,20 @@ public final class FluctlightConfig {
             // Not List.of: a config file from before v0.6 has no such entry, and List.of throws when asked for null
             .defineInList("warScale", "skirmish", Arrays.asList("off", "skirmish", "campaign"));
 
+    private static final ModConfigSpec.BooleanValue ALLOW_WORLD_TACTICS = BUILDER
+            .comment("Whether villagers that flee indoors close wooden doors behind them. Nothing is ever broken or placed.")
+            .define("allowWorldTactics", true);
+
+    private static final ModConfigSpec.BooleanValue ALLOW_SOUL_SURGE = BUILDER
+            .comment("Whether one with a deep bond may outdo itself for four seconds when someone dear to it is in danger.",
+                    "At most once a minute for each of them.")
+            .define("allowSoulSurge", true);
+
+    private static final ModConfigSpec.EnumValue<PerformanceTier> PERFORMANCE_TIER = BUILDER.pop().push("performance")
+            .comment("How much the minds may see and plan in one server tick, all together.",
+                    "standard: 24 raycasts, 2 paths, 10 near minds. high: 64 / 6 / 24 (default). unleashed: 128 / 12 / 48.")
+            .defineEnum("performanceTier", PerformanceTier.HIGH);
+
     public static final ModConfigSpec SPEC = BUILDER.pop().build();
 
     private FluctlightConfig() {
@@ -68,6 +99,18 @@ public final class FluctlightConfig {
 
     public static WarScale warScale() {
         return SPEC.isLoaded() ? WarScale.of(WAR_SCALE.get()) : WarScale.SKIRMISH;
+    }
+
+    public static PerformanceTier performanceTier() {
+        return SPEC.isLoaded() ? PERFORMANCE_TIER.get() : PerformanceTier.HIGH;
+    }
+
+    public static boolean allowWorldTactics() {
+        return !SPEC.isLoaded() || ALLOW_WORLD_TACTICS.get();
+    }
+
+    public static boolean allowSoulSurge() {
+        return !SPEC.isLoaded() || ALLOW_SOUL_SURGE.get();
     }
 
     public static boolean allowSitBreakOnCrisis() {

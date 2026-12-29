@@ -29,6 +29,8 @@ public final class SocialCue {
     public boolean remembered;
     /** The place, or the way out, is behind someone strong. */
     public boolean sheltered;
+    /** One of the village's people during an alarm: runs, whomever it would rather protect. */
+    public boolean civilian;
 
     /** It tried to get away from the hunter it sees, could not, and nothing happened: a fence, most likely. */
     public boolean tolerates;
@@ -52,6 +54,7 @@ public final class SocialCue {
         haste = 1.0f;
         remembered = false;
         sheltered = false;
+        civilian = false;
         hasExit = false;
         tolerates = false;
     }

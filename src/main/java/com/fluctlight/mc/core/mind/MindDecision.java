@@ -31,6 +31,8 @@ public final class MindDecision {
     public double lookY;
     public double lookZ;
     public boolean lieDown;
+    /** Stays exactly where it stands, against whatever else wants the legs. */
+    public boolean holds;
     /** Bite this very attacker when it is within reach; fixed when the decision is made. */
     public boolean engage;
     public long engageMost;
@@ -57,6 +59,7 @@ public final class MindDecision {
         lane = PathLane.AMBIENT;
         gaze = MindGaze.FREE;
         lieDown = false;
+        holds = false;
         engage = false;
         gentle = false;
         warns = false;

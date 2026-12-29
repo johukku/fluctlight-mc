@@ -27,7 +27,13 @@ public final class BrainIntentHooks {
     private BrainIntentHooks() {
     }
 
+    /** Every mob, every tick: first what its mind wants, then what its body still has to finish. */
     public static void afterBrain(ServerLevel level, Mob mob) {
+        drive(level, mob);
+        Cortex.of(mob).finish(level, level.getGameTime());
+    }
+
+    private static void drive(ServerLevel level, Mob mob) {
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
         if (!s.initialized) {
             return;

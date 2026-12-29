@@ -11,6 +11,7 @@ import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.mind.CompanionScene;
+import com.fluctlight.mc.core.mind.GazeEase;
 import com.fluctlight.mc.core.mind.MindActionResult;
 import com.fluctlight.mc.core.mind.MindDecision;
 import com.fluctlight.mc.core.mind.MindIntent;
@@ -18,20 +19,28 @@ import com.fluctlight.mc.core.mind.MindMemory;
 import com.fluctlight.mc.core.mind.MindPercept;
 import com.fluctlight.mc.core.mind.MindPolicy;
 import com.fluctlight.mc.core.mind.MindReason;
+import com.fluctlight.mc.core.mind.ReactionDelay;
 import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.Startle;
 import com.fluctlight.mc.core.mind.WarpRules;
+import com.fluctlight.mc.core.social.SoulSurge;
 import com.fluctlight.mc.mixin.FollowOwnerGoalAccessor;
 import com.fluctlight.mc.mixin.NearestAttackableTargetGoalAccessor;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import com.fluctlight.mc.society.Ecology;
 import com.fluctlight.mc.society.SocialLife;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FollowOwnerGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.SitWhenOrderedToGoal;
@@ -40,6 +49,7 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Turtle;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.Vec3;
 
@@ -70,6 +80,18 @@ public final class Cortex {
     private static final long SUSPECT_INTERVAL = 10L;
     private static final double SUSPECT_RADIUS_SQ = 24.0 * 24.0;
 
+    /** How long eyes rest on something heard, and until the same ears prick up again. */
+    private static final long GLANCE = 14L;
+    private static final long HEARKEN_PAUSE = 40L;
+    private static final long FOOTSTEP_PAUSE = 100L;
+
+    private static final long SPARK_INTERVAL = 16L;
+    private static final ResourceLocation SURGE = ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "soul_surge");
+    private static final AttributeModifier SURGE_SPEED =
+            new AttributeModifier(SURGE, SoulSurge.SPEED, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+    private static final AttributeModifier SURGE_STEADFAST =
+            new AttributeModifier(SURGE, SoulSurge.STEADFAST, AttributeModifier.Operation.ADD_VALUE);
+
     private final Mob mob;
     private final MindPercept percept = new MindPercept();
     private final MindMemory memory;
@@ -95,6 +117,9 @@ public final class Cortex {
     private boolean releaseNoticed;
 
     private long thinkAt;
+    /** A threat came into view: the mind catches up at this time, or 0. */
+    private long wakeAt;
+    private long hearkenAt;
     private long thoughtAt = Long.MIN_VALUE / 2;
     private int settledSerial = -1;
     private int bodyPriority = Integer.MAX_VALUE;
@@ -111,6 +136,11 @@ public final class Cortex {
     private UUID culpritWard;
     private long culpritAt;
     private long suspectAt;
+
+    private final SoulSurge surge = new SoulSurge();
+    private boolean surging;
+    private long nextSparkAt;
+    private boolean heroic;
 
     public Cortex(Mob mob) {
         this.mob = mob;
@@ -195,6 +225,9 @@ public final class Cortex {
         }
         accuse(ward, attacker, now);
         onWardHurt(ward, attacker, now);
+        if (!mob.isAlliedTo(attacker)) {
+            kindle(SoulSurge.Cause.DEAR_ONE_IN_DANGER, ward, now);
+        }
     }
 
     private void accuse(LivingEntity ward, LivingEntity attacker, long now) {
@@ -294,6 +327,8 @@ public final class Cortex {
     public boolean housekeeping(ServerLevel level, long now) {
         tendedAt = now;
         body.settleFuse();
+        body.comeToSenses(now);
+        settleSurge(level, now);
         CortexMode mode = FluctlightConfig.cortexMode();
         if (mode == CortexMode.PATCH || !isSupported()) {
             resign();
@@ -506,12 +541,36 @@ public final class Cortex {
 
     private void think(ServerLevel level, long now) {
         FluctlightState s = state();
-        boolean reflex = senses.sense(level, s, traits, percept, now) | breaksOffFollowing()
-                | society.perceive(level, s, percept, decision.intent, now);
-        if (!reflex && now < thinkAt) {
+        boolean reflex = senses.sense(level, s, traits, percept, now) | breaksOffFollowing();
+        boolean call = society.perceive(level, s, percept, decision.intent, now);
+        if (senses.takeSurprise() && wakeAt == 0L && thinkAt != 0L) {
+            // Seen is not yet understood: first the head turns, then the legs know what to do
+            wakeAt = now + ReactionDelay.ticks(mob.getUUID().getLeastSignificantBits(), now, alertness(s, now));
+            body.notice(percept.threat.leadX(now, GazeEase.LEAD), percept.threat.y + mob.getEyeHeight(),
+                    percept.threat.leadZ(now, GazeEase.LEAD), Math.max(now + 1L, wakeAt - 2L), wakeAt + 2L, GazeEase.Urgency.CRISIS);
+        }
+        if (!reflex && thinkAt != 0L && (wakeAt != 0L ? now < wakeAt : !call && now < thinkAt)) {
             return;
         }
         decide(s, now);
+        boolean stands = isHeroicStand();
+        if (stands && !heroic) {
+            kindle(SoulSurge.Cause.HEROIC_STAND, decision.reason == MindReason.STANDING_GROUND ? society.ward() : resolveTarget(level), now);
+        }
+        heroic = stands;
+    }
+
+    /** How quickly it wakes up to what it sees: the curious, the timid and the alarmed first. */
+    private float alertness(FluctlightState s, long now) {
+        return 0.4f * s.curiosityTrait + 0.3f * (1.0f - s.boldness) + (society.isAlarmed(now) ? 0.3f : 0.0f);
+    }
+
+    private boolean isHeroicStand() {
+        return switch (decision.reason) {
+            case SHIELDING, STANDING_GROUND -> decision.engage;
+            case PARTNER_CRISIS -> decision.intent == MindIntent.RESCUE;
+            default -> false;
+        };
     }
 
     private void decide(FluctlightState s, long now) {
@@ -519,6 +578,7 @@ public final class Cortex {
         boolean close = percept.tame || percept.threat.known() || percept.scene != CompanionScene.NONE
                 || percept.social.act.isUrgent();
         thoughtAt = now;
+        wakeAt = 0L;
         thinkAt = now + (close ? THINK_COMPANION : THINK_AMBIENT);
         bodyPriority = priorityOf(decision);
     }
@@ -526,7 +586,7 @@ public final class Cortex {
     /** Shadow mode: thinks and logs, but writes nothing into the world and takes no budget from anyone. */
     public void observe(ServerLevel level, long now) {
         FluctlightState s = state();
-        if (!senses.observe(level, s, traits, percept, now) && now < thinkAt) {
+        if (!(senses.observe(level, s, traits, percept, now) | senses.takeSurprise()) && now < thinkAt) {
             return;
         }
         MindIntent beforeIntent = decision.intent;
@@ -627,6 +687,97 @@ public final class Cortex {
         }
     }
 
+    // ---- The end of a tick ----------------------------------------------------------------------------
+
+    /** Called for every mob right before its body moves, whoever leads it. */
+    public void finish(ServerLevel level, long now) {
+        settleSurge(level, now);
+        body.finish(level, holding || (body.isBrainDriven() && governs()), percept.threat.known(), now);
+    }
+
+    // ---- Beyond itself --------------------------------------------------------------------------------
+
+    /** The moments in which it outdoes itself for someone. */
+    public SoulSurge surge() {
+        return surge;
+    }
+
+    /**
+     * Something happened to someone that may make this one go beyond itself, if the bond is deep enough.
+     *
+     * @param about whom it is about, or null
+     * @return true if it does now
+     */
+    public boolean kindle(SoulSurge.Cause cause, LivingEntity about, long now) {
+        FluctlightState s = state();
+        if (now < surge.readyAt() || !s.initialized || !mob.isAlive() || mob.isNoAi()
+                || !(mob.level() instanceof ServerLevel level) || !FluctlightConfig.allowSoulSurge()) {
+            return false;
+        }
+        float lambda = 0.0f;
+        float deficit = 0.0f;
+        boolean hurt = false;
+        if (about != null) {
+            long most = about.getUUID().getMostSignificantBits();
+            long least = about.getUUID().getLeastSignificantBits();
+            lambda = s.getLambda(most, least);
+            deficit = s.getOtherDeficit(most, least);
+            if (about instanceof Mob other) {
+                deficit = Math.max(deficit, of(other).state().x);
+            }
+            hurt = about.hurtTime > 0 || about.getHealth() < about.getMaxHealth();
+        }
+        if (cause == SoulSurge.Cause.AVENGING) {
+            lambda = Math.max(lambda, Math.max(s.allegiance.groupLambda, s.allegiance.lostLambda));
+        }
+        if (!surge.ignite(cause, lambda, s.stigmaLevel, deficit, hurt, now)) {
+            return false;
+        }
+        surging = true;
+        nextSparkAt = now + SPARK_INTERVAL;
+        AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null) {
+            speed.addOrUpdateTransientModifier(SURGE_SPEED);
+        }
+        AttributeInstance steadfast = mob.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
+        if (steadfast != null) {
+            steadfast.addOrUpdateTransientModifier(SURGE_STEADFAST);
+        }
+        spark(level, 6, 4);
+        level.playSound(null, mob.getX(), mob.getY(), mob.getZ(), SoundEvents.AMETHYST_BLOCK_CHIME, mob.getSoundSource(), 0.6f, 0.8f);
+        return true;
+    }
+
+    /** What the moment gave is taken back when it is over. */
+    private void settleSurge(ServerLevel level, long now) {
+        if (!surging) {
+            return;
+        }
+        if (surge.isBurning(now)) {
+            if (now >= nextSparkAt) {
+                nextSparkAt = now + SPARK_INTERVAL;
+                spark(level, 1, 1);
+            }
+            return;
+        }
+        surging = false;
+        AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null) {
+            speed.removeModifier(SURGE);
+        }
+        AttributeInstance steadfast = mob.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
+        if (steadfast != null) {
+            steadfast.removeModifier(SURGE);
+        }
+    }
+
+    private void spark(ServerLevel level, int light, int flame) {
+        double wide = mob.getBbWidth() * 0.4;
+        double high = mob.getBbHeight() * 0.3;
+        level.sendParticles(ParticleTypes.END_ROD, mob.getX(), mob.getY(0.6), mob.getZ(), light, wide, high, wide, 0.02);
+        level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, mob.getX(), mob.getY(0.4), mob.getZ(), flame, wide, high, wide, 0.01);
+    }
+
     // ---- Teleport insurance ---------------------------------------------------------------------------
 
     /** Whether the owner-teleport rules of this mind apply, even while nobody is near enough to govern. */
@@ -700,8 +851,23 @@ public final class Cortex {
         nudgeY = stepY;
         nudgeZ = stepZ;
         nudgePending = stepX != 0.0 || stepZ != 0.0;
-        nudgeUntil = Long.MAX_VALUE;
+        nudgeUntil = Math.min(until, now + 4L); // a start that comes late is no start
         thinkAt = 0L;
+    }
+
+    /** Whether this one, with nothing better to do, would turn its head for a sound or a movement right now. */
+    boolean mayHearken(long now) {
+        return now >= hearkenAt && mob.isAlive() && !mob.isNoAi() && !mob.isSleeping() && !mob.isVehicle()
+                && isSupported() && FluctlightConfig.cortexMode() == CortexMode.REPLACE
+                && !(governs() && decision.firm) && !percept.threat.visible() && mob.getTarget() == null
+                && !body.combat().isEngaged(now) && !(mob instanceof AbstractVillager v && v.isTrading());
+    }
+
+    /** Looks there after a moment. Only the head: a sound is no reason to go anywhere. */
+    void hearken(double x, double y, double z, boolean footstep, boolean alarming, long now) {
+        hearkenAt = now + (footstep ? FOOTSTEP_PAUSE : HEARKEN_PAUSE);
+        long from = now + ReactionDelay.ticks(mob.getUUID().getLeastSignificantBits(), now, alertness(state(), now));
+        body.notice(x, y, z, from, from + GLANCE, alarming ? GazeEase.Urgency.CRISIS : GazeEase.Urgency.CALL);
     }
 
     /** One jump, if the body is free to make it within the next moments. */
