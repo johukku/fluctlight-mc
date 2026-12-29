@@ -31,5 +31,6 @@ Confirm:
 
 ## T3 Code Worktree & Collaboration Rules
 - When multiple agents work in parallel inside T3 Code, each thread runs in its own Git worktree (`--worktree main`) with strictly disjoint file ownership.
+- Claude Code threads are explicitly permitted to use their own subagents for parallel research, non-overlapping edits, and internal verification.
 - Do not modify files outside your assigned scope or overwrite another thread's work.
 - Keep commits small, focused, and clearly scoped; never force-push `main`.
