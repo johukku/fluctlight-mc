@@ -24,7 +24,7 @@ public final class Collective {
     public final OpportunityBoard board = new OpportunityBoard();
     public final HuntPlan hunt = new HuntPlan();
 
-    /** The group this group belongs to, if any: a squad of a legion, a house of a guild. */
+    /** The group this group belongs to, if any: a squad of a legion, a house of a guild. Not saved: no kind uses it yet. */
     public long parentMost;
     public long parentLeast;
 
@@ -47,6 +47,7 @@ public final class Collective {
     private int calls;
     private long feltAt = Long.MIN_VALUE;
     private boolean broken;
+    private long gatheringUntil = Long.MIN_VALUE;
 
     public Collective(long idMost, long idLeast, CollectiveKind kind) {
         this.idMost = idMost;
@@ -135,6 +136,15 @@ public final class Collective {
             }
         }
         return -1;
+    }
+
+    /** Members are still turning up after a reload: how many it is counts for nothing before that. */
+    public void gatherUntil(long until) {
+        gatheringUntil = until;
+    }
+
+    public boolean isGathering(long now) {
+        return now < gatheringUntil;
     }
 
     public int size() {

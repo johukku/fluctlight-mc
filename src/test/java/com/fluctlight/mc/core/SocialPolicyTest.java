@@ -178,6 +178,10 @@ class SocialPolicyTest {
         assertEquals(10.0, a.out.x);
         a.in.social.goTo(1, 0, 0, 5.0);
         assertNotEquals(MindReason.REGROUPING, a.think().reason, "already among them");
+
+        a = new Animal(0.5f).told(SocialAct.PROWL);
+        assertEquals(MindReason.PROWLING, a.think().reason);
+        assertFalse(a.out.engage, "it only looks for prey");
     }
 
     // ---- The pack -------------------------------------------------------------------------------------

@@ -73,6 +73,10 @@ public final class Ecology {
         return e.getType().is(PACK_HUNTERS) && !(e instanceof TamableAnimal pet && pet.isTame());
     }
 
+    public static boolean isPrey(Entity e) {
+        return e.getType().is(PACK_PREY);
+    }
+
     public static boolean isPredatorOf(Entity hunter, Entity prey) {
         return prey.getType().is(PACK_PREY) && isWildHunter(hunter);
     }

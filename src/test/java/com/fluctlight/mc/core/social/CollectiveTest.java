@@ -54,6 +54,11 @@ class CollectiveTest {
     }
 
     @Test
+    void aKindFromALaterVersionIsNotMistakenForAHerd() {
+        assertNull(CollectiveKind.fromId((byte) 99));
+    }
+
+    @Test
     void oneThatStaysSilentIsNoLongerCounted() {
         FluctlightState s = member(0.1f, 0.4f);
         Collective c = group(CollectiveKind.HERD, 4, s, 0L);

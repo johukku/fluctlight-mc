@@ -171,10 +171,11 @@ public final class FluctlightAttachments {
             s.hunger = tag.contains("hunger") ? tag.getFloat("hunger") : s.hunger;
             Allegiance a = s.allegiance;
             a.grief = tag.getFloat("grief");
-            if (tag.contains("groupMost")) {
+            CollectiveKind kind = CollectiveKind.fromId(tag.getByte("kind"));
+            if (tag.contains("groupMost") && kind != null) {
                 a.groupMost = tag.getLong("groupMost");
                 a.groupLeast = tag.getLong("groupLeast");
-                a.kind = CollectiveKind.fromId(tag.getByte("kind"));
+                a.kind = kind;
                 a.role = CollectiveRole.fromId(tag.getByte("role"));
                 a.groupLambda = tag.getFloat("gl");
                 a.groupLambdaEval = tag.getFloat("gle");

@@ -4,6 +4,7 @@ import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.mind.MindIntent;
+import com.fluctlight.mc.core.mind.MindReason;
 import com.fluctlight.mc.core.social.Collective;
 import com.fluctlight.mc.core.social.CollectiveRole;
 import com.fluctlight.mc.society.SocietyDirector;
@@ -161,6 +162,23 @@ public final class PackGameTests {
             return test.getTick() >= killedAt[0] + 300L;
         }, () -> "hungry " + hungry[0] + ", drove " + drove[0] + ", flanked " + flanked[0] + ", killed at " + killedAt[0]
                 + ", " + describe(test, pack, flock));
+    }
+
+    @GameTest(template = Arena.TEMPLATE, batch = "pack_prowl", timeoutTicks = 700)
+    public static void hungryPackGoesLookingForPreyItCannotSee(GameTestHelper test) {
+        Arena a = new Arena(test);
+        a.timeout = 700L;
+        List<Wolf> pack = wolves(a, 2, FULL);
+        boolean[] hungry = new boolean[1];
+        a.doneWhen(() -> {
+            if (!growHungryTogether(test, pack, hungry)) {
+                for (Wolf w : pack) {
+                    test.assertFalse(Cortex.of(w).decision().reason == MindReason.PROWLING, "roams on a full stomach");
+                }
+                return false;
+            }
+            return pack.stream().anyMatch(w -> Cortex.of(w).decision().reason == MindReason.PROWLING);
+        }, () -> describe(test, pack, List.of()));
     }
 
     @GameTest(template = Arena.TEMPLATE, batch = "pack_full", timeoutTicks = 320)

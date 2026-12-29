@@ -45,6 +45,10 @@ public final class SquadConduct {
     private static final long FOE_KNOWN_FOR = 100L;
     private static final long CULPRIT_KNOWN_FOR = 300L;
     private static final long ROUT_MAX = 300L;
+    /** One too badly hurt to go back stays out of it for so long, then sees to itself. */
+    private static final long RECOVERY_MAX = 600L;
+    /** Falling back twice within this time is still the same danger. */
+    private static final long SAME_FIGHT = 1200L;
     private static final long WALK_AWAY = 200L;
     private static final long CHARGE_COOLDOWN = 300L;
     private static final long COMRADE_SEEN_FOR = 60L;
@@ -75,6 +79,9 @@ public final class SquadConduct {
     private double rallyY;
     private double rallyZ;
     private long routedAt;
+    private long fight;
+    private long fightUntil;
+    private long rallyReachedAt;
     private boolean atRally;
     private boolean hasRally;
     private long rallyChosenAt;
@@ -114,6 +121,10 @@ public final class SquadConduct {
         comrades[slot] = mate;
         comradeSeenAt[slot] = now;
         comradeRan[slot] = SocietyDirector.life(mate).squad().isRunning(now);
+    }
+
+    void forgetMates() {
+        java.util.Arrays.fill(comrades, null);
     }
 
     /** Visibly on the run. */
@@ -164,7 +175,7 @@ public final class SquadConduct {
         long most = id.getMostSignificantBits();
         long least = id.getLeastSignificantBits();
         s.allegiance.follow(most, least);
-        if (Math.abs(s.getLambda(most, least) - COMRADE) < 0.02f || s.findSlot(most, least) < 0) {
+        if (Math.abs(s.getLambda(most, least) - COMRADE) < 0.02f || (s.findSlot(most, least) < 0 && s.findArchiveSlot(most, least) < 0)) {
             FluctlightState theirs = SocietyDirector.heart(leader);
             float regard = Morale.regardFor(theirs.warmth, theirs.boldness);
             s.forceSetLambda(most, least, regard, regard);
@@ -179,10 +190,15 @@ public final class SquadConduct {
         int seen = 0;
         int running = 0;
         for (int i = 0; i < COMRADES; i++) {
-            if (comrades[i] != null && comrades[i].isAlive() && now - comradeSeenAt[i] <= COMRADE_SEEN_FOR) {
-                seen++;
-                running += comradeRan[i] ? 1 : 0;
+            if (comrades[i] == null) {
+                continue;
             }
+            if (!comrades[i].isAlive() || comrades[i].isRemoved() || now - comradeSeenAt[i] > COMRADE_SEEN_FOR) {
+                comrades[i] = null; // the dead would keep each other in memory
+                continue;
+            }
+            seen++;
+            running += comradeRan[i] ? 1 : 0;
         }
         scene.fleeingShare = seen == 0 ? 0.0f : (float) running / seen;
         if (a.hasCommander()) {
@@ -224,6 +240,12 @@ public final class SquadConduct {
 
     /** Hit. One that has fallen back does not stand and take it: it shoots back, or goes farther. */
     void onHurt(LivingEntity attacker, long now) {
+        if (attacker != null && now < walkAwayUntil) {
+            if (now - rallyChosenAt > 20L) {
+                fallBackFrom(attacker.getX(), mob.getY(), attacker.getZ(), mob.getX(), mob.getZ());
+            }
+            return;
+        }
         if (attacker == null || !atRally || SocietyDirector.heart(mob).allegiance.stance != MoraleStance.ROUTED) {
             return;
         }
@@ -272,6 +294,10 @@ public final class SquadConduct {
         switch (change) {
             case ROUTED -> {
                 routedAt = now;
+                if (now >= fightUntil) {
+                    fight = now;
+                }
+                fightUntil = now + SAME_FIGHT;
                 atRally = false;
                 if (!hasRally || now - rallyChosenAt > 200L) {
                     Sighting from = foe.known() ? foe : captain;
@@ -283,8 +309,10 @@ public final class SquadConduct {
             case RALLIED -> {
                 atRally = false;
                 hasRally = false;
-                s.allegiance.overcame(s.allegiance.groupLeast ^ routedAt);
-                SocietyDirector.remember(level, s, FactType.RALLIED, "");
+                fightUntil = now + SAME_FIGHT;
+                if (s.allegiance.overcame(s.allegiance.groupLeast ^ fight)) {
+                    SocietyDirector.remember(level, s, FactType.RALLIED, "");
+                }
             }
             case SWORE -> {
                 atRally = false;
@@ -328,7 +356,7 @@ public final class SquadConduct {
         lookAround(level, s, now);
         elect(level, s, now);
         return switch (a.stance) {
-            case ROUTED -> true;
+            case ROUTED -> !atRally || now - rallyReachedAt < RECOVERY_MAX;
             case AVENGING -> resolve(level, culprit, CULPRIT_KNOWN_FOR, now) != null || resolve(level, foe, FOE_KNOWN_FOR, now) != null;
             default -> resolve(level, foe, FOE_KNOWN_FOR, now) != null || now < musterUntil && !isAt(musterX, musterY, musterZ, 6.0)
                     || hasStrayed(now);
@@ -340,7 +368,9 @@ public final class SquadConduct {
         Allegiance a = s.allegiance;
         if (now < walkAwayUntil) {
             body.spare(mob.getTarget());
-            body.walkTo(rallyX, rallyY, rallyZ, 1.1, 2.0, PathLane.COMPANION, now);
+            if (body.walkTo(rallyX, rallyY, rallyZ, 1.1, 2.0, PathLane.COMPANION, now) == MindActionResult.BLOCKED) {
+                walkAwayUntil = now; // no way farther: on its own from here
+            }
             return;
         }
         LivingEntity enemy = a.stance == MoraleStance.AVENGING ? resolve(level, culprit, CULPRIT_KNOWN_FOR, now) : null;
@@ -375,9 +405,14 @@ public final class SquadConduct {
         body.spare(mob.getTarget());
         body.combat().standDown();
         if (!atRally) {
+            if (!hasRally) { // running since before the world was loaded
+                routedAt = now;
+                fallBackFrom(foe.known() ? foe.x : mob.getX() - 1.0, mob.getY(), foe.known() ? foe.z : mob.getZ(), mob.getX(), mob.getZ());
+            }
             MindActionResult way = body.walkTo(rallyX, rallyY, rallyZ, 1.2, RALLIED_WITHIN, PathLane.URGENT, now);
             // As far as it gets is far enough
             atRally = way == MindActionResult.SUCCEEDED || way == MindActionResult.BLOCKED || now - routedAt > ROUT_MAX;
+            rallyReachedAt = now;
             return;
         }
         body.halt();
@@ -467,8 +502,13 @@ public final class SquadConduct {
         if (a.hasCommander() && !a.commanderLost && now >= captainLookAt
                 && !a.isCommander(mob.getUUID().getMostSignificantBits(), mob.getUUID().getLeastSignificantBits())) {
             UUID id = new UUID(a.commanderMost, a.commanderLeast);
-            long next = look(captain, level.getEntity(id), id, now);
+            net.minecraft.world.entity.Entity chief = level.getEntity(id);
+            long next = look(captain, chief, id, now);
             captainLookAt = now + (next == 2L ? 2L : 20L);
+            if (captain.visible() && chief instanceof Mob m && !a.sharesGroupWith(SocietyDirector.heart(m).allegiance)) {
+                a.forgetCommander(); // turned its back on them, and they see it
+                captain.forget();
+            }
         }
     }
 

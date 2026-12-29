@@ -10,6 +10,15 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HuntTest {
+    @Test
+    void thePackRoamsTheSameWayUntilItLeadsNowhere() {
+        HuntPlan plan = new HuntPlan();
+        double way = plan.trail(0.25, 0L);
+        assertEquals(way, plan.trail(0.75, 100L));
+        plan.leaveTrail();
+        assertNotEquals(way, plan.trail(0.75, 101L));
+    }
+
     private static final long SHEEP = 5L;
 
     // ---- Hunger ---------------------------------------------------------------------------------------

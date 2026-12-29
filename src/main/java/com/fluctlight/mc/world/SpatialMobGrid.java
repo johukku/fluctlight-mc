@@ -1,6 +1,7 @@
 package com.fluctlight.mc.world;
 
 import com.fluctlight.mc.core.FluctlightState;
+import com.fluctlight.mc.society.Ecology;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -14,7 +15,7 @@ import java.util.UUID;
 /**
  * 8x8x8 spatial hash grid rebuilt periodically per ServerLevel.
  * Queries collect all nearby entities within radius, sort by priority
- * (players and bonded targets first) and then ascending squared distance,
+ * (players, bonded targets and those who hunt this one first) and then ascending squared distance,
  * and cap results to MAX_CANDIDATES = 16.
  */
 public final class SpatialMobGrid {
@@ -95,9 +96,10 @@ public final class SpatialMobGrid {
         }
 
         if (out.size() > 1) {
+            boolean hunted = Ecology.isPrey(self); // a hunter behind a whole herd must not drop out of the list
             out.sort((a, b) -> {
-                boolean prioA = isPriorityCandidate(a, state);
-                boolean prioB = isPriorityCandidate(b, state);
+                boolean prioA = isPriorityCandidate(a, state) || hunted && Ecology.isWildHunter(a);
+                boolean prioB = isPriorityCandidate(b, state) || hunted && Ecology.isWildHunter(b);
                 if (prioA != prioB) {
                     return prioA ? -1 : 1;
                 }

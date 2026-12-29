@@ -41,6 +41,7 @@ public final class Morale {
     /** What it is worth to stand among one's own again, away from the fight. */
     private static final float RALLY = 0.20f;
     private static final float STEADY = 0.05f;
+    private static final float PANIC = 0.30f;
     private static final float GRIEF_FLOOR = 0.40f;
     /** Losing someone who does not lead weighs less. */
     private static final float COMRADE_SHARE = 0.40f;
@@ -82,7 +83,7 @@ public final class Morale {
         if (scene.commanderNear) {
             r += 0.25f * Math.max(0.0f, scene.commanderLambda);
         }
-        return scene.atRally ? r + RALLY : r - 0.30f * FluctlightMath.clamp01(scene.fleeingShare);
+        return scene.atRally ? r + RALLY : r - PANIC * FluctlightMath.clamp01(scene.fleeingShare);
     }
 
     /** What the group's fate does to the bond, per second. Held together by fear alone, it wears out sooner. */
@@ -136,8 +137,10 @@ public final class Morale {
             a.stance = MoraleStance.ROUTED;
             return Change.ROUTED;
         }
-        // The rallying place itself must not be what holds them up: they are about to leave it
-        if (a.stance == MoraleStance.ROUTED && a.resolve > (scene.atRally ? RALLY + STEADY : RETURN_ABOVE)) {
+        // The rallying place itself must not be what holds them up: they are about to leave it, and the panic of
+        // the others will reach them again
+        float steady = scene.atRally ? RALLY + STEADY + PANIC * FluctlightMath.clamp01(scene.fleeingShare) : RETURN_ABOVE;
+        if (a.stance == MoraleStance.ROUTED && a.resolve > steady) {
             a.stance = MoraleStance.HOLDING;
             return Change.RALLIED;
         }

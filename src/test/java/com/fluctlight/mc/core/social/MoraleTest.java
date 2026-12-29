@@ -195,6 +195,23 @@ class MoraleTest {
     }
 
     @Test
+    void oneThatRalliesDoesNotRunAgainAtTheSightOfTheOthersStillRunning() {
+        for (float share = 0.0f; share <= 1.0f; share += 0.25f) {
+            for (float grief = 0.9f; grief >= 0.0f; grief -= 0.02f) {
+                Soldier a = new Soldier(TEMPERAMENTS[0], 0.2f, 1);
+                a.s.allegiance.stance = MoraleStance.ROUTED;
+                a.s.allegiance.grief = grief;
+                a.scene.fleeingShare = share;
+                a.scene.atRally = true;
+                if (Morale.step(a.s, a.scene, STEP, a.rng) == Morale.Change.RALLIED) {
+                    a.scene.atRally = false;
+                    assertEquals(Morale.Change.NONE, Morale.step(a.s, a.scene, STEP, a.rng), "share " + share + ", grief " + grief);
+                }
+            }
+        }
+    }
+
+    @Test
     void aWarmCommanderIsLovedAndAHardOneFeared() {
         assertTrue(Morale.regardFor(0.75f, 0.5f) > 0.6f);
         assertTrue(Morale.regardFor(0.05f, 0.95f) < -0.2f);

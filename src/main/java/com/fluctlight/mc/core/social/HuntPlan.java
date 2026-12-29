@@ -15,6 +15,7 @@ public final class HuntPlan {
     static final long FEED_TICKS = 100L;
     static final long REST_AFTER_FAILURE = 300L;
     static final long REST_AFTER_KILL = 1200L;
+    static final long TRAIL_TICKS = 400L;
 
     private Phase phase = Phase.REST;
     private long preyMost;
@@ -25,6 +26,8 @@ public final class HuntPlan {
     private int hunt;
     private double driverBearing;
     private int inPlace;
+    private double trail;
+    private long trailUntil = Long.MIN_VALUE;
 
     /** @return true if the pack is after this one from now on. Only one hunt at a time. */
     public boolean begin(long most, long least, long now) {
@@ -55,6 +58,24 @@ public final class HuntPlan {
     /** How long the current phase has lasted. */
     public long age(long now) {
         return now - since;
+    }
+
+    /**
+     * Which way the pack roams while it looks for prey. All go the same way for a while.
+     *
+     * @param roll from 0 to 1, the next direction if it is time for one
+     */
+    public double trail(double roll, long now) {
+        if (now >= trailUntil) {
+            trail = roll * 2.0 * Math.PI;
+            trailUntil = now + TRAIL_TICKS;
+        }
+        return trail;
+    }
+
+    /** It leads nowhere. */
+    public void leaveTrail() {
+        trailUntil = Long.MIN_VALUE;
     }
 
     /** Whether a new hunt could begin. */

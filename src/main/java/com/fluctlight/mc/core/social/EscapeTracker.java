@@ -35,6 +35,11 @@ public final class EscapeTracker {
         dangerAt = now;
     }
 
+    /** It stopped running, but the danger is still right there: not safe yet. */
+    public void stillInDanger(long now) {
+        dangerAt = now;
+    }
+
     /** It is just passing a narrow place. The last one before safety is the one that counts. */
     public void passGap(double x, double y, double z) {
         if (fleeing) {

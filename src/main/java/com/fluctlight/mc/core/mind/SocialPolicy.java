@@ -85,19 +85,23 @@ final class SocialPolicy {
                 look(cue, MindGaze.FREE, out);
                 return true;
             }
-            case REGROUP, SHARE_KILL -> {
-                if (cue.act == SocialAct.REGROUP && cue.hasPlace && mem.waitingFor(cue.x, cue.y, cue.z, now)) {
+            case REGROUP, PROWL, SHARE_KILL -> {
+                if (cue.act != SocialAct.SHARE_KILL && cue.hasPlace && mem.waitingFor(cue.x, cue.y, cue.z, now)) {
                     return false;
                 }
                 if (!cue.hasPlace || in.distanceTo(cue.x, cue.y, cue.z) <= cue.arrive) {
-                    if (cue.act == SocialAct.REGROUP) {
+                    if (cue.act != SocialAct.SHARE_KILL) {
                         return false;
                     }
                     out.begin(MindIntent.WATCH, MindReason.SHARING_KILL, now);
                     look(cue, MindGaze.FREE, out);
                     return true;
                 }
-                MindReason reason = cue.act == SocialAct.REGROUP ? MindReason.REGROUPING : MindReason.SHARING_KILL;
+                MindReason reason = switch (cue.act) {
+                    case REGROUP -> MindReason.REGROUPING;
+                    case PROWL -> MindReason.PROWLING;
+                    default -> MindReason.SHARING_KILL;
+                };
                 out.begin(MindIntent.APPROACH, reason, now)
                         .goTo(cue.x, cue.y, cue.z, cue.arrive, PathLane.AMBIENT, 1.0f).looking(MindGaze.DESTINATION);
                 return true;

@@ -74,6 +74,21 @@ public final class OpportunityBoard {
         return null;
     }
 
+    /** Its number among the equal duties, as in {@link #open}. */
+    public int seatOf(Opportunity duty) {
+        int seat = 0;
+        for (Opportunity o : slots) {
+            if (o == duty) {
+                break;
+            }
+            if (o.open && o.role == duty.role && o.epoch == duty.epoch
+                    && o.subjectMost == duty.subjectMost && o.subjectLeast == duty.subjectLeast) {
+                seat++;
+            }
+        }
+        return seat;
+    }
+
     /** Who does this for that one, or null. */
     public Opportunity takenFor(CollectiveRole role, long subjectMost, long subjectLeast, long now) {
         settle(now);

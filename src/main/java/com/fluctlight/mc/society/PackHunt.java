@@ -39,6 +39,9 @@ public final class PackHunt {
     private static final int NO_SEAT = -2;
     private static final long KNOWN_FOR = 80L;
     private static final float SPARED = 0.25f;
+    private static final double PROWL = 12.0;
+    /** How long it waits for prey to come by before it goes looking. */
+    private static final long PATIENCE = 100L;
 
     private final Mob mob;
     private final Sighting quarry = new Sighting();
@@ -53,12 +56,17 @@ public final class PackHunt {
 
     private Observation call;
     private int refusedHunt = -1;
+    private long refusedPack;
     private int blocked;
 
     private double feastX;
     private double feastY;
     private double feastZ;
     private long feastUntil;
+    private double prowlX;
+    private double prowlZ;
+    private long prowlAt;
+    private long prowlUntil;
     private boolean active;
 
     PackHunt(Mob mob) {
@@ -155,6 +163,7 @@ public final class PackHunt {
             Collective pack = SocietyDirector.of(level).groupOf(SocietyDirector.heart(mob));
             if (pack != null) {
                 refusedHunt = pack.hunt.number();
+                refusedPack = pack.idLeast;
                 giveBackSeat(pack);
                 if (pack.board.countTaken(CollectiveRole.VANGUARD, now) + pack.board.countTaken(CollectiveRole.FLANKER, now) == 0) {
                     pack.hunt.giveUp(now);
@@ -197,16 +206,48 @@ public final class PackHunt {
             active = false;
             seek(level, s, pack, now);
         }
-        if (!plan.isHunting(now) || refusedHunt == plan.number()) {
+        if (!plan.isHunting(now) || (refusedHunt == plan.number() && refusedPack == pack.idLeast)) {
             active = false;
             return false;
         }
         return join(level, s, pack, cue, now);
     }
 
+    /** Hungry, and nothing in sight: the pack does not lie down but goes to look elsewhere. */
+    void prowl(FluctlightState s, MindPercept in, SocialCue cue, long now) {
+        Collective pack = mob.level() instanceof ServerLevel level ? SocietyDirector.of(level).groupOf(s) : null;
+        if (pack == null || !Appetite.isHungry(s) || in.hp < 0.4f || in.vanillaCombat || !pack.hunt.isIdle(now)
+                || prospect != null && now < prospectUntil) {
+            prowlAt = now + PATIENCE;
+            return;
+        }
+        if (now < prowlAt) {
+            return;
+        }
+        if (now >= prowlUntil || mob.distanceToSqr(prowlX, mob.getY(), prowlZ) < 9.0) {
+            double way = pack.hunt.trail(mob.getRandom().nextDouble(), now);
+            prowlX = mob.getX() + PROWL * Math.cos(way);
+            prowlZ = mob.getZ() + PROWL * Math.sin(way);
+            prowlUntil = now + 160L;
+        }
+        cue.suggest(SocialAct.PROWL).goTo(prowlX, mob.getY(), prowlZ, 2.5);
+    }
+
+    void onTrailLost(long now) {
+        prowlUntil = now;
+        if (mob.level() instanceof ServerLevel level) {
+            Collective pack = SocietyDirector.of(level).groupOf(SocietyDirector.heart(mob));
+            if (pack != null) {
+                pack.hunt.leaveTrail();
+            }
+        }
+    }
+
     /** Found something: the hunt begins with the one who really sees it. */
     private void seek(ServerLevel level, FluctlightState s, Collective pack, long now) {
-        if (prospect == null || now >= prospectUntil || now < scoutAt || !prospect.isAlive()) {
+        if (prospect == null || now >= prospectUntil || now < scoutAt || !prospect.isAlive()
+                || !OrderGate.obeys(s, 0.0f, 0.0f)) { // its mind is on something else
+            prospect = now >= prospectUntil ? null : prospect;
             return;
         }
         Sight sight = ServerTickBudgets.hasLineOfSightBudgeted(mob, prospect, false);
@@ -310,6 +351,10 @@ public final class PackHunt {
         UUID own = mob.getUUID();
         long m = own.getMostSignificantBits();
         long l = own.getLeastSignificantBits();
+        Opportunity held = pack.board.heldBy(m, l, now);
+        if (held != null && held.subjectMost == most && held.subjectLeast == least) {
+            return held.role == CollectiveRole.VANGUARD ? 0 : 1 + pack.board.seatOf(held);
+        }
         boolean open = false;
         for (int seat = 0; seat < SEATS; seat++) {
             CollectiveRole role = seat == 0 ? CollectiveRole.VANGUARD : CollectiveRole.FLANKER;

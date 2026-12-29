@@ -428,12 +428,21 @@ public final class Cortex {
 
     /** Whether a running goal must end now because the selector itself does not know that it uses the legs. */
     public boolean interrupts(Goal running, int priority) {
-        return isVanillaHunt(running) || hasSay() && !decision.yields() && BodyTraits.isUndeclaredWalker(running) && isOutranked(running, priority);
+        return isVanillaHunt(running) || isRefusedHunt(running) || hasSay() && !decision.yields() && BodyTraits.isUndeclaredWalker(running) && isOutranked(running, priority);
     }
 
     /** A hunter that decides for itself whom it hunts does not pick prey the vanilla way as well. */
     private boolean isVanillaHunt(Goal candidate) {
-        return candidate instanceof NonTameRandomTargetGoal<?> && governs() && Ecology.isWildHunter(mob)
+        return huntsAnimals(candidate) && governs();
+    }
+
+    /** Its prey was refused, but the goal itself does not know and would keep the others from looking for a target. */
+    private boolean isRefusedHunt(Goal running) {
+        return huntsAnimals(running) && mob.getTarget() == null;
+    }
+
+    private boolean huntsAnimals(Goal candidate) {
+        return candidate instanceof NonTameRandomTargetGoal<?> && Ecology.isWildHunter(mob)
                 && ((NearestAttackableTargetGoalAccessor) candidate).fluctlight$targetType() == Animal.class;
     }
 

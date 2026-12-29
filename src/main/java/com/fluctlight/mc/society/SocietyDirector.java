@@ -12,6 +12,7 @@ import com.fluctlight.mc.core.social.Collective;
 import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.core.social.CollectiveRole;
 import com.fluctlight.mc.core.social.Morale;
+import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.core.social.Observation;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import com.fluctlight.mc.world.SpatialMobGrid;
@@ -46,6 +47,8 @@ public final class SocietyDirector {
     private static final int MAX_WAITING = 256;
     private static final double WITNESS_RADIUS = 16.0;
     private static final float DEAR = 0.30f;
+    /** A group no larger than this would rather be part of a larger one. */
+    private static final int SCATTERED = 2;
     /** Long enough to answer within the 20 ticks in which the dead lie there. */
     private static final long DEATH_VISIBLE = 18L;
     private static final long HOP = 6L;
@@ -109,9 +112,12 @@ public final class SocietyDirector {
         return s.allegiance.belongs() ? groups.get(new UUID(s.allegiance.groupMost, s.allegiance.groupLeast)) : null;
     }
 
-    private Collective revive(Allegiance a) {
-        return groups.computeIfAbsent(new UUID(a.groupMost, a.groupLeast),
-                id -> new Collective(a.groupMost, a.groupLeast, a.kind));
+    private Collective revive(Allegiance a, long now) {
+        return groups.computeIfAbsent(new UUID(a.groupMost, a.groupLeast), id -> {
+            Collective back = new Collective(a.groupMost, a.groupLeast, a.kind);
+            back.gatherUntil(now + Collective.SILENT_AFTER);
+            return back;
+        });
     }
 
     /**
@@ -127,6 +133,9 @@ public final class SocietyDirector {
             life.pack().revoke(level, now);
         }
         Allegiance a = s.allegiance;
+        if (a.belongs() && !a.kind.isSpontaneous()) {
+            return; // someone founded it, and they look after it
+        }
         if (kind == null || a.belongs() && a.kind != kind) {
             if (a.belongs()) {
                 leave(mob, s);
@@ -135,9 +144,10 @@ public final class SocietyDirector {
                 return;
             }
         }
-        Collective own = a.belongs() ? revive(a) : null;
+        Collective own = a.belongs() ? revive(a, now) : null;
         Collective other = null;
         double otherDistance = Double.MAX_VALUE;
+        Collective neighbor = null;
         boolean loner = false;
         life.beginCompany();
         float suffering = 0.0f;
@@ -160,13 +170,22 @@ public final class SocietyDirector {
             }
             Collective theirs = groupOf(os);
             if (theirs == null) {
-                loner = true;
-            } else if (!theirs.isFull() && !theirs.isBroken() && d < otherDistance && isWorthJoining(own, theirs)) {
-                other = theirs;
-                otherDistance = d;
+                loner |= !os.allegiance.belongs();
+            } else if (theirs != own && !theirs.isFull() && !theirs.isBroken() && !theirs.isGathering(now)) {
+                neighbor = theirs;
+                if (d < otherDistance && isWorthJoining(s, own, theirs, now)) {
+                    other = theirs;
+                    otherDistance = d;
+                }
             }
         }
+        if (own != null && company + 1 > SCATTERED) {
+            other = null;
+        }
         life.endCompany(now);
+        if (own != null && kind != CollectiveKind.SQUAD && !own.isGathering(now) && life.hasLostTheOthers(now)) {
+            other = neighbor; // was led away, or lost its way: at home where it lives now
+        }
         if (own != null && own.isBroken()) {
             leave(mob, s);
             life.stayAlone(now);
@@ -209,12 +228,19 @@ public final class SocietyDirector {
     }
 
     /** Small and scattered groups grow together; a squad follows its captain and nobody else. */
-    private static boolean isWorthJoining(Collective own, Collective theirs) {
+    private static boolean isWorthJoining(FluctlightState s, Collective own, Collective theirs, long now) {
         if (own == null) {
             return theirs.kind != CollectiveKind.SQUAD || theirs.hasLeader();
         }
-        if (own == theirs || own.kind == CollectiveKind.SQUAD || own.size() > 2
-                || own.size() + theirs.size() > own.kind.maxMembers()) {
+        if (own.isGathering(now)) {
+            return false;
+        }
+        if (own.kind == CollectiveKind.SQUAD) {
+            // The last one of a squad, once it has come to terms with that
+            return own.size() <= 1 && !own.hasLeader() && theirs.hasLeader()
+                    && s.allegiance.stance == MoraleStance.HOLDING && s.allegiance.grief < 0.12f;
+        }
+        if (own.size() > SCATTERED || own.size() + theirs.size() > own.kind.maxMembers()) {
             return false;
         }
         return theirs.size() > own.size() || (theirs.size() == own.size()
@@ -233,6 +259,7 @@ public final class SocietyDirector {
             group.remove(id.getMostSignificantBits(), id.getLeastSignificantBits());
         }
         s.allegiance.leave();
+        life(mob).squad().forgetMates();
     }
 
     private static void assignRole(Mob mob, FluctlightState s, Collective group, long now) {
@@ -320,7 +347,7 @@ public final class SocietyDirector {
             pack.hunt.killed(now);
             pack.board.close(CollectiveRole.VANGUARD);
             pack.board.close(CollectiveRole.FLANKER);
-            s.allegiance.overcame(pack.idLeast ^ pack.hunt.number());
+            s.allegiance.overcame(pack.idLeast ^ pack.hunt.number() ^ prey.getUUID().getLeastSignificantBits());
             grid.queryNearby(hunter, WITNESS_RADIUS, buffer);
             for (int i = 0; i < buffer.size(); i++) {
                 if (buffer.get(i) instanceof Mob mate && mate != hunter && heart(mate).allegiance.sharesGroupWith(s.allegiance)) {
@@ -338,7 +365,7 @@ public final class SocietyDirector {
     private void eatAlong(Mob mate, LivingEntity prey, Collective pack) {
         FluctlightState s = heart(mate);
         Appetite.eat(s);
-        s.allegiance.overcame(pack.idLeast ^ pack.hunt.number());
+        s.allegiance.overcame(pack.idLeast ^ pack.hunt.number() ^ prey.getUUID().getLeastSignificantBits());
         life(mate).pack().feastAt(prey, level.getGameTime());
     }
 
@@ -347,7 +374,9 @@ public final class SocietyDirector {
         FluctlightState s = heart(victim);
         if (s.allegiance.belongs() && s.allegiance.kind == CollectiveKind.SQUAD) {
             s.allegiance.woundedOnDuty(share);
-            life(victim).squad().onHurt(attacker, now);
+        }
+        if (Ecology.kindOf(victim) == CollectiveKind.SQUAD) {
+            life(victim).squad().onHurt(attacker, now); // also one that has just left
         }
     }
 

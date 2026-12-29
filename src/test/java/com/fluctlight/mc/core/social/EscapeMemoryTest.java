@@ -24,6 +24,16 @@ class EscapeMemoryTest {
     // ---- Learning -------------------------------------------------------------------------------------
 
     @Test
+    void aCornerWithTheDangerStillInFrontIsNoWayOut() {
+        tracker.flee(0, 0, 0L);
+        for (long now = 10L; now <= 500L; now += 10L) {
+            tracker.stillInDanger(now);
+            assertFalse(tracker.settle(WORLD, 14, 64, 0, memory, now));
+        }
+        assertTrue(tracker.settle(WORLD, 14, 64, 0, memory, 540L), "until it is really gone");
+    }
+
+    @Test
     void aWayIsLearnedOnceItReallySaved() {
         tracker.flee(0, 0, 0L);
         tracker.passGap(4, 64, 0);

@@ -53,6 +53,7 @@ public final class SocialLife {
     private static final double YOUNG_RADIUS = 10.0;
     private static final double STRAYED = 9.0;
     private static final long SHIFT = 240L;
+    private static final long LOST_AFTER = 200L;
 
     private final Mob mob;
     private final ObservationLog known;
@@ -162,11 +163,23 @@ public final class SocialLife {
         sumY += mate.getY();
         sumZ += mate.getZ();
         double d = mate.distanceTo(mob);
-        if (mate.isBaby() && d < youngDistance) {
+        if (mate.isBaby() && d < youngDistance && !isInGoodHands(mate, now)) {
             youngDistance = d;
             youngNoticed = mate;
         }
         squad.meet(mate, now);
+    }
+
+    /** Whether someone else already stands for that young one. */
+    private boolean isInGoodHands(Mob little, long now) {
+        if (mob.isBaby() || !(mob.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        Collective group = SocietyDirector.of(level).groupOf(SocietyDirector.heart(mob));
+        UUID id = little.getUUID();
+        Opportunity duty = group == null ? null
+                : group.board.takenFor(CollectiveRole.GUARDIAN, id.getMostSignificantBits(), id.getLeastSignificantBits(), now);
+        return duty != null && !duty.isHeldBy(most(), least());
     }
 
     void endCompany(long now) {
@@ -178,6 +191,11 @@ public final class SocialLife {
             centerZ = Observation.roughly(sumZ / company);
             companyAt = now;
         }
+    }
+
+    /** Whether it has not met any of its own for so long that they are no longer the ones it lives with. */
+    boolean hasLostTheOthers(long now) {
+        return company == 0 && now - companyAt > LOST_AFTER;
     }
 
     /** Has turned its back on the others: joins nobody for a while. */
@@ -232,7 +250,7 @@ public final class SocialLife {
             layDownDuty(level, s);
             return before != SocialAct.NONE;
         }
-        trackFlight(level, s, doing == MindIntent.RETREAT, now);
+        trackFlight(level, s, in, doing == MindIntent.RETREAT, now);
         if (in.threat.knownWithin(now, 60L) && now >= alarmUntil) {
             knowExit(level, s, in, cue, now);
         }
@@ -243,6 +261,9 @@ public final class SocialLife {
             moved = pack.perceive(level, s, in, cue, now);
             if (cue.act == SocialAct.NONE) {
                 regroup(cue, now);
+            }
+            if (cue.act == SocialAct.NONE) {
+                pack.prowl(s, in, cue, now);
             }
         }
         return moved || cue.act != before;
@@ -263,6 +284,9 @@ public final class SocialLife {
         if (d.intent == MindIntent.HUNT) {
             pack.onResult(result, now);
         }
+        if (d.reason == MindReason.PROWLING && result == MindActionResult.BLOCKED) {
+            pack.onTrailLost(now);
+        }
         if (d.intent != MindIntent.RETREAT) {
             return;
         }
@@ -282,6 +306,7 @@ public final class SocialLife {
                 // No way left, and still alive: whatever keeps it in keeps the hunter out
                 deadEnds = 0;
                 toleratesUntil = now + 400L;
+                flight.abort(); // a corner is no way out
             }
         } else if (result == MindActionResult.SUCCEEDED) {
             evading = false;
@@ -340,8 +365,8 @@ public final class SocialLife {
 
     // ---- Getting away ---------------------------------------------------------------------------------
 
-    private void trackFlight(ServerLevel level, FluctlightState s, boolean running, long now) {
-        if (mob.isPassenger() || mob.isLeashed()) {
+    private void trackFlight(ServerLevel level, FluctlightState s, MindPercept in, boolean running, long now) {
+        if (mob.isPassenger() || mob.isLeashed() || now < toleratesUntil) {
             flight.abort();
             return;
         }
@@ -350,6 +375,9 @@ public final class SocialLife {
         }
         if (!flight.isFleeing()) {
             return;
+        }
+        if (in.threat.seenWithin(now, 5L) && mob.distanceToSqr(in.threat.x, in.threat.y, in.threat.z) < ALARM_RADIUS * ALARM_RADIUS) {
+            flight.stillInDanger(now); // cornered is not escaped
         }
         BlockPos at = mob.blockPosition();
         if (!at.equals(lastBlock)) {
@@ -443,6 +471,7 @@ public final class SocialLife {
                 SocietyDirector.remember(level, s, FactType.SHIELDED_YOUNG, "");
             }
         }
+        young = null;
         if (now < lookUpUntil) {
             cue.suggest(SocialAct.LOOK_UP).lookAt(lookX, mob.getEyeY(), lookZ);
             return;
@@ -473,13 +502,13 @@ public final class SocialLife {
             return;
         }
         if (!heard.isFresh(now) || now < alarmUntil || !heardFrom.isAlive()) {
-            heard = null;
+            forgetCall();
             return;
         }
         switch (ServerTickBudgets.hasLineOfSightBudgeted(mob, heardFrom, false)) {
             case VISIBLE -> {
                 Observation o = heard;
-                heard = null;
+                forgetCall();
                 ordeal = o.sourceLeast * 31L + o.seq;
                 alarm(group, o.matterX(USUAL_DISTANCE), o.y, o.matterZ(USUAL_DISTANCE), now);
                 if (o.mayBePassedOn(now) && now >= callReadyAt) {
@@ -490,11 +519,16 @@ public final class SocialLife {
             case HIDDEN -> {
                 heardLookAt = now + 5L;
                 if (++glimpses >= GLIMPSES) {
-                    heard = null;
+                    forgetCall();
                 }
             }
             case UNKNOWN -> heardLookAt = now + 1L;
         }
+    }
+
+    private void forgetCall() {
+        heard = null;
+        heardFrom = null;
     }
 
     private void answerAlarm(ServerLevel level, FluctlightState s, Collective group, SocialCue cue, long now) {
@@ -564,7 +598,8 @@ public final class SocialLife {
         UUID id = young.getUUID();
         Opportunity others = group.board.takenFor(CollectiveRole.GUARDIAN, id.getMostSignificantBits(), id.getLeastSignificantBits(), now);
         if (others != null && !others.isHeldBy(most(), least())) {
-            return false; // in good hands
+            young = null;
+            return false; // in good hands; there may be another one
         }
         if (now >= youngLookAt) {
             Sight sight = ServerTickBudgets.hasLineOfSightBudgeted(mob, young, false);

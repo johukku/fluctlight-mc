@@ -6,7 +6,7 @@ public enum SocialAct {
     // Any group
     KEEP_WATCH, LOOK_UP, EVADE, SHIELD_YOUNG, REGROUP,
     // A pack on the hunt
-    TRACK_PREY, DRIVE_PREY, CIRCLE_PREY, SEIZE_PREY, SHARE_KILL;
+    PROWL, TRACK_PREY, DRIVE_PREY, CIRCLE_PREY, SEIZE_PREY, SHARE_KILL;
 
     /** Worth dropping affection and curiosity for. */
     public boolean isUrgent() {

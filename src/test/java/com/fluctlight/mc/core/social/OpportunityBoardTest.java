@@ -99,6 +99,20 @@ class OpportunityBoardTest {
     }
 
     @Test
+    void aHeldSeatKeepsItsNumber() {
+        for (int seat = 0; seat < 3; seat++) {
+            Opportunity o = sentinel(seat, 0L);
+            board.offer(o, seat + 1L, 1L, 0.5f, EPOCH, 0L);
+        }
+        board.releaseAll(1L, 1L);
+        for (int seat = 1; seat < 3; seat++) {
+            Opportunity held = board.heldBy(seat + 1L, 1L, 20L);
+            assertEquals(seat, board.seatOf(held));
+            assertSame(held, sentinel(seat, 20L));
+        }
+    }
+
+    @Test
     void aDutyLapsesByItself() {
         Opportunity o = sentinel(0, 0L);
         board.offer(o, 1L, 1L, 0.9f, EPOCH, 0L);
