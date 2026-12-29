@@ -9,10 +9,25 @@ public final class FireLane {
     public static final double HALF_WIDTH = 0.95;
     /** Arrows fly in an arc, and heads and feet move. */
     private static final double HEIGHT_MARGIN = 0.6;
+    /** Half a body, what an arrow counts as a hit beside it, and a little more. */
+    private static final double BODY = 0.75;
+    private static final double MAX_HALF_WIDTH = 1.5;
+    /** Sideways per block and point of inaccuracy, as projectiles have it. */
+    private static final double SPREAD = 0.0172275;
     private static final double MIN_STEP = 1.5;
     private static final double MAX_STEP = 3.5;
 
     private FireLane() {
+    }
+
+    /** Half the width to keep free at this distance from the shooter: arrows spread the farther they fly. */
+    public static double halfWidth(double distance, double inaccuracy) {
+        return Math.min(MAX_HALF_WIDTH, Math.max(HALF_WIDTH, BODY + SPREAD * inaccuracy * distance));
+    }
+
+    public static boolean isBlockedBy(double fromX, double fromY, double fromZ, double toX, double toY, double toZ,
+                                      double px, double low, double high, double pz) {
+        return isBlockedBy(fromX, fromY, fromZ, toX, toY, toZ, px, low, high, pz, HALF_WIDTH);
     }
 
     /**
@@ -21,14 +36,14 @@ public final class FireLane {
      * @return whether someone at (px, pz) stands between the shooter and the target
      */
     public static boolean isBlockedBy(double fromX, double fromY, double fromZ, double toX, double toY, double toZ,
-                                      double px, double low, double high, double pz) {
+                                      double px, double low, double high, double pz, double halfWidth) {
         double t = along(fromX, fromZ, toX, toZ, px, pz);
         if (t <= 0.0 || t >= 1.0) {
             return false;
         }
         double lineY = fromY + (toY - fromY) * t;
         return lineY >= low - HEIGHT_MARGIN && lineY <= high + HEIGHT_MARGIN
-                && Math.abs(offset(fromX, fromZ, toX, toZ, px, pz)) < HALF_WIDTH;
+                && Math.abs(offset(fromX, fromZ, toX, toZ, px, pz)) < halfWidth;
     }
 
     /**
@@ -42,8 +57,13 @@ public final class FireLane {
 
     /** How far to step to that side. A friend close to the target hides it from a wider angle. */
     public static double stepLength(double fromX, double fromZ, double toX, double toZ, double px, double pz, int side) {
+        return stepLength(fromX, fromZ, toX, toZ, px, pz, side, HALF_WIDTH);
+    }
+
+    public static double stepLength(double fromX, double fromZ, double toX, double toZ, double px, double pz, int side,
+                                    double halfWidth) {
         double t = Math.min(0.9, Math.max(0.0, along(fromX, fromZ, toX, toZ, px, pz)));
-        double missing = HALF_WIDTH + side * offset(fromX, fromZ, toX, toZ, px, pz);
+        double missing = halfWidth + side * offset(fromX, fromZ, toX, toZ, px, pz);
         return Math.min(MAX_STEP, Math.max(MIN_STEP, missing / (1.0 - t) + 0.4));
     }
 
