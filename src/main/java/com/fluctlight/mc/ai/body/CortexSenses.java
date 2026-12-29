@@ -7,6 +7,7 @@ import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.mind.MindPercept;
 import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
+import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,6 +19,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Wolf;
@@ -46,6 +48,7 @@ final class CortexSenses {
     private static final long SEEN_JUST_NOW = 12L;
     private static final long THREAT_FRESH = 60L;
     private static final long THREAT_FORGOTTEN = 100L;
+    private static final long PROTECTOR_FORGOTTEN = 100L;
     private static final int UNATTENDED_AFTER = 100;
 
     private final Mob mob;
@@ -55,6 +58,9 @@ final class CortexSenses {
     private long threatAt;
     private int noticedId = -1;
     private long noticedUntil;
+    private int protectorId = -1;
+    private long protectorUntil;
+    private long protectorAt;
     /** Shadow thinking only gets the raycasts that nobody who really acts needed this tick. */
     private boolean shadow;
 
@@ -72,6 +78,9 @@ final class CortexSenses {
         senseFocus(level, s, in, now);
         sensePerson(level, in, now);
         senseThreat(level, s, in, now);
+        if (in.drive == IntentCommand.FLEE || in.threat.known()) {
+            senseProtector(level, s, in, now);
+        }
         return reflexes(in) != before;
     }
 
@@ -150,7 +159,8 @@ final class CortexSenses {
         in.hurtBySurroundings = isHurtBySurroundings(mob);
         in.orderedToSit = mob instanceof TamableAnimal pet && pet.isTame() && pet.isOrderedToSit();
         in.leashed = mob.isLeashed();
-        in.riding = mob.isPassenger() || mob.isVehicle();
+        // Two minds that know how to share one pair of legs are not held by the ride: RidingDirector settles it
+        in.riding = (mob.isPassenger() || mob.isVehicle()) && !RidingDirector.isInPair(mob);
         in.inLove = mob instanceof Animal animal && animal.isInLove();
         in.vanillaDuty = isOnDuty(drive);
     }
@@ -281,7 +291,61 @@ final class CortexSenses {
         }
     }
 
-    /** A bite, or the scream of someone bitten: tells who and roughly where. */
+    /** Remembers the friend most worth running to; whether they are really seen is checked when it matters. */
+    void noticeProtector(List<LivingEntity> candidates, FluctlightState s, long now) {
+        if (!TacticalMind.seeksProtection(s)) {
+            return;
+        }
+        float best = 0.0f;
+        for (int i = 0; i < candidates.size(); i++) {
+            LivingEntity other = candidates.get(i);
+            float lambda = s.getLambda(other.getUUID().getMostSignificantBits(), other.getUUID().getLeastSignificantBits());
+            if (other == mob || !other.isAlive() || lambda <= TacticalMind.PROTECTOR_LAMBDA) {
+                continue;
+            }
+            float score = TacticalMind.protectorScore(lambda, strengthOf(other),
+                    other.getHealth() / Math.max(1.0f, other.getMaxHealth()), mob.distanceTo(other));
+            if (score > best) {
+                best = score;
+                protectorId = other.getId();
+                protectorUntil = now + 60L;
+            }
+        }
+    }
+
+    /** 0 for a hen, about half for a player or a wolf, 1 for an iron golem. */
+    private static float strengthOf(LivingEntity e) {
+        double bite = e.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE) ? e.getAttributeValue(Attributes.ATTACK_DAMAGE) : 0.0;
+        return (float) Math.min(1.0, e.getMaxHealth() / 60.0 + bite / 20.0 + (e instanceof Player ? 0.2 : 0.0));
+    }
+
+    void senseProtector(ServerLevel level, FluctlightState s, MindPercept in, long now) {
+        if (now < protectorAt) {
+            return;
+        }
+        if (!TacticalMind.seeksProtection(s)) {
+            in.protector.forget();
+            protectorAt = now + 20L;
+            return;
+        }
+        Entity candidate = now < protectorUntil ? level.getEntity(protectorId) : null;
+        if (candidate == null) {
+            if (!in.protector.knownWithin(now, PROTECTOR_FORGOTTEN) || !isAlive(level, in.protector)) {
+                in.protector.forget();
+            }
+            protectorAt = now + 5L;
+            return;
+        }
+        Sight sight = look(candidate, FOCUS_SIGHT_SQ, false);
+        UUID id = candidate.getUUID();
+        // Someone new behind a wall does not replace the one whose place is known
+        if (sight == Sight.VISIBLE || in.protector.is(id.getMostSignificantBits(), id.getLeastSignificantBits())) {
+            observe(in.protector, candidate, id.getMostSignificantBits(), id.getLeastSignificantBits(), sight, now);
+        }
+        protectorAt = now + (sight == Sight.UNKNOWN ? RETRY : 10L);
+    }
+
+    /** A bite, or the sight of someone bitten: tells who and roughly where. */
     void onHarm(MindPercept in, LivingEntity victim, LivingEntity attacker, long now) {
         UUID id = attacker.getUUID();
         boolean same = in.threat.is(id.getMostSignificantBits(), id.getLeastSignificantBits());

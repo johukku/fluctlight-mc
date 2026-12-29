@@ -12,7 +12,7 @@
 - **Minecraft**: `1.21.1`
 - **Loader**: `NeoForge 21.1.176`
 - **Java**: `21`
-- **Mod ID**: `fluctlight` (`0.1.0` / 機能マイルストーン: `v0.4`)
+- **Mod ID**: `fluctlight` (`0.1.0` / 機能マイルストーン: `v0.5`)
 
 ## 実装済み機能 (v0.2)
 
@@ -57,6 +57,15 @@
 | `cortexMode` | `patch`（v0.3 動作）/ `shadow`（v0.3 動作のまま新しい判断を debug ログに出す。視線判定は、ほかが使い残した分だけを使う）/ `replace` | `replace` |
 | `allowSitBreakOnCrisis` | 所有者の危機に、お座り中の狼が立ち上がってよいか | `false` |
 
+## 戦闘・騎乗ペア・戦術 (v0.5)
+
+- **本物の武器**: `CombatActuator` が弓・クロスボウ・ポーション・雪玉などを、種族ごとの間隔で使う。弓が無ければ近接で戦う。味方（`λ > 0.25`）が射線に入ったら武器を下ろし、横へずれてから撃つ。
+- **見つめ合いで止まらない**: 深い憎しみ（`λ <= -0.60`）はすぐ交戦し、浅い恨みは 60〜140 tick 見張ってから交戦する。
+- **目撃した者だけが恨む**: 味方の悲鳴は壁越しでも届いて護衛に向かわせるが、加害者への `λ` が下がるのは、加害者を実際に見た個体だけ。
+- **クリーパー**: Fluctlight が着火した爆発はブロックを壊さない。バニラの判断や、プレイヤーの着火はそのまま。
+- **騎乗ペア**: `RidingDirector` が、乗り手と乗り物の `λ` を平均せずに調停する（協力・拒否・警告・安全な場所への振り落とし）。対象はスパイダー × スケルトン / ストレイ / ボグド。`RidingDirector.verify` で増やせる。
+- **二度目が変わる**: 塞がれた側や盾で防がれた側を 1 分覚えて、次は反対側から近づく。味方が先に戦っていれば別の角度から挟む。臆病な個体は、知っている一番頼れる味方の後ろへ逃げる。
+
 ## ドキュメント
 
 - [docs/SPEC_MVP.md](docs/SPEC_MVP.md) — MVP 設計仕様書・数理モデル正本
@@ -70,18 +79,22 @@ src/main/java/com/fluctlight/mc/
 │   └── mind/    # 純Java認知コア（知覚 → 意図の決定）
 ├── attachment/  # NeoForge Data Attachment 永続化
 ├── ai/          # FluctlightOverrideGoal / Mob・Villager 創発フック / BrainIntentHooks
-│   └── body/    # Cortex / FluctlightCortexGoal / BodyController（体の唯一の書き手）
+│   └── body/    # Cortex / FluctlightCortexGoal / BodyController（体の唯一の書き手）/ CombatActuator / RidingDirector
 ├── mixin/       # Brain系Mob介入・Goalの一時停止・所有者ワープの制限
 ├── world/       # SpatialMobGrid / Beacon・Prism トラッカー
 ├── server/      # FluctlightServerHandler / GimmickServerEvents
 ├── network/     # S2C 差分同期・RewriteEffect パケット
 ├── block/       # DeprivationBeacon / AnomalyPrism
 ├── item/        # FluctlightGoggles / LambdaInjector / MemoryAnchor / DilemmaTether
+├── gametest/    # 常設 GameTest（jar には入れない）
 ├── registry/    # DeferredRegister 登録類
 └── client/      # FluctlightVisionRenderer / FluctlightHudOverlay / Keybinds
 src/test/java/com/fluctlight/mc/core/
+├── DyadPolicyTest.java
 ├── FluctlightMathTest.java
-└── MindPolicyTest.java
+├── IntentScoreTest.java
+├── MindPolicyTest.java
+└── TacticalMindTest.java
 ```
 
 ## ビルド・実行
@@ -89,6 +102,9 @@ src/test/java/com/fluctlight/mc/core/
 ```powershell
 # 単体テスト & JARビルド
 .\gradlew.bat test build --no-daemon
+
+# 実ワールドでの自動検証（GameTest）
+.\gradlew.bat runGameTestServer --no-daemon
 
 # 開発用クライアント起動
 .\gradlew.bat runClient

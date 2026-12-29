@@ -1,6 +1,7 @@
 package com.fluctlight.mc.ai;
 
 import com.fluctlight.mc.ai.body.BodyController;
+import com.fluctlight.mc.ai.body.CombatActuator;
 import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightState;
@@ -49,6 +50,7 @@ public final class BrainIntentHooks {
             cortex.body().release();
         } else {
             applyIntent(level, mob, cortex.body(), s, cmd, resolveTarget(level, s), now);
+            cortex.body().combat().settle(now);
         }
     }
 
@@ -88,10 +90,10 @@ public final class BrainIntentHooks {
             }
             case PROTECT_ALLY -> {
                 if (target != null) {
-                    LivingEntity attacker = target.getLastHurtByMob();
-                    if (attacker != null && attacker.isAlive() && attacker != mob) {
+                    LivingEntity attacker = Cortex.of(mob).culprit(level, target, now);
+                    if (attacker != null) {
                         body.lookAt(attacker, 30.0f, 30.0f);
-                        attack(body, attacker, 1.2, now);
+                        attack(body, attacker, 1.2, CombatActuator.Purpose.GUARD, now);
                     } else {
                         body.lookAt(target, 30.0f, 30.0f);
                         body.walkTo(target, 1.0, 3.0, PathLane.COMPANION, now);
@@ -101,8 +103,9 @@ public final class BrainIntentHooks {
             case STALK_AND_BETRAY -> {
                 if (target != null) {
                     body.lookAt(target, 30.0f, 30.0f);
-                    if (FluctlightOverrideGoal.isWeak(target) || mob.distanceToSqr(target) < 25.0) {
-                        attack(body, target, 1.0, now);
+                    if (FluctlightOverrideGoal.isWeak(target) || mob.distanceToSqr(target) < 25.0
+                            || body.combat().isFighting(target, now) || !body.combat().stillWatches(target, s, now)) {
+                        attack(body, target, 1.0, CombatActuator.Purpose.BETRAY, now);
                     } else {
                         body.walkTo(target, 0.9, 6.0, PathLane.COMPANION, now);
                     }
@@ -132,12 +135,11 @@ public final class BrainIntentHooks {
     }
 
     /** Species with an attack behavior of their own get a target; for the others the body itself strikes. */
-    private static void attack(BodyController body, LivingEntity victim, double speed, long now) {
+    private static void attack(BodyController body, LivingEntity victim, double speed, CombatActuator.Purpose purpose, long now) {
         if (body.usesAttackMemory()) {
             body.engage(victim);
         } else {
-            body.walkTo(victim, speed, 1.0, PathLane.COMPANION, now);
-            body.strike(victim, now);
+            body.combat().attack(victim, victim.position(), speed, PathLane.COMPANION, purpose, now);
         }
     }
 }

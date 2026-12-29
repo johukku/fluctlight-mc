@@ -121,6 +121,11 @@ tasks.named('test', Test) {
     useJUnitPlatform()
 }
 
+// The GameTests live in the main source set, because runGameTestServer only finds them there. Players do not need them.
+tasks.named('jar', Jar) {
+    exclude 'com/fluctlight/mc/gametest/**', 'data/fluctlight/structure/gametest_arena.nbt'
+}
+
 // This block of code expands all declared replace properties in the specified resource targets.
 // A missing property will result in an error. Properties are expanded using ${} Groovy notation.
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {

@@ -122,6 +122,8 @@ public final class FluctlightState {
     public final float[] directCredit = new float[MAX_LINKS];
     public final float[] lastSeenAge = new float[MAX_LINKS];
     public final int[] seenCount = new int[MAX_LINKS];
+    /** Runtime-only: seconds for which this one's last scream still rings. Feeds the intent, never the reward. */
+    public final float[] alarmLeft = new float[MAX_LINKS];
 
     // Long-term relationship archive (16 slots outside active observation Top-K)
     public int archiveCount;
@@ -224,6 +226,7 @@ public final class FluctlightState {
         harmTrace[slot] = 0.0f;
         directCredit[slot] = 0.0f;
         lastSeenAge[slot] = 0.0f;
+        alarmLeft[slot] = 0.0f;
 
         int bit = 1 << slot;
         seenFlags &= ~bit;
@@ -406,6 +409,14 @@ public final class FluctlightState {
         float effective = (bondReleased && amount > 0.0f) ? amount * 0.5f : amount;
         directCredit[slot] = FluctlightMath.clamp(directCredit[slot] + effective, -1.0f, 1.0f);
         lastSeenAge[slot] = 0.0f;
+    }
+
+    /** Someone known was hurt within earshot. Tells that they need help, not who did it. */
+    public void raiseAlarm(long most, long least) {
+        int slot = findSlot(most, least);
+        if (slot >= 0) {
+            alarmLeft[slot] = FluctlightMath.ALARM_SECONDS;
+        }
     }
 
     /**

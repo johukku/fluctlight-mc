@@ -43,6 +43,8 @@ public final class MindPercept {
     /** The threat is after the partner (or the ally the core wants to protect). */
     public boolean threatOnWard;
     public boolean threatHarmedWard;
+    /** The friend most worth running to when frightened. */
+    public final Sighting protector = new Sighting();
 
     public Startle startle = Startle.NONE;
     public long startleUntil;

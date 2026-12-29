@@ -56,6 +56,20 @@ public final class FluctlightMath {
     public static final float INTENT_HYSTERESIS = 0.12f;
     public static final short MIN_CMD_DWELL_TICKS = 20;
 
+    // Intent scores
+    /** Hatred this deep needs no weakness of the victim to act, and is not talked out of it by small things. */
+    public static final float DEEP_HATRED = -0.60f;
+    private static final float BETRAY_BASE = 0.65f;
+    private static final float BETRAY_WEAKNESS = 0.35f;
+    /** What the scream of a friend is worth: as if it were in this much pain, plus an urge to go there. */
+    private static final float ALARM_PAIN = 0.90f;
+    private static final float ALARM_URGE = 0.35f;
+    /** Company and novelty count this much while someone deeply hated or a screaming friend is around. */
+    private static final float DISTRACTION = 0.60f;
+    /** An alarm rings for 3 s and then fades over 2 s, unless it is raised again. */
+    public static final float ALARM_SECONDS = 5.0f;
+    private static final float ALARM_FADE_SECONDS = 2.0f;
+
     private FluctlightMath() {
     }
 
@@ -126,6 +140,7 @@ public final class FluctlightMath {
             if ((s.seenFlags & (1 << k)) == 0) {
                 s.lastSeenAge[k] = Math.min(10000.0f, s.lastSeenAge[k] + dtSec);
             }
+            s.alarmLeft[k] = Math.max(0.0f, s.alarmLeft[k] - dtSec);
         }
 
         // 1. Update homeostasis deficit x_i and curiosity c_i
@@ -315,6 +330,16 @@ public final class FluctlightMath {
         );
     }
 
+    /** Urge to turn against someone. A victim at its weakest (x = 1) is worth the full hatred. */
+    static float betrayScore(float lambda, float otherDeficit, boolean fractured) {
+        return Math.abs(lambda) * (BETRAY_BASE + BETRAY_WEAKNESS * otherDeficit) + (fractured ? 0.15f : 0.0f);
+    }
+
+    /** Urge to protect someone, from their lasting pain and from a scream heard moments ago (alarm 0..1). */
+    static float protectScore(float lambda, float otherDeficit, float alarm, float integrity) {
+        return lambda * Math.max(otherDeficit, ALARM_PAIN * alarm) * (0.6f + 0.6f * integrity) + ALARM_URGE * alarm;
+    }
+
     private static void selectIntentCommand(FluctlightState s, float hpDeficit, float dThreat, boolean forceSwitch) {
         IntentCommand current = s.command();
 
@@ -325,6 +350,7 @@ public final class FluctlightMath {
         float betrayScore = 0.0f;
         int approachSlot = -1;
         float approachScore = 0.0f;
+        boolean stirred = false;
 
         for (int k = 0; k < s.count; k++) {
             if ((s.seenFlags & (1 << k)) == 0) {
@@ -335,15 +361,18 @@ public final class FluctlightMath {
             if (l > 0.50f && xj < 0.50f) {
                 hasStrongAlly = true;
             }
-            if (l > 0.35f && xj > 0.35f) {
-                float sc = (l * xj) * (0.6f + 0.6f * s.integrity);
+            float alarm = clamp01(s.alarmLeft[k] / ALARM_FADE_SECONDS);
+            if (l > 0.35f && (xj > 0.35f || alarm > 0.0f)) {
+                stirred |= alarm > 0.0f;
+                float sc = protectScore(l, xj, alarm, s.integrity);
                 if (sc > protectScore) {
                     protectScore = sc;
                     protectSlot = k;
                 }
             }
             if (l < -0.30f) {
-                float sc = Math.abs(l) * (0.5f + 0.5f * xj) + (s.fractureCount > 0 ? 0.15f : 0.0f);
+                stirred |= l <= DEEP_HATRED;
+                float sc = betrayScore(l, xj, s.fractureCount > 0);
                 if (sc > betrayScore) {
                     betrayScore = sc;
                     betraySlot = k;
@@ -363,6 +392,10 @@ public final class FluctlightMath {
                 ? (1.15f * s.x + 0.35f * dThreat)
                 : 0.0f;
         float curiosityScore = (s.c > 0.35f) ? (0.85f * s.c * (1.0f - 0.6f * s.x)) : 0.0f;
+        if (stirred) {
+            curiosityScore *= DISTRACTION;
+            approachScore *= DISTRACTION;
+        }
         float vanillaScore = 0.38f;
 
         IntentCommand best = IntentCommand.VANILLA_DEFAULT;

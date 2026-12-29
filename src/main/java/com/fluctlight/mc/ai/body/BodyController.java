@@ -10,6 +10,7 @@ import com.fluctlight.mc.core.mind.PathLane;
 import com.fluctlight.mc.core.mind.ProgressTracker;
 import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
+import com.fluctlight.mc.mixin.WallClimberNavigationAccessor;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -26,8 +27,10 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.entity.ai.navigation.WallClimberNavigation;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.ai.util.LandRandomPos;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.level.pathfinder.Path;
@@ -54,9 +57,12 @@ public final class BodyController {
     private static final long BRAIN_REPATH_TICKS = 20L;
     private static final long STRIKE_COOLDOWN = 20L;
     private static final long STRIKE_RECHECK = 4L;
+    /** While invulnerableTime is higher, vanilla ignores any blow that is not stronger than the last one. */
+    private static final int INVULNERABLE_ABOVE = 10;
 
     private final Mob mob;
     private final ProgressTracker progress = new ProgressTracker();
+    private final CombatActuator combat;
     private Boolean brainDriven;
 
     private boolean hasGoal;
@@ -66,11 +72,14 @@ public final class BodyController {
     private boolean pathReaches;
     private Path ownPath;
     private BlockPos ownPathTarget;
+    private BlockPos ownCrawlTarget;
     private WalkTarget ownWalkTarget;
     private PositionTracker ownLookTarget;
     private UUID ownAttackTarget;
     private long nextRepathAt;
     private long nextStrikeAt;
+    /** The fuse of this creeper burns because of Fluctlight. */
+    private boolean fuseLit;
 
     private boolean posed;
     private boolean wading;
@@ -86,10 +95,21 @@ public final class BodyController {
 
     BodyController(Mob mob) {
         this.mob = mob;
+        this.combat = new CombatActuator(mob, this);
     }
 
     public static BodyController of(Mob mob) {
         return Cortex.of(mob).body();
+    }
+
+    /** How this body fights. */
+    public CombatActuator combat() {
+        return combat;
+    }
+
+    /** Whose feet are on the ground: a rider walks with those of its mount. */
+    Mob legs() {
+        return mob.getControlledVehicle() instanceof Mob mount ? mount : mob;
     }
 
     public boolean isBrainDriven() {
@@ -175,7 +195,8 @@ public final class BodyController {
             }
         }
         // In mid-air no path can be computed: that is not an obstacle
-        if (now < nextRepathAt || !(mob.onGround() || mob.isInLiquid())) {
+        Mob legs = legs();
+        if (now < nextRepathAt || !(legs.onGround() || legs.isInLiquid())) {
             return MindActionResult.RUNNING;
         }
         if (!ServerTickBudgets.tryConsumePathfind(mob, lane)) {
@@ -190,6 +211,8 @@ public final class BodyController {
         goalZ = z;
         ownPath = nav.getPath();
         ownPathTarget = nav.getTargetPos();
+        ownCrawlTarget = nav instanceof WallClimberNavigation
+                ? ((WallClimberNavigationAccessor) nav).fluctlight$pathToPosition() : null;
         pathReaches = found && ownPath != null && ownPath.canReach();
         progress.issued(mob.getX(), mob.getY(), mob.getZ(), distance, now);
         if (!found) {
@@ -262,6 +285,11 @@ public final class BodyController {
         } else if (ownsPath()) {
             mob.getNavigation().stop();
         }
+        if (ownCrawlTarget != null && mob.getNavigation() instanceof WallClimberNavigation climber
+                && ((WallClimberNavigationAccessor) climber).fluctlight$pathToPosition() == ownCrawlTarget) {
+            ((WallClimberNavigationAccessor) climber).fluctlight$setPathToPosition(null);
+        }
+        ownCrawlTarget = null;
         hasGoal = false;
         ownPath = null;
         ownPathTarget = null;
@@ -298,6 +326,10 @@ public final class BodyController {
      */
     public void release() {
         halt();
+        combat.standDown();
+        if (fuseLit) {
+            swell(false);
+        }
         if (ownLookTarget != null) {
             Brain<?> brain = mob.getBrain();
             if (brain.getMemory(MemoryModuleType.LOOK_TARGET).orElse(null) == ownLookTarget) {
@@ -398,9 +430,30 @@ public final class BodyController {
     /**
      * Attacks if the target is within real melee reach and in sight. Safe to call every tick.
      *
-     * @return true if the target was hurt
+     * @return true only if the target really lost health: a blocked, absorbed-by-armor or pretended blow (a
+     *         creeper's) helps and harms nobody
      */
     public boolean strike(LivingEntity target, long now) {
+        // Right after someone else's blow this one would do nothing: two attackers in step would waste every second
+        if (target.invulnerableTime > INVULNERABLE_ABOVE || !takesSwing(target, now)) {
+            return false;
+        }
+        float before = target.getHealth() + target.getAbsorptionAmount();
+        FluctlightOverrideGoal.safeAttack(mob, target);
+        return target.getHealth() + target.getAbsorptionAmount() < before - 1e-3f;
+    }
+
+    /** Pushes someone away without hurting them, by the same rules of reach, sight and pause as a blow. */
+    public boolean shove(LivingEntity target, Vec3 direction, double strength, double lift, long now) {
+        if (!takesSwing(target, now)) {
+            return false;
+        }
+        target.push(direction.x * strength, lift, direction.z * strength);
+        target.hurtMarked = true;
+        return true;
+    }
+
+    private boolean takesSwing(LivingEntity target, long now) {
         if (now < nextStrikeAt || !mob.isWithinMeleeAttackRange(target)) {
             return false;
         }
@@ -409,7 +462,29 @@ public final class BodyController {
             return false;
         }
         nextStrikeAt = now + STRIKE_COOLDOWN;
-        return FluctlightOverrideGoal.safeAttack(mob, target);
+        return true;
+    }
+
+    // ---- A creeper's fuse -----------------------------------------------------------------------------
+
+    /** Lights or puts out a creeper's fuse. What Fluctlight lit stays marked until it has burned back down. */
+    public void swell(boolean on) {
+        if (mob instanceof Creeper creeper) {
+            creeper.setSwellDir(on ? 1 : -1);
+            fuseLit |= on;
+            settleFuse();
+        }
+    }
+
+    /** Whether an explosion right now would be the doing of Fluctlight rather than of vanilla or a player. */
+    public boolean litFuse() {
+        return fuseLit && mob instanceof Creeper creeper && !creeper.isIgnited();
+    }
+
+    void settleFuse() {
+        if (fuseLit && mob instanceof Creeper creeper && creeper.getSwellDir() <= 0 && creeper.getSwelling(1.0f) <= 0.0f) {
+            fuseLit = false;
+        }
     }
 
     // ---- Carrying out a decision ----------------------------------------------------------------------
@@ -431,14 +506,11 @@ public final class BodyController {
             return MindActionResult.RUNNING;
         }
         double speed = d.pace * (isBrainDriven() ? brainWalkSpeed() : traits.walkSpeed());
-        MindActionResult result = walkTo(d.x, d.y, d.z, speed, d.arrive, d.lane, now);
         if (d.engage && level.getEntity(new UUID(d.engageMost, d.engageLeast)) instanceof LivingEntity foe && foe.isAlive()) {
-            if (strike(foe, now)) {
-                Cortex.of(mob).state().helpedCount++;
-            }
-            return mob.isWithinMeleeAttackRange(foe) ? MindActionResult.RUNNING : result;
+            MindActionResult way = combat.attack(foe, new Vec3(d.x, d.y, d.z), speed, d.lane, CombatActuator.Purpose.GUARD, now);
+            return mob.isWithinMeleeAttackRange(foe) ? MindActionResult.RUNNING : way;
         }
-        return result;
+        return walkTo(d.x, d.y, d.z, speed, d.arrive, d.lane, now);
     }
 
     /** Villagers walk at 0.5 by themselves, other Brain species at about 1. */

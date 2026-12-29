@@ -1,10 +1,13 @@
 package com.fluctlight.mc.ai;
 
 import com.fluctlight.mc.ai.body.BodyController;
+import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.mind.MindActionResult;
 import com.fluctlight.mc.core.mind.PathLane;
+import com.fluctlight.mc.core.mind.Sight;
+import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -111,7 +114,7 @@ public final class MobEmergenceHooks {
         switch (cmd) {
             case SHARE_OR_APPROACH -> {
                 body.spare(target);
-                creeper.setSwellDir(-1);
+                body.swell(false);
                 if (target != null) {
                     body.lookAt(target, 20.0f, 20.0f);
                     if (creeper.distanceToSqr(target) <= 256.0) {
@@ -122,40 +125,37 @@ public final class MobEmergenceHooks {
             }
             case PROTECT_ALLY -> {
                 if (target == null) {
-                    creeper.setSwellDir(-1);
+                    body.swell(false);
                     return false;
                 }
                 float allyLambda = s.getLambda(target.getUUID().getMostSignificantBits(), target.getUUID().getLeastSignificantBits());
                 if (allyLambda <= 0.35f) {
-                    creeper.setSwellDir(-1);
+                    body.swell(false);
                     return false;
                 }
-                LivingEntity attacker = target.getLastHurtByMob();
-                if (attacker != null && attacker.isAlive() && attacker != creeper) {
+                LivingEntity attacker = Cortex.of(creeper).culprit(level, target, gameTime);
+                if (attacker != null) {
                     body.engage(attacker);
                     body.lookAt(attacker, 30.0f, 30.0f);
                     double dAttackerSq = creeper.distanceToSqr(attacker);
                     if (dAttackerSq < 12.25) {
                         // Hold back detonation while ally is within blast danger radius (4.5 m)
                         if (target.distanceToSqr(creeper) < 20.25) {
-                            creeper.setSwellDir(-1);
+                            body.swell(false);
                             body.walkTo(attacker, 1.45, 1.0, PathLane.URGENT, gameTime);
-                            if (body.strike(attacker, gameTime)) {
-                                s.helpedCount++;
-                                Vec3 push = attacker.position().subtract(target.position());
-                                Vec3 dir = push.lengthSqr() > 1e-4 ? push.normalize() : attacker.position().subtract(creeper.position()).normalize();
-                                attacker.push(dir.x * 0.65, 0.25, dir.z * 0.65);
-                                attacker.hurtMarked = true;
-                            }
+                            // A creeper has no bite: it can only shove, and a shove is not a rescue to be counted
+                            Vec3 push = attacker.position().subtract(target.position());
+                            Vec3 dir = push.lengthSqr() > 1e-4 ? push.normalize() : attacker.position().subtract(creeper.position()).normalize();
+                            body.shove(attacker, dir, 0.65, 0.25, gameTime);
                         } else {
-                            creeper.setSwellDir(1);
+                            swellAt(level, creeper, s, attacker);
                         }
                     } else {
-                        creeper.setSwellDir(-1);
+                        body.swell(false);
                         body.walkTo(attacker, 1.45, 1.0, PathLane.URGENT, gameTime);
                     }
                 } else {
-                    creeper.setSwellDir(-1);
+                    body.swell(false);
                     body.disengage();
                     body.spare(target);
                     body.lookAt(target, 20.0f, 20.0f);
@@ -165,12 +165,12 @@ public final class MobEmergenceHooks {
             }
             case STALK_AND_BETRAY -> {
                 if (target == null) {
-                    creeper.setSwellDir(-1);
+                    body.swell(false);
                     return false;
                 }
                 float l = s.getLambda(target.getUUID().getMostSignificantBits(), target.getUUID().getLeastSignificantBits());
                 if (l >= -0.30f) {
-                    creeper.setSwellDir(-1);
+                    body.swell(false);
                     return false;
                 }
                 body.lookAt(target, 30.0f, 30.0f);
@@ -180,22 +180,49 @@ public final class MobEmergenceHooks {
                 double d2 = len * len;
                 boolean victimWeak = (1.0f - target.getHealth() / Math.max(1.0f, target.getMaxHealth())) >= 0.45f;
 
-                if (dot > 0.60 && !victimWeak && d2 > 20.25) {
-                    // Red-light/green-light freeze when watched from afar
+                if (dot > 0.60 && !victimWeak && d2 > 20.25 && body.combat().stillWatches(target, s, gameTime)) {
+                    // Red-light/green-light freeze when watched from afar, as long as its patience lasts
                     body.halt();
-                    creeper.setSwellDir(-1);
+                    body.swell(false);
                 } else {
                     body.engage(target);
                     body.walkTo(target, 1.45, 1.0, PathLane.COMPANION, gameTime);
-                    creeper.setSwellDir(d2 <= 10.24 ? 1 : -1);
+                    if (d2 <= 10.24) {
+                        swellAt(level, creeper, s, target);
+                    } else {
+                        body.swell(false);
+                    }
                 }
                 return true;
             }
             default -> {
-                creeper.setSwellDir(-1);
+                body.swell(false);
                 return false;
             }
         }
+    }
+
+    /** Lights the fuse only for someone in sight, and never with a friend in the blast. */
+    private static void swellAt(ServerLevel level, Creeper creeper, FluctlightState s, LivingEntity foe) {
+        BodyController body = BodyController.of(creeper);
+        if (hasFriendInBlast(level, creeper, s, foe)) {
+            body.swell(false);
+            return;
+        }
+        Sight sight = ServerTickBudgets.hasLineOfSightBudgeted(creeper, foe, true);
+        if (sight != Sight.UNKNOWN) {
+            body.swell(sight == Sight.VISIBLE);
+        }
+    }
+
+    private static boolean hasFriendInBlast(ServerLevel level, Creeper creeper, FluctlightState s, LivingEntity foe) {
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, creeper.getBoundingBox().inflate(4.5), LivingEntity::isAlive)) {
+            if (e != creeper && e != foe
+                    && s.getLambda(e.getUUID().getMostSignificantBits(), e.getUUID().getLeastSignificantBits()) >= 0.35f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean handleWolf(ServerLevel level, Wolf wolf, FluctlightState s, IntentCommand cmd, LivingEntity target) {
@@ -207,8 +234,8 @@ public final class MobEmergenceHooks {
 
         if (cmd == IntentCommand.PROTECT_ALLY && target != null && s.stigmaLevel > 0) {
             // No HP/defense/speed buffs applied (v0.3 contract: zero artificial stat buffs).
-            LivingEntity attacker = target.getLastHurtByMob();
-            if (attacker != null && attacker.isAlive() && attacker != wolf && !wolf.isAlliedTo(attacker)) {
+            LivingEntity attacker = Cortex.of(wolf).culprit(level, target, gameTime);
+            if (attacker != null) {
                 BodyController body = BodyController.of(wolf);
                 Vec3 dirToAttacker = attacker.position().subtract(target.position());
                 double len = dirToAttacker.length();
@@ -248,7 +275,7 @@ public final class MobEmergenceHooks {
                 && s.getLambda(most, least) < -0.30f;
     }
 
-    /** Circles while watched, strikes when the back is turned or the prey is weak. */
+    /** Circles while watched, strikes when the back is turned, the prey is weak or its patience ends. */
     private static MindActionResult stalkAsWolf(Wolf wolf, FluctlightState s, LivingEntity target, Vec3 at, long gameTime) {
         CompoundTag data = wolf.getPersistentData();
         BodyController body = BodyController.of(wolf);
@@ -261,7 +288,7 @@ public final class MobEmergenceHooks {
         double lookDot = dist > 1e-4 ? target.getLookAngle().dot(toWolf.scale(1.0 / dist)) : 0.0;
         boolean backTurned = lookDot < -0.35;
 
-        if (!FluctlightOverrideGoal.isWeak(target) && !backTurned) {
+        if (!FluctlightOverrideGoal.isWeak(target) && !backTurned && body.combat().stillWatches(target, s, gameTime)) {
             if (gameTime >= data.getLong(NBT_HOOK_NEXT_GROWL)) {
                 wolf.playSound(SoundEvents.WOLF_GROWL, 0.8f, 0.9f);
                 data.putLong(NBT_HOOK_NEXT_GROWL, gameTime + 60L);
@@ -327,9 +354,9 @@ public final class MobEmergenceHooks {
             long least = target.getUUID().getLeastSignificantBits();
             float allyLambda = s.getLambda(most, least);
             float allyX = s.getOtherDeficit(most, least);
-            LivingEntity attacker = target.getLastHurtByMob();
+            LivingEntity attacker = Cortex.of(enderman).culprit(level, target, gameTime);
 
-            if (allyLambda > 0.40f && attacker != null && attacker.isAlive() && attacker != enderman) {
+            if (allyLambda > 0.40f && attacker != null) {
                 boolean urgent = allyX > 0.70f || target.hurtTime > 0 || attacker.distanceToSqr(target) < 36.0;
                 double dAttackerSq = enderman.distanceToSqr(attacker);
                 if (urgent && dAttackerSq >= 16.0 && dAttackerSq <= 256.0 && gameTime >= data.getLong(NBT_ENDER_RESCUE_CD)) {

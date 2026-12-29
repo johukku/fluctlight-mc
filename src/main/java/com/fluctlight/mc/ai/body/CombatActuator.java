@@ -1,0 +1,696 @@
+package com.fluctlight.mc.ai.body;
+
+import com.fluctlight.mc.core.FluctlightState;
+import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.mind.DyadPolicy;
+import com.fluctlight.mc.core.mind.FireLane;
+import com.fluctlight.mc.core.mind.FlankMemory;
+import com.fluctlight.mc.core.mind.MindActionResult;
+import com.fluctlight.mc.core.mind.PathLane;
+import com.fluctlight.mc.core.mind.Sight;
+import com.fluctlight.mc.core.mind.TacticalMind;
+import com.fluctlight.mc.core.mind.Waypoint;
+import com.fluctlight.mc.mixin.AbstractSkeletonInvoker;
+import com.fluctlight.mc.server.ServerTickBudgets;
+import net.minecraft.core.Holder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.SnowGolem;
+import net.minecraft.world.entity.animal.horse.Llama;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
+import net.minecraft.world.entity.monster.AbstractSkeleton;
+import net.minecraft.world.entity.monster.CrossbowAttackMob;
+import net.minecraft.world.entity.monster.Drowned;
+import net.minecraft.world.entity.monster.RangedAttackMob;
+import net.minecraft.world.entity.monster.Witch;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.projectile.ThrownPotion;
+import net.minecraft.world.entity.raid.Raider;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.UUID;
+
+/**
+ * Fights with what the species really has: bow, crossbow, potions, snowballs, or its own teeth. Owned by the
+ * {@link BodyController} and called every tick while an intent to fight lasts.
+ *
+ * Never shoots through a friend: lowers the weapon, steps aside, then shoots. Remembers for a while which way
+ * around an opponent did not work ({@link FlankMemory}). Whom to fight is not decided here.
+ */
+public final class CombatActuator {
+    /** What a hit stands for in the life of this animal. */
+    public enum Purpose { GUARD, BETRAY, NONE }
+
+    /** A new species with a weapon of its own needs an entry in {@link #of} and a case in {@link #operate}. */
+    private enum Kit {
+        MELEE(0.0),
+        BOW(15.0),
+        CROSSBOW(8.0),
+        POTION(10.0),
+        THROWN(10.0);
+
+        final double range;
+
+        Kit(double range) {
+            this.range = range;
+        }
+
+        static Kit of(Mob mob, BodyController body) {
+            if (!(mob instanceof RangedAttackMob) || mob instanceof WitherBoss || body.usesAttackMemory()) {
+                return MELEE; // Brain attackers and the wither have a complete fight of their own
+            }
+            if (mob instanceof CrossbowAttackMob && mob.isHolding(i -> i.getItem() instanceof CrossbowItem)) {
+                return CROSSBOW;
+            }
+            if (mob.isHolding(i -> i.getItem() instanceof BowItem)) {
+                return BOW;
+            }
+            if (mob instanceof Witch) {
+                return POTION;
+            }
+            return mob instanceof SnowGolem || mob instanceof Llama
+                    || (mob instanceof Drowned && mob.getMainHandItem().is(Items.TRIDENT)) ? THROWN : MELEE;
+        }
+    }
+
+    private enum Step { NONE, CLEAR_LANE, BACK_OFF, CIRCLE }
+
+    private static final int FULL_DRAW = 20;
+    private static final int DEFAULT_INTERVAL = 40;
+    private static final double TOO_CLOSE = 4.0;
+    private static final double SPLASH_RADIUS = 4.0;
+    private static final long SIGHT_INTERVAL = 5L;
+    private static final long LANE_INTERVAL = 3L;
+    private static final long STEP_TIMEOUT = 40L;
+    private static final long FLANK_TIMEOUT = 80L;
+    private static final long FLANK_PAUSE = 60L;
+    private static final long HOLD_PATIENCE = 100L;
+    private static final double COMRADE_RADIUS = 6.0;
+    private static final int MAX_COMRADES = 4;
+
+    private final Mob mob;
+    private final BodyController body;
+    private final FlankMemory memory = new FlankMemory();
+    private final Waypoint waypoint = new Waypoint();
+    private final double[] comrades = new double[MAX_COMRADES];
+
+    private UUID foeId;
+    private Purpose purpose = Purpose.NONE;
+    private long engagedAt;
+    private long attackedAt = Long.MIN_VALUE / 2;
+
+    private boolean sees;
+    private long sightAt;
+
+    private long cooldownUntil;
+    private long aimUntil;
+    /** The weapon in use was drawn by this controller; the fighting stance was taken by it. */
+    private boolean raised;
+    private boolean inStance;
+    private boolean laneBlocked;
+    private long laneAt;
+    private long heldSince = -1L;
+
+    private Step step = Step.NONE;
+    private double stepX;
+    private double stepY;
+    private double stepZ;
+    private int stepSide;
+    private double stepBearing;
+    private long stepUntil;
+    private long stepRetryAt;
+    private long nextCircleAt;
+    private long nextBackOffAt;
+    private boolean inUnison;
+
+    private boolean flanking;
+    private int flankSide;
+    private double flankWanted;
+    private double flankBearing;
+    private long flankUntil;
+    private long flankReadyAt;
+    private long scoutAt;
+
+    private UUID watchedId;
+    private long watchedAt;
+    private long watchedSince = -1L;
+
+    private UUID truceWith;
+    private long truceUntil;
+
+    CombatActuator(Mob mob, BodyController body) {
+        this.mob = mob;
+        this.body = body;
+    }
+
+    /**
+     * Fights someone for one tick.
+     *
+     * @param at where the attacker believes them to be
+     * @return BLOCKED only if there is no way to them; waiting, aiming and stepping aside are RUNNING
+     */
+    public MindActionResult attack(LivingEntity foe, Vec3 at, double speed, PathLane lane, Purpose purpose, long now) {
+        if (!foe.isAlive() || !(mob.level() instanceof ServerLevel level)) {
+            standDown();
+            return MindActionResult.TARGET_LOST;
+        }
+        if (foe.getUUID().equals(truceWith) && now < truceUntil) {
+            standDown();
+            body.halt();
+            return MindActionResult.RUNNING;
+        }
+        if (!foe.getUUID().equals(foeId)) {
+            standDown();
+            foeId = foe.getUUID();
+            engagedAt = now;
+            sightAt = 0L;
+        }
+        this.purpose = purpose;
+        attackedAt = now;
+        body.lookAt(at.x, at.y + foe.getEyeHeight(), at.z, 30.0f, 30.0f);
+        Kit kit = Kit.of(mob, body);
+        // A splash that would always hit a friend too: after a while bare hands are the better idea
+        boolean givesUp = kit == Kit.POTION && heldSince >= 0L && now - heldSince >= HOLD_PATIENCE;
+        return kit == Kit.MELEE || givesUp ? brawl(level, foe, at, speed, lane, now)
+                : shoot(level, kit, foe, at, speed, lane, now);
+    }
+
+    /** Lowers the weapon and forgets the current opponent, but not what was learned. */
+    public void standDown() {
+        lower();
+        step = Step.NONE;
+        flanking = false;
+        heldSince = -1L;
+        aimUntil = 0L;
+        inUnison = false;
+        foeId = null;
+    }
+
+    /** Called after everything else in a tick: an intent that no longer fights does not keep aiming. */
+    public void settle(long now) {
+        if (foeId != null && attackedAt != now) {
+            standDown();
+        }
+    }
+
+    /** Whether the one who carries this shooter moves with it as one. */
+    void moveInUnison(boolean on) {
+        inUnison = on;
+    }
+
+    public boolean isFighting(LivingEntity foe, long now) {
+        return foe.getUUID().equals(foeId) && now - attackedAt <= 20L;
+    }
+
+    /** Whether the weapon is being drawn or loaded. */
+    public boolean isAiming() {
+        return raised && mob.isUsingItem();
+    }
+
+    public boolean isMakingRoom() {
+        return step == Step.CLEAR_LANE;
+    }
+
+    /** Whether a friend stands in the way of the next shot. */
+    public boolean isHoldingFire() {
+        return laneBlocked;
+    }
+
+    public void truce(LivingEntity with, long until) {
+        truceWith = with.getUUID();
+        truceUntil = until;
+        standDown();
+    }
+
+    /**
+     * Whether a grudge is content with watching for now. The clock starts once the victim is near, and it is not
+     * reset by short interruptions, so nobody is stared at forever.
+     */
+    public boolean stillWatches(LivingEntity victim, FluctlightState s, long now) {
+        UUID id = victim.getUUID();
+        int patience = TacticalMind.stalkPatienceTicks(s.boldness,
+                s.getLambda(id.getMostSignificantBits(), id.getLeastSignificantBits()));
+        if (patience <= 0) {
+            return false;
+        }
+        if (!id.equals(watchedId) || now - watchedAt > 200L) {
+            watchedId = id;
+            watchedSince = -1L;
+        }
+        watchedAt = now;
+        if (watchedSince < 0L && mob.distanceToSqr(victim) <= 64.0) {
+            watchedSince = now;
+        }
+        return watchedSince < 0L || now - watchedSince < patience;
+    }
+
+    // ---- What came of it ------------------------------------------------------------------------------
+
+    /** An arrow, a potion... of this animal really hurt someone. */
+    public void onProjectileHit(LivingEntity victim, long now) {
+        if (victim.getUUID().equals(foeId) && now - attackedAt <= 100L) {
+            credit();
+        }
+    }
+
+    /** A raised shield stopped the attack: next time from the other side. */
+    public void onShieldBlock(LivingEntity blocker, long now) {
+        UUID id = blocker.getUUID();
+        if (!id.equals(foeId)) {
+            return;
+        }
+        int side = flankSide != 0 ? flankSide : undecided();
+        memory.failed(FlankMemory.Cause.GUARD, side, id.getMostSignificantBits(), id.getLeastSignificantBits(),
+                blocker.getX(), blocker.getZ(), bearingFrom(blocker), now);
+        flanking = false;
+        flankReadyAt = now;
+        scoutAt = now;
+        nextCircleAt = now;
+    }
+
+    private void credit() {
+        FluctlightState s = Cortex.of(mob).state();
+        switch (purpose) {
+            case GUARD -> s.helpedCount++;
+            case BETRAY -> s.harmedCount++;
+            case NONE -> {
+            }
+        }
+    }
+
+    // ---- From afar ------------------------------------------------------------------------------------
+
+    private MindActionResult shoot(ServerLevel level, Kit kit, LivingEntity foe, Vec3 at, double speed, PathLane lane, long now) {
+        look(foe, now, false);
+        double distance = mob.distanceTo(foe);
+        if (!sees || distance > kit.range) {
+            step = Step.NONE;
+            laneBlocked = false;
+            if (kit != Kit.CROSSBOW) {
+                lower();
+            }
+            MindActionResult way = body.walkTo(at.x, at.y, at.z, speed, sees ? kit.range * 0.8 : 1.0, lane, now);
+            return way == MindActionResult.BLOCKED ? way : MindActionResult.RUNNING;
+        }
+        body.halt();
+        continueStep(foe, now);
+        if (step == Step.CLEAR_LANE) {
+            return MindActionResult.RUNNING;
+        }
+        if (now >= laneAt && holdsForFriend(level, kit, foe, now)) {
+            return MindActionResult.RUNNING;
+        }
+        if (step == Step.NONE && distance < TOO_CLOSE && now >= nextBackOffAt) {
+            nextBackOffAt = now + 30L;
+            TacticalMind.behind(mob.getX(), mob.getZ(), foe.getX(), foe.getZ(), 3.0, waypoint);
+            beginStep(level, Step.BACK_OFF, 0, foe, now);
+        } else if (step == Step.NONE && kit == Kit.BOW && now < cooldownUntil && now >= nextCircleAt) {
+            circle(level, foe, now);
+        }
+        operate(level, kit, foe, distance, now);
+        return MindActionResult.RUNNING;
+    }
+
+    private void operate(ServerLevel level, Kit kit, LivingEntity foe, double distance, long now) {
+        if (!mob.canAttack(foe) || foe.isPassengerOfSameVehicle(mob)) {
+            lower();
+            return;
+        }
+        switch (kit) {
+            case BOW -> {
+                if (!mob.isUsingItem()) {
+                    if (now >= cooldownUntil) {
+                        mob.startUsingItem(ProjectileUtil.getWeaponHoldingHand(mob, i -> i instanceof BowItem));
+                        raise();
+                    }
+                } else if (mob.getTicksUsingItem() >= FULL_DRAW && isClearNow(level, kit, foe, now)) {
+                    float power = BowItem.getPowerForTime(mob.getTicksUsingItem());
+                    mob.stopUsingItem();
+                    raised = false;
+                    ((RangedAttackMob) mob).performRangedAttack(foe, power);
+                    cooldownUntil = now + bowInterval(level);
+                }
+            }
+            case CROSSBOW -> operateCrossbow(level, foe, now);
+            case POTION -> {
+                if (mob instanceof Witch witch && now >= cooldownUntil && !witch.isDrinkingPotion() && isClearNow(level, kit, foe, now)) {
+                    throwPotion(level, witch, foe);
+                    cooldownUntil = now + 60L;
+                }
+            }
+            case THROWN -> {
+                if (now >= cooldownUntil && isClearNow(level, kit, foe, now)) {
+                    ((RangedAttackMob) mob).performRangedAttack(foe, (float) Math.max(0.1, Math.min(1.0, distance / kit.range)));
+                    cooldownUntil = now + (mob instanceof SnowGolem ? 20L : DEFAULT_INTERVAL);
+                }
+            }
+            case MELEE -> {
+            }
+        }
+    }
+
+    private void operateCrossbow(ServerLevel level, LivingEntity foe, long now) {
+        CrossbowAttackMob shooter = (CrossbowAttackMob) mob;
+        var hand = ProjectileUtil.getWeaponHoldingHand(mob, i -> i instanceof CrossbowItem);
+        if (CrossbowItem.isCharged(mob.getItemInHand(hand))) {
+            if (aimUntil == 0L) {
+                aimUntil = now + 20L + mob.getRandom().nextInt(20);
+            } else if (now >= aimUntil && shooter.getTarget() == foe && isClearNow(level, Kit.CROSSBOW, foe, now)) {
+                // The bolt flies at getTarget(), whoever is passed here
+                ((RangedAttackMob) mob).performRangedAttack(foe, 1.0f);
+                aimUntil = 0L;
+            }
+        } else if (!mob.isUsingItem()) {
+            aimUntil = 0L;
+            mob.startUsingItem(hand);
+            shooter.setChargingCrossbow(true);
+            raise();
+        } else if (mob.getTicksUsingItem() >= CrossbowItem.getChargeDuration(mob.getUseItem(), mob)) {
+            mob.releaseUsingItem();
+            shooter.setChargingCrossbow(false);
+            raised = false;
+        }
+    }
+
+    /**
+     * The witch's own attack takes every raider for a friend to heal and does not know that harming potions
+     * are good for the undead. Against those two she throws what really hurts.
+     */
+    private void throwPotion(ServerLevel level, Witch witch, LivingEntity foe) {
+        Holder<Potion> potion;
+        if (foe.isInvertedHealAndHarm()) {
+            potion = Potions.HEALING;
+        } else if (foe instanceof Raider) {
+            potion = Potions.HARMING;
+        } else {
+            witch.performRangedAttack(foe, 1.0f);
+            return;
+        }
+        Vec3 v = foe.getDeltaMovement();
+        double dx = foe.getX() + v.x - witch.getX();
+        double dy = foe.getEyeY() - 1.1 - witch.getY();
+        double dz = foe.getZ() + v.z - witch.getZ();
+        ThrownPotion thrown = new ThrownPotion(level, witch);
+        thrown.setItem(PotionContents.createItemStack(Items.SPLASH_POTION, potion));
+        thrown.setXRot(thrown.getXRot() + 20.0f);
+        thrown.shoot(dx, dy + Math.sqrt(dx * dx + dz * dz) * 0.2, dz, 0.75f, 8.0f);
+        witch.playSound(SoundEvents.WITCH_THROW, 1.0f, 0.8f + witch.getRandom().nextFloat() * 0.4f);
+        level.addFreshEntity(thrown);
+    }
+
+    private long bowInterval(ServerLevel level) {
+        if (mob instanceof AbstractSkeleton) {
+            AbstractSkeletonInvoker own = (AbstractSkeletonInvoker) mob;
+            return level.getDifficulty() == Difficulty.HARD ? own.fluctlight$hardAttackInterval() : own.fluctlight$attackInterval();
+        }
+        return DEFAULT_INTERVAL;
+    }
+
+    private void raise() {
+        raised = true;
+        inStance = true;
+        mob.setAggressive(true);
+    }
+
+    /** Lowers a weapon that this controller raised. Never touches what vanilla or the witch is using. */
+    private void lower() {
+        laneBlocked = false;
+        if (inStance) {
+            inStance = false; // also between two shots, when nothing is drawn
+            mob.setAggressive(false);
+        }
+        if (!raised) {
+            return;
+        }
+        raised = false;
+        if (mob.isUsingItem()) {
+            mob.stopUsingItem();
+        }
+        if (mob instanceof CrossbowAttackMob shooter) {
+            shooter.setChargingCrossbow(false);
+        }
+    }
+
+    /** The last look before the shot: eyes and lane are asked anew, never taken from memory. */
+    private boolean isClearNow(ServerLevel level, Kit kit, LivingEntity foe, long now) {
+        return look(foe, now, true) == Sight.VISIBLE && !holdsForFriend(level, kit, foe, now);
+    }
+
+    private Sight look(LivingEntity foe, long now, boolean fresh) {
+        if (!fresh && now < sightAt) {
+            return Sight.UNKNOWN;
+        }
+        Sight sight = ServerTickBudgets.hasLineOfSightBudgeted(mob, foe, true);
+        if (sight != Sight.UNKNOWN) {
+            sees = sight == Sight.VISIBLE;
+            sightAt = now + SIGHT_INTERVAL;
+        }
+        return sight;
+    }
+
+    // ---- Friends in the way ---------------------------------------------------------------------------
+
+    /** Lowers the weapon and starts to step aside if the shot would hit a friend. */
+    private boolean holdsForFriend(ServerLevel level, Kit kit, LivingEntity foe, long now) {
+        laneAt = now + LANE_INTERVAL;
+        LivingEntity friend = friendAtRisk(level, kit, foe);
+        if (friend == null) {
+            laneBlocked = false;
+            heldSince = -1L;
+            return false;
+        }
+        if (kit != Kit.CROSSBOW) {
+            lower(); // a crossbow can stay loaded while the shooter walks
+        }
+        laneBlocked = true;
+        if (heldSince < 0L) {
+            heldSince = now;
+        }
+        if (now >= stepRetryAt) {
+            stepRetryAt = now + 10L;
+            sidestepAround(level, friend, foe, now);
+        }
+        return true;
+    }
+
+    private LivingEntity friendAtRisk(ServerLevel level, Kit kit, LivingEntity foe) {
+        Vec3 from = mob.getEyePosition();
+        Vec3 to = new Vec3(foe.getX(), foe.getY(0.5), foe.getZ());
+        AABB box = new AABB(from, to).inflate(1.5);
+        if (kit == Kit.POTION) {
+            box = box.minmax(foe.getBoundingBox().inflate(SPLASH_RADIUS, 2.0, SPLASH_RADIUS));
+        }
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box, LivingEntity::isAlive)) {
+            if (e == mob || e == foe || e.getRootVehicle() == mob.getRootVehicle() || !isSpared(e)) {
+                continue;
+            }
+            boolean splashed = kit == Kit.POTION && e.distanceToSqr(foe) < SPLASH_RADIUS * SPLASH_RADIUS;
+            if (splashed || FireLane.isBlockedBy(from.x, from.y, from.z, to.x, to.y, to.z,
+                    e.getX(), e.getY(), e.getY() + e.getBbHeight(), e.getZ())) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    /** Friends, the one to protect, and those whom the animal below the shooter holds dear. */
+    private boolean isSpared(LivingEntity e) {
+        FluctlightState s = Cortex.of(mob).state();
+        long most = e.getUUID().getMostSignificantBits();
+        long least = e.getUUID().getLeastSignificantBits();
+        return s.getLambda(most, least) > TacticalMind.SPARED_LAMBDA
+                || (s.command() == IntentCommand.PROTECT_ALLY && s.targetUuidMost == most && s.targetUuidLeast == least)
+                || (mob.getControlledVehicle() instanceof Mob mount
+                        && Cortex.of(mount).state().getLambda(most, least) >= DyadPolicy.GUARDED);
+    }
+
+    private void sidestepAround(ServerLevel level, LivingEntity friend, LivingEntity foe, long now) {
+        double x = mob.getX();
+        double z = mob.getZ();
+        int side = choose(FireLane.clearSide(x, z, foe.getX(), foe.getZ(), friend.getX(), friend.getZ(), undecided()), foe, now);
+        for (int tries = 0; tries < 2; tries++) {
+            double length = FireLane.stepLength(x, z, foe.getX(), foe.getZ(), friend.getX(), friend.getZ(), side);
+            TacticalMind.sidestep(x, z, foe.getX(), foe.getZ(), side, length, waypoint);
+            if (beginStep(level, Step.CLEAR_LANE, side, foe, now)) {
+                return;
+            }
+            side = -side;
+        }
+    }
+
+    // ---- Small steps ----------------------------------------------------------------------------------
+
+    /** A moving target is harder to hit; a pair that trusts each other uses the whole width. */
+    private void circle(ServerLevel level, LivingEntity foe, long now) {
+        nextCircleAt = now + 50L;
+        int side = choose(stepSide != 0 ? stepSide : undecided(), foe, now);
+        TacticalMind.sidestep(mob.getX(), mob.getZ(), foe.getX(), foe.getZ(), side, inUnison ? 3.0 : 1.5, waypoint);
+        beginStep(level, Step.CIRCLE, side, foe, now);
+    }
+
+    /** Toward {@link #waypoint}, if the ground there is safe. */
+    private boolean beginStep(ServerLevel level, Step kind, int side, LivingEntity foe, long now) {
+        double y = SafeGround.stepTo(level, body.legs(), waypoint.x, waypoint.z);
+        if (Double.isNaN(y)) {
+            if (side != 0) {
+                failed(side, foe, bearingFrom(foe), now);
+            }
+            return false;
+        }
+        step = kind;
+        stepX = waypoint.x;
+        stepY = y;
+        stepZ = waypoint.z;
+        stepSide = side;
+        stepBearing = bearingFrom(foe);
+        stepUntil = now + STEP_TIMEOUT;
+        return true;
+    }
+
+    private void continueStep(LivingEntity foe, long now) {
+        if (step == Step.NONE) {
+            return;
+        }
+        double dx = stepX - mob.getX();
+        double dz = stepZ - mob.getZ();
+        double left = dx * dx + dz * dz;
+        if (left < 0.16 || now >= stepUntil) {
+            if (left > 1.0 && stepSide != 0) {
+                failed(stepSide, foe, stepBearing, now);
+            }
+            step = Step.NONE;
+            return;
+        }
+        mob.getMoveControl().setWantedPosition(stepX, stepY, stepZ, 1.0);
+    }
+
+    // ---- At close quarters ----------------------------------------------------------------------------
+
+    private MindActionResult brawl(ServerLevel level, LivingEntity foe, Vec3 at, double speed, PathLane lane, long now) {
+        step = Step.NONE;
+        if (body.strike(foe, now)) {
+            credit();
+        }
+        if (!flanking && now >= scoutAt) {
+            scoutAt = now + 10L;
+            planFlank(level, foe, now);
+        }
+        if (flanking && continueFlank(foe, speed, lane, now)) {
+            return MindActionResult.RUNNING;
+        }
+        MindActionResult way = body.walkTo(at.x, at.y, at.z, speed, 1.0, lane, now);
+        if (way != MindActionResult.BLOCKED) {
+            return MindActionResult.RUNNING;
+        }
+        // No way straight ahead: try around one side, and the other one next time
+        double own = bearingFrom(foe);
+        failed(0, foe, own, now);
+        if (now < flankReadyAt) {
+            return MindActionResult.BLOCKED;
+        }
+        int side = choose(undecided(), foe, now);
+        beginFlank(side, TacticalMind.wrap(own + side * Math.PI / 2.0), own, now);
+        return MindActionResult.RUNNING;
+    }
+
+    /** Joins a fight from the side where nobody stands yet, and gets behind a shield. */
+    private void planFlank(ServerLevel level, LivingEntity foe, long now) {
+        if (now < flankReadyAt || mob.distanceToSqr(foe) > 14.0 * 14.0) {
+            return;
+        }
+        double own = bearingFrom(foe);
+        UUID id = foe.getUUID();
+        double wanted;
+        if (memory.isGuarded(id.getMostSignificantBits(), id.getLeastSignificantBits(), now)) {
+            Vec3 facing = foe.getLookAngle();
+            wanted = Math.atan2(-facing.z, -facing.x);
+        } else {
+            wanted = TacticalMind.pincerAngle(own, comrades, countComrades(level, foe, now));
+        }
+        if (!TacticalMind.onStation(own, wanted)) {
+            beginFlank(choose(TacticalMind.shorterSide(own, wanted, undecided()), foe, now), wanted, own, now);
+        }
+    }
+
+    private void beginFlank(int side, double wanted, double own, long now) {
+        flanking = true;
+        flankSide = side;
+        flankWanted = wanted;
+        flankBearing = own;
+        flankUntil = now + FLANK_TIMEOUT;
+        flankReadyAt = flankUntil + FLANK_PAUSE;
+    }
+
+    /** @return false once the way around is over, for whatever reason: then straight ahead */
+    private boolean continueFlank(LivingEntity foe, double speed, PathLane lane, long now) {
+        double own = bearingFrom(foe);
+        if (now >= flankUntil || TacticalMind.onStation(own, flankWanted)) {
+            flanking = false;
+            return false;
+        }
+        TacticalMind.around(foe.getX(), foe.getZ(), own, flankWanted, flankSide, 2.5 + foe.getBbWidth() * 0.5, waypoint);
+        if (body.walkTo(waypoint.x, foe.getY(), waypoint.z, speed, 0.8, lane, now) == MindActionResult.BLOCKED) {
+            failed(flankSide, foe, flankBearing, now);
+            flanking = false;
+            return false;
+        }
+        return true;
+    }
+
+    /** Whoever was there first keeps the place; only friends are comrades. */
+    private int countComrades(ServerLevel level, LivingEntity foe, long now) {
+        FluctlightState s = Cortex.of(mob).state();
+        int n = 0;
+        for (Mob other : level.getEntitiesOfClass(Mob.class, foe.getBoundingBox().inflate(COMRADE_RADIUS), LivingEntity::isAlive)) {
+            if (n >= MAX_COMRADES) {
+                break;
+            }
+            if (other == mob || other == foe
+                    || s.getLambda(other.getUUID().getMostSignificantBits(), other.getUUID().getLeastSignificantBits())
+                            < TacticalMind.COMRADE_LAMBDA) {
+                continue;
+            }
+            CombatActuator theirs = BodyController.of(other).combat();
+            boolean first = theirs.isFighting(foe, now)
+                    ? theirs.engagedAt < engagedAt || (theirs.engagedAt == engagedAt && other.getId() < mob.getId())
+                    : other.getTarget() == foe;
+            if (first) {
+                comrades[n++] = TacticalMind.angleTo(foe.getX(), foe.getZ(), other.getX(), other.getZ());
+            }
+        }
+        return n;
+    }
+
+    // ---- Sides ----------------------------------------------------------------------------------------
+
+    private double bearingFrom(LivingEntity foe) {
+        return TacticalMind.angleTo(foe.getX(), foe.getZ(), mob.getX(), mob.getZ());
+    }
+
+    /** Left- or right-handed, for life. */
+    private int undecided() {
+        return (mob.getUUID().getLeastSignificantBits() & 1L) == 0L ? 1 : -1;
+    }
+
+    private int choose(int preferred, LivingEntity foe, long now) {
+        UUID id = foe.getUUID();
+        return memory.choose(preferred, id.getMostSignificantBits(), id.getLeastSignificantBits(),
+                foe.getX(), foe.getZ(), bearingFrom(foe), now);
+    }
+
+    private void failed(int side, LivingEntity foe, double bearing, long now) {
+        UUID id = foe.getUUID();
+        memory.failed(FlankMemory.Cause.WAY, side, id.getMostSignificantBits(), id.getLeastSignificantBits(),
+                foe.getX(), foe.getZ(), bearing, now);
+    }
+}

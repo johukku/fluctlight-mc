@@ -9,6 +9,7 @@ import com.fluctlight.mc.core.FluctlightMath;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.RewriteEvent;
+import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
 import com.fluctlight.mc.network.RewriteEffectPayload;
@@ -37,11 +38,13 @@ import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.entity.living.BabyEntitySpawnEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
+import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -254,7 +257,11 @@ public final class FluctlightServerHandler {
             WolfCompanionDirector.onAttackerDamagedByPlayer(level, victim, serverPlayer);
         }
 
-        // Ally-harm credit penalty for nearby observers
+        if (attacker instanceof Mob shooter && event.getSource().getDirectEntity() != attacker) {
+            Cortex.of(shooter).body().combat().onProjectileHit(victim, level.getGameTime());
+        }
+
+        // Everyone near who cares hears the cry; only who really sees the attacker holds it against them
         if (attacker instanceof LivingEntity livingAttacker) {
             SpatialMobGrid grid = grids.get(level.dimension());
             if (grid != null) {
@@ -267,15 +274,41 @@ public final class FluctlightServerHandler {
                         continue;
                     }
                     FluctlightState os = obsMob.getData(FluctlightAttachments.FLUCTLIGHT);
-                    int vSlot = os.findSlot(vId.getMostSignificantBits(), vId.getLeastSignificantBits());
-                    if (vSlot >= 0 && os.lambda[vSlot] > 0.30f) {
-                        float base = baselineLambda(obsMob, livingAttacker);
+                    float care = os.getLambda(vId.getMostSignificantBits(), vId.getLeastSignificantBits());
+                    if (care <= 0.30f || os.findSlot(vId.getMostSignificantBits(), vId.getLeastSignificantBits()) < 0) {
+                        continue;
+                    }
+                    os.raiseAlarm(vId.getMostSignificantBits(), vId.getLeastSignificantBits());
+                    if (ServerTickBudgets.hasLineOfSightBudgeted(obsMob, livingAttacker, false) == Sight.VISIBLE) {
                         os.addDirectCredit(aId.getMostSignificantBits(), aId.getLeastSignificantBits(),
-                                base, -0.45f * os.lambda[vSlot]);
-                        Cortex.of(obsMob).onWardHurt(victim, livingAttacker, level.getGameTime());
+                                baselineLambda(obsMob, livingAttacker), -0.45f * care);
+                        Cortex.of(obsMob).onWitness(victim, livingAttacker, level.getGameTime());
                     }
                 }
             }
+        }
+    }
+
+    /** A blow or a shot that met a shield teaches the attacker something. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onShieldBlock(LivingShieldBlockEvent event) {
+        if (event.getBlocked() && event.getDamageSource().getEntity() instanceof Mob attacker && !attacker.level().isClientSide()) {
+            Cortex.of(attacker).body().combat().onShieldBlock(event.getEntity(), attacker.level().getGameTime());
+        }
+    }
+
+    /** Two that parted in anger do not ride together again at once; and whoever gets off lets go of the reins. */
+    @SubscribeEvent
+    public void onMount(EntityMountEvent event) {
+        if (event.getLevel().isClientSide() || !(event.getEntityMounting() instanceof Mob rider)
+                || event.getEntityBeingMounted() == null) {
+            return;
+        }
+        Cortex cortex = Cortex.of(rider);
+        if (event.isDismounting()) {
+            cortex.body().halt();
+        } else if (cortex.riding().forbids(event.getEntityBeingMounted(), event.getLevel().getGameTime())) {
+            event.setCanceled(true);
         }
     }
 

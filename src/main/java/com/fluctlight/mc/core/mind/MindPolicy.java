@@ -24,6 +24,7 @@ public final class MindPolicy {
     private static final double RING_TOLERANCE = 1.2;
     private static final double RING_REACH = 14.0;
     private static final float GRUDGE_LAMBDA = -0.15f;
+    public static final double SHELTER_DISTANCE = 2.5;
 
     private MindPolicy() {
     }
@@ -297,7 +298,24 @@ public final class MindPolicy {
             double pl = Math.max(1e-3, Math.sqrt(px * px + pz * pz));
             out.goTo(in.partner.x + px / pl * 2.5, in.partner.y, in.partner.z + pz / pl * 2.5, 1.2, PathLane.URGENT, 1.3f);
             out.reason = MindReason.SHELTERING_BEHIND;
+        } else if (mem.retreatTurns == 0 && isRefuge(in, self, from, now)) {
+            // Not just away: to the strongest friend it knows of, and behind them. If that way is blocked, away
+            Sighting p = in.protector;
+            TacticalMind.behind(p.x, p.z, from.x, from.z, SHELTER_DISTANCE, mem.waypoint);
+            out.goTo(mem.waypoint.x, p.y, mem.waypoint.z, 1.2, PathLane.URGENT, 1.3f);
+            out.reason = MindReason.SHELTERING_BEHIND;
         }
+    }
+
+    /** Whether the protector it knows of is worth running to from this danger. */
+    public static boolean isRefuge(MindPercept in, FluctlightState self, Sighting from, long now) {
+        Sighting p = in.protector;
+        if (!TacticalMind.seeksProtection(self) || !p.knownWithin(now, FLEE_MEMORY) || p.is(from.most, from.least)
+                || self.getLambda(p.most, p.least) <= TacticalMind.PROTECTOR_LAMBDA) {
+            return false;
+        }
+        boolean averted = in.partner.is(p.most, p.least) && self.nightChoiceOutcome() == NightChoiceOutcome.AVERT;
+        return !averted && TacticalMind.isWayOpen(in.x, in.z, p.x, p.z, from.x, from.z);
     }
 
     private static boolean reactToWeapon(MindPercept in, long now, MindDecision out) {
