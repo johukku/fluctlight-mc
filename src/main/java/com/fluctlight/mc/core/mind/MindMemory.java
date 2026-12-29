@@ -20,6 +20,7 @@ public final class MindMemory {
     double blockedY;
     double blockedZ;
 
+    final Waypoint waypoint = new Waypoint();
     int retreatTurns;
     long corneredUntil;
 

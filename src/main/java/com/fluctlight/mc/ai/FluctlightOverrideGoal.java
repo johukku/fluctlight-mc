@@ -1,13 +1,22 @@
 package com.fluctlight.mc.ai;
 
 import com.fluctlight.mc.ai.body.BodyController;
+import com.fluctlight.mc.ai.body.CombatActuator;
 import com.fluctlight.mc.ai.body.Cortex;
+import com.fluctlight.mc.ai.body.RidingDirector;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.NightChoiceOutcome;
+import com.fluctlight.mc.core.mind.DyadAct;
 import com.fluctlight.mc.core.mind.MindActionResult;
+import com.fluctlight.mc.core.mind.MindPercept;
+import com.fluctlight.mc.core.mind.MindPolicy;
 import com.fluctlight.mc.core.mind.PathLane;
+import com.fluctlight.mc.core.mind.Sight;
+import com.fluctlight.mc.core.mind.Sighting;
+import com.fluctlight.mc.core.mind.TacticalMind;
+import com.fluctlight.mc.core.mind.Waypoint;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -35,6 +44,9 @@ public class FluctlightOverrideGoal extends Goal {
     private final BodyController body;
     private long nextFleeTick;
     private Vec3 fleeTo;
+    private final Sighting danger = new Sighting();
+    private final Waypoint shelter = new Waypoint();
+    private long refugeBlockedUntil;
 
     public FluctlightOverrideGoal(Mob mob) {
         this.mob = mob;
@@ -62,6 +74,15 @@ public class FluctlightOverrideGoal extends Goal {
             return false;
         }
         long gameTime = level.getGameTime();
+        if (RidingDirector.isCarrying(mob)) {
+            return false; // the rider's goal holds the legs of both
+        }
+        if (cortex.riding().consider(level, gameTime) != DyadAct.LEAVE) {
+            return true;
+        }
+        if (cortex.riding().isOutOfControl()) {
+            return false;
+        }
         if (mob instanceof Wolf wolf && WolfCompanionDirector.needsGoalControl(level, wolf, s, gameTime)) {
             return true;
         }
@@ -120,7 +141,20 @@ public class FluctlightOverrideGoal extends Goal {
             return;
         }
         long gameTime = level.getGameTime();
-        FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
+        carryOut(level, mob.getData(FluctlightAttachments.FLUCTLIGHT), gameTime);
+        body.combat().settle(gameTime);
+    }
+
+    private void carryOut(ServerLevel level, FluctlightState s, long gameTime) {
+        RidingDirector riding = Cortex.of(mob).riding();
+        if (riding.consider(level, gameTime) != DyadAct.LEAVE) {
+            riding.perform(level, gameTime);
+            return;
+        }
+        if (riding.isOutOfControl()) {
+            body.release();
+            return;
+        }
 
         // Tier-1 Wolf companion behaviors take priority over generic intent execution.
         if (mob instanceof Wolf wolf && WolfCompanionDirector.tryTickWolfGoal(level, wolf, s, gameTime)) {
@@ -140,8 +174,8 @@ public class FluctlightOverrideGoal extends Goal {
         }
 
         switch (cmd) {
-            case FLEE -> tickFlee(target, gameTime);
-            case PROTECT_ALLY -> tickProtectAlly(s, target, gameTime);
+            case FLEE -> tickFlee(level, s, target, gameTime);
+            case PROTECT_ALLY -> tickProtectAlly(level, target, gameTime);
             case STALK_AND_BETRAY -> {
                 if (target != null) {
                     stalk(mob, s, target, target.position(), gameTime);
@@ -162,7 +196,7 @@ public class FluctlightOverrideGoal extends Goal {
         return (e instanceof LivingEntity living && living.isAlive()) ? living : null;
     }
 
-    private void tickFlee(LivingEntity target, long gameTime) {
+    private void tickFlee(ServerLevel level, FluctlightState s, LivingEntity target, long gameTime) {
         LivingEntity threat = mob.getLastHurtByMob();
         if (threat == null || !threat.isAlive()) {
             threat = target;
@@ -173,25 +207,36 @@ public class FluctlightOverrideGoal extends Goal {
         body.spare(threat);
         if (threat != null && gameTime >= nextFleeTick) {
             nextFleeTick = gameTime + 12L;
-            fleeTo = awayFrom(mob, threat, 10.0);
+            Vec3 refuge = gameTime < refugeBlockedUntil ? null : behindProtector(level, s, threat, gameTime);
+            fleeTo = refuge != null ? refuge : awayFrom(mob, threat, 10.0);
         }
-        if (fleeTo != null) {
-            body.walkTo(fleeTo.x, fleeTo.y, fleeTo.z, 1.35, 1.5, PathLane.URGENT, gameTime);
+        if (fleeTo != null
+                && body.walkTo(fleeTo.x, fleeTo.y, fleeTo.z, 1.35, 1.5, PathLane.URGENT, gameTime) == MindActionResult.BLOCKED) {
+            refugeBlockedUntil = gameTime + 60L; // just away, then
         }
     }
 
-    private void tickProtectAlly(FluctlightState s, LivingEntity ally, long gameTime) {
+    /** The timid do not run anywhere, but behind the strongest friend they know of. */
+    private Vec3 behindProtector(ServerLevel level, FluctlightState s, LivingEntity threat, long gameTime) {
+        MindPercept in = Cortex.of(mob).refuge(level, gameTime);
+        UUID id = threat.getUUID();
+        danger.look(Sight.VISIBLE, id.getMostSignificantBits(), id.getLeastSignificantBits(),
+                threat.getX(), threat.getY(), threat.getZ(), 0.0, 0.0, gameTime);
+        if (!MindPolicy.isRefuge(in, s, danger, gameTime)) {
+            return null;
+        }
+        TacticalMind.behind(in.protector.x, in.protector.z, danger.x, danger.z, MindPolicy.SHELTER_DISTANCE, shelter);
+        return new Vec3(shelter.x, in.protector.y, shelter.z);
+    }
+
+    private void tickProtectAlly(ServerLevel level, LivingEntity ally, long gameTime) {
         if (ally == null) {
             return;
         }
-        LivingEntity attacker = ally.getLastHurtByMob();
-        if (attacker != null && attacker.isAlive() && attacker != mob && !mob.isAlliedTo(attacker)) {
+        LivingEntity attacker = Cortex.of(mob).culprit(level, ally, gameTime);
+        if (attacker != null) {
             body.engage(attacker);
-            body.lookAt(attacker, 30.0f, 30.0f);
-            body.walkTo(attacker, 1.25, 1.0, PathLane.URGENT, gameTime);
-            if (body.strike(attacker, gameTime)) {
-                s.helpedCount++;
-            }
+            body.combat().attack(attacker, attacker.position(), 1.25, PathLane.URGENT, CombatActuator.Purpose.GUARD, gameTime);
         } else {
             body.lookAt(ally, 20.0f, 20.0f);
             body.walkTo(ally, 1.15, 3.4, PathLane.COMPANION, gameTime);
@@ -199,26 +244,22 @@ public class FluctlightOverrideGoal extends Goal {
     }
 
     /**
-     * Shadowing someone from afar, closing in once they are weak or near.
+     * Shadowing someone from afar, then coming for them: at once if the hatred is deep or they are weak or near,
+     * otherwise after having watched long enough. There is no distance at which it only stares.
      *
      * @param at where the stalker believes the victim to be
      */
     static MindActionResult stalk(Mob mob, FluctlightState s, LivingEntity victim, Vec3 at, long gameTime) {
         BodyController body = BodyController.of(mob);
-        body.lookAt(at.x, at.y + victim.getEyeHeight(), at.z, 30.0f, 30.0f);
-        double d2 = mob.distanceToSqr(at);
-        if (isWeak(victim) || d2 < 25.0) {
-            body.engage(victim);
-            MindActionResult way = body.walkTo(at.x, at.y, at.z, 1.25, 1.0, PathLane.COMPANION, gameTime);
-            if (body.strike(victim, gameTime)) {
-                s.harmedCount++;
-            }
+        CombatActuator combat = body.combat();
+        boolean opening = isWeak(victim) || mob.distanceToSqr(at) < 25.0 || combat.isFighting(victim, gameTime);
+        if (!opening && combat.stillWatches(victim, s, gameTime)) {
+            body.lookAt(at.x, at.y + victim.getEyeHeight(), at.z, 30.0f, 30.0f);
+            MindActionResult way = body.walkTo(at.x, at.y, at.z, 0.90, 6.0, PathLane.COMPANION, gameTime);
             return way == MindActionResult.BLOCKED ? way : MindActionResult.RUNNING;
         }
-        if (d2 > 49.0) {
-            return body.walkTo(at.x, at.y, at.z, 0.90, 6.0, PathLane.COMPANION, gameTime);
-        }
-        return MindActionResult.RUNNING;
+        body.engage(victim);
+        return combat.attack(victim, at, 1.25, PathLane.COMPANION, CombatActuator.Purpose.BETRAY, gameTime);
     }
 
     private void tickApproach(LivingEntity friend, long gameTime) {

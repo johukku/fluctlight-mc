@@ -60,6 +60,10 @@ public final class Cortex {
 
     private static final int FIRM = -1;
 
+    private static final long CULPRIT_MEMORY = 200L;
+    private static final long SUSPECT_INTERVAL = 10L;
+    private static final double SUSPECT_RADIUS_SQ = 24.0 * 24.0;
+
     private final Mob mob;
     private final MindPercept percept = new MindPercept();
     private final MindMemory memory;
@@ -67,6 +71,7 @@ public final class Cortex {
     private final BodyTraits traits = new BodyTraits();
     private final CortexSenses senses;
     private final BodyController body;
+    private final RidingDirector riding;
     /** Where the wolf believes the attacker of its partner to be, during a rescue. */
     private final Sighting foe = new Sighting();
 
@@ -93,11 +98,18 @@ public final class Cortex {
     private double nudgeZ;
     private boolean nudgePending;
 
+    /** Who was seen hurting whom. */
+    private UUID culpritId;
+    private UUID culpritWard;
+    private long culpritAt;
+    private long suspectAt;
+
     public Cortex(Mob mob) {
         this.mob = mob;
         this.memory = new MindMemory(mob.getUUID().hashCode());
         this.senses = new CortexSenses(mob);
         this.body = new BodyController(mob);
+        this.riding = new RidingDirector(mob);
     }
 
     public static Cortex of(Mob mob) {
@@ -110,6 +122,15 @@ public final class Cortex {
 
     public Sighting foe() {
         return foe;
+    }
+
+    /** Settles what this animal does together with the one it rides. */
+    public RidingDirector riding() {
+        return riding;
+    }
+
+    Mob mob() {
+        return mob;
     }
 
     FluctlightState state() {
@@ -135,6 +156,74 @@ public final class Cortex {
     public Sighting partnerSighting(ServerLevel level, long now) {
         senses.sensePartner(level, state(), percept, now);
         return percept.partner;
+    }
+
+    /** The strongest friend this animal knows of, for its own flight. */
+    public MindPercept refuge(ServerLevel level, long now) {
+        senses.senseProtector(level, state(), percept, now);
+        percept.x = mob.getX();
+        percept.y = mob.getY();
+        percept.z = mob.getZ();
+        return percept;
+    }
+
+    // ---- Who did it -----------------------------------------------------------------------------------
+
+    /** This animal saw with its own eyes how someone hurt a friend. */
+    public void onWitness(LivingEntity ward, LivingEntity attacker, long now) {
+        if (attacker == mob || attacker == ward) {
+            return;
+        }
+        accuse(ward, attacker, now);
+        onWardHurt(ward, attacker, now);
+    }
+
+    private void accuse(LivingEntity ward, LivingEntity attacker, long now) {
+        culpritId = attacker.getUUID();
+        culpritWard = ward.getUUID();
+        culpritAt = now;
+    }
+
+    /**
+     * Whom to stop in order to protect someone: the one seen hurting them, or their last attacker if this animal
+     * sees them going for the ward right now. Null if it only knows that the ward was hurt.
+     */
+    public LivingEntity culprit(ServerLevel level, LivingEntity ward, long now) {
+        if (culpritId != null && now - culpritAt <= CULPRIT_MEMORY && ward.getUUID().equals(culpritWard)
+                && level.getEntity(culpritId) instanceof LivingEntity known && known.isAlive()) {
+            return mob.isAlliedTo(known) ? null : known;
+        }
+        if (now < suspectAt) {
+            return null;
+        }
+        suspectAt = now + SUSPECT_INTERVAL;
+        if (!(ward.getLastHurtByMob() instanceof Mob suspect) || !suspect.isAlive() || suspect == mob || mob.isAlliedTo(suspect)
+                || !(suspect.getTarget() == ward || BodyController.of(suspect).combat().isFighting(ward, now))
+                || mob.distanceToSqr(suspect) > SUSPECT_RADIUS_SQ) {
+            return null;
+        }
+        Sight sight = ServerTickBudgets.hasLineOfSightBudgeted(mob, suspect, true);
+        if (sight != Sight.VISIBLE) {
+            suspectAt = sight == Sight.UNKNOWN ? now + 1L : suspectAt;
+            return null;
+        }
+        accuse(ward, suspect, now);
+        return suspect;
+    }
+
+    /** The one this animal's own heart tells it to fight, or null. Vanilla targets do not count. */
+    LivingEntity foeAtHeart(ServerLevel level, long now) {
+        FluctlightState s = state();
+        if (!s.initialized || s.isCommandExpired(now) || (s.targetUuidMost == 0L && s.targetUuidLeast == 0L)
+                || !(level.getEntity(new UUID(s.targetUuidMost, s.targetUuidLeast)) instanceof LivingEntity target)
+                || !target.isAlive()) {
+            return null;
+        }
+        return switch (s.command()) {
+            case STALK_AND_BETRAY -> target;
+            case PROTECT_ALLY -> culprit(level, target, now);
+            default -> null;
+        };
     }
 
     // ---- A bond that was let go -----------------------------------------------------------------------
@@ -185,6 +274,7 @@ public final class Cortex {
      */
     public boolean housekeeping(ServerLevel level, long now) {
         tendedAt = now;
+        body.settleFuse();
         CortexMode mode = FluctlightConfig.cortexMode();
         if (mode == CortexMode.PATCH || !isSupported()) {
             resign();
@@ -422,6 +512,7 @@ public final class Cortex {
         } else {
             result = body.perform(level, decision, percept, traits, settledSerial == decision.serial, now);
         }
+        body.combat().settle(now);
         if (result == MindActionResult.SUCCEEDED || result == MindActionResult.BLOCKED
                 || result == MindActionResult.TARGET_LOST) {
             percept.reportResult(result);
@@ -512,6 +603,7 @@ public final class Cortex {
 
     /** Candidates found by the shared observation query of the math core. */
     public void notice(List<LivingEntity> candidates, long now) {
+        senses.noticeProtector(candidates, state(), now);
         if (eligible) {
             senses.notice(candidates, MindPolicy.dangerRadius(state()), now);
         }
@@ -524,8 +616,8 @@ public final class Cortex {
         }
     }
 
-    /** Someone this animal cares about was hurt within earshot. */
-    public void onWardHurt(LivingEntity ward, LivingEntity attacker, long now) {
+    /** Someone this animal cares about was hurt before its eyes. */
+    private void onWardHurt(LivingEntity ward, LivingEntity attacker, long now) {
         if (eligible && attacker != mob && attacker != ward && !mob.isAlliedTo(attacker)) {
             senses.onHarm(percept, ward, attacker, now);
             thinkAt = 0L;

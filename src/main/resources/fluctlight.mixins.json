@@ -4,10 +4,13 @@
   "package": "com.fluctlight.mc.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AbstractSkeletonInvoker",
+    "CreeperMixin",
     "FollowOwnerGoalAccessor",
     "MobBrainMixin",
     "RandomStrollGoalAccessor",
     "TamableAnimalMixin",
+    "WallClimberNavigationAccessor",
     "WrappedGoalMixin"
   ],
   "injectors": {
