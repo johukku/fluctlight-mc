@@ -16,7 +16,7 @@ Use this skill whenever Antigravity acts as the **Conductor** dispatching coding
 ## Team Role & Default Effort Policy
 - **Discussions / Architecture Reviews**: ALL AIs — **Carbon High** (Swarm `architect`), **Claude Opus 5.6 High** (`claudeAgent`), and **Codex High** (`codex`).
 - **Implementation**: **Claude (`claudeAgent`, default `claude-opus-5-6`, `--option effort=high`)**.
-- **Claude Subagents**: Explicitly authorize Claude threads to spawn and coordinate their own subagents (parallel research, implementation slices with disjoint file ownership, and review checks) in every future implementation brief.
+- **Claude Subagents**: Explicitly authorize Claude threads to spawn and coordinate their own subagents with **full editing, research, and review rights** (disjoint file ownership per subagent, serialized Gradle runs at integration) in every future implementation brief for maximum speed and richness.
 
 ## Verified Provider & Model IDs
 - **Claude**: `--provider claudeAgent --model claude-opus-5-6 --option effort=high`

@@ -31,6 +31,10 @@ Confirm:
 
 ## T3 Code Worktree & Collaboration Rules
 - When multiple agents work in parallel inside T3 Code, each thread runs in its own Git worktree (`--worktree main`) with strictly disjoint file ownership.
-- Claude Code threads are explicitly permitted to use their own subagents for parallel research, non-overlapping edits, and internal verification.
+- Claude Code threads are explicitly permitted to spawn subagents with full file-editing, research, and review permissions (assign disjoint file sets to parallel subagents; serialize Gradle runs at integration time).
 - Do not modify files outside your assigned scope or overwrite another thread's work.
 - Keep commits small, focused, and clearly scoped; never force-push `main`.
+
+## Long-Term Vision (Post-v0.6)
+- Keep `Collective` / `Allegiance` / `Observation` abstractions clean and extensible for future expansion into a rich light-novel / fantasy living world (knight orders, guilds, fortified cities, evolving legions) without tying the codebase to any external IP.
+- Keep default `warScale = skirmish`, keep future large audio assets in a separate companion JAR, and plan an original Fluctlight-inspired `mod_id` / branding rename before `v0.8` places persistent world structures.
