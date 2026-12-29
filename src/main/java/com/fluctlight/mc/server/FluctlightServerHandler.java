@@ -17,12 +17,16 @@ import com.fluctlight.mc.society.Ecology;
 import com.fluctlight.mc.society.PackHunt;
 import com.fluctlight.mc.society.SocietyDirector;
 import com.fluctlight.mc.core.social.Appetite;
+import com.fluctlight.mc.core.social.CollectiveKind;
+import com.fluctlight.mc.core.social.SpeciesTemperament;
 import com.fluctlight.mc.world.DeprivationBeaconTracker;
 import com.fluctlight.mc.world.SpatialMobGrid;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
@@ -621,11 +625,14 @@ public final class FluctlightServerHandler {
         float mCur;
         float mWill;
 
-        if (mob instanceof Wolf) {
-            mBold = 0.60f;
-            mWarm = 0.70f;
-            mCur = 0.55f;
-            mWill = 0.60f;
+        ResourceLocation type = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+        SpeciesTemperament species = ResourceLocation.DEFAULT_NAMESPACE.equals(type.getNamespace())
+                ? SpeciesTemperament.of(type.getPath()) : null;
+        if (species != null) {
+            mBold = species.boldness();
+            mWarm = species.warmth();
+            mCur = species.curiosity();
+            mWill = species.will();
         } else if (mob instanceof AbstractVillager) {
             mBold = 0.30f;
             mWarm = 0.50f;
@@ -714,7 +721,8 @@ public final class FluctlightServerHandler {
         int h = Objects.hash(
                 Math.round(p.x() * 50.0f), Math.round(p.crisisAcc() * 50.0f), Math.round(p.rewriteThreshold() * 50.0f),
                 Math.round(p.integrity() * 50.0f), p.intentTargetId(), p.fractureCount(), p.stigmaLevel(),
-                p.archetypeId(), p.commandId(), p.gestureId(), p.nightOutcomeId(), p.castMember(), p.recentFacts());
+                p.archetypeId(), p.commandId(), p.gestureId(), p.nightOutcomeId(), p.castMember(), p.recentFacts(),
+                p.groupKindId(), p.roleId(), p.stanceId(), p.hungerPct() < 0 ? -1 : p.hungerPct() / 5);
         for (FluctlightSyncPayload.LinkEntry link : p.links()) {
             h = 31 * h + Objects.hash(link.targetEntityId(),
                     Math.round(link.lambda() * 50.0f), Math.round(link.targetX() * 20.0f));
@@ -774,7 +782,12 @@ public final class FluctlightServerHandler {
                 s.nightOutcome,
                 s.isCastMember,
                 links,
-                recentFacts
+                recentFacts,
+                s.allegiance.belongs() ? s.allegiance.kind.id() : (byte) -1,
+                s.allegiance.belongs() ? (byte) s.allegiance.role.ordinal() : (byte) -1,
+                s.allegiance.belongs() && s.allegiance.kind == CollectiveKind.SQUAD
+                        ? (byte) s.allegiance.stance.ordinal() : (byte) -1,
+                Ecology.isWildHunter(mob) ? (byte) Math.round(s.hunger * 100.0f) : (byte) -1
         );
     }
 

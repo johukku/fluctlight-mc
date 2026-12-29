@@ -3,6 +3,9 @@ package com.fluctlight.mc.client;
 import com.fluctlight.mc.core.FactType;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.SoulArchetype;
+import com.fluctlight.mc.core.social.CollectiveKind;
+import com.fluctlight.mc.core.social.CollectiveRole;
+import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
 import com.fluctlight.mc.network.LifeRecordPayload;
 import net.minecraft.client.DeltaTracker;
@@ -11,6 +14,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
@@ -24,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Spoiler-free 3-layer UX + Laboratory Mode screen-space overlay:
@@ -329,6 +334,9 @@ public final class FluctlightHudOverlay {
         // Line 5: Strongest bond
         String bondLine = buildBondLine(level, view);
 
+        // Its place in the group, and a hunter's hunger
+        Component socialLine = buildSocialLine(view);
+
         int panelW = 140;
         panelW = Math.max(panelW, font.width(header) + 14);
         panelW = Math.max(panelW, font.width(reason) + 14);
@@ -336,8 +344,11 @@ public final class FluctlightHudOverlay {
         if (showOdds) {
             panelW = Math.max(panelW, font.width(oddsText) + 14);
         }
+        if (socialLine != null) {
+            panelW = Math.max(panelW, font.width(socialLine) + 14);
+        }
 
-        int panelH = showOdds ? 78 : 68;
+        int panelH = (showOdds ? 78 : 68) + (socialLine != null ? 10 : 0);
         int x = screenW / 2 + 14;
         int y = screenH / 2 - 24;
         if (x + panelW > screenW - 4) {
@@ -360,6 +371,10 @@ public final class FluctlightHudOverlay {
         ty += 11;
 
         g.drawString(font, reason, tx, ty, 0xFFE2E8F0, false);
+        if (socialLine != null) {
+            ty += 10;
+            g.drawString(font, socialLine, tx, ty, 0xFFA7F3D0, false);
+        }
         ty += 12;
 
         // Pain bar (cyan -> yellow -> red)
@@ -402,6 +417,33 @@ public final class FluctlightHudOverlay {
         }
         sb.append("]");
         return sb.toString();
+    }
+
+    /** "Herd [Sentinel]", "Pack [Flanker] Hunger 62%", "Squad [Leader / Holding]"; null for one without group or hunger. */
+    private static Component buildSocialLine(FluctlightClientState.SyncedMobView view) {
+        MutableComponent line = Component.empty();
+        CollectiveKind kind = view.groupKindId() >= 0 ? CollectiveKind.fromId(view.groupKindId()) : null;
+        if (kind != null) {
+            Component name = socialWord("kind", kind);
+            Component role = socialWord("role", CollectiveRole.fromId(view.roleId()));
+            line.append(view.stanceId() >= 0
+                    ? Component.translatable("hud.fluctlight.social.group_stance", name, role,
+                            socialWord("stance", MoraleStance.fromId(view.stanceId())))
+                    : Component.translatable("hud.fluctlight.social.group", name, role));
+        }
+        if (view.hungerPct() >= 0) {
+            if (kind != null) {
+                line.append(" ");
+            }
+            line.append(Component.translatable("hud.fluctlight.social.hunger", (int) view.hungerPct()));
+        } else if (kind == null) {
+            return null;
+        }
+        return line;
+    }
+
+    private static Component socialWord(String what, Enum<?> value) {
+        return Component.translatable("hud.fluctlight.social." + what + "." + value.name().toLowerCase(Locale.ROOT));
     }
 
     private static Component buildReason(ClientLevel level, FluctlightClientState.SyncedMobView view) {

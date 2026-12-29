@@ -96,7 +96,7 @@ public final class SpatialMobGrid {
         }
 
         if (out.size() > 1) {
-            boolean hunted = Ecology.isPrey(self); // a hunter behind a whole herd must not drop out of the list
+            boolean hunted = Ecology.isPrey(self) || Ecology.defendsKin(self); // a hunter behind a whole herd must not drop out of the list
             out.sort((a, b) -> {
                 boolean prioA = isPriorityCandidate(a, state) || hunted && Ecology.isWildHunter(a);
                 boolean prioB = isPriorityCandidate(b, state) || hunted && Ecology.isWildHunter(b);

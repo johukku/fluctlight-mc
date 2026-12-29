@@ -596,7 +596,7 @@ public final class CombatActuator {
         if (flanking && continueFlank(foe, speed, lane, now)) {
             return MindActionResult.RUNNING;
         }
-        MindActionResult way = body.walkTo(at.x, at.y, at.z, speed, 1.0, lane, now);
+        MindActionResult way = body.closeIn(foe, at, speed, lane, now);
         if (way != MindActionResult.BLOCKED) {
             return MindActionResult.RUNNING;
         }

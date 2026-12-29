@@ -15,7 +15,8 @@ public final class FluctlightNetworking {
     }
 
     public static void registerPayloads(final RegisterPayloadHandlersEvent event) {
-        final PayloadRegistrar registrar = event.registrar("1");
+        // 2: the sync payload also tells group, role, stance and hunger
+        final PayloadRegistrar registrar = event.registrar("2");
         registrar.playToClient(
                 FluctlightSyncPayload.TYPE,
                 FluctlightSyncPayload.STREAM_CODEC,

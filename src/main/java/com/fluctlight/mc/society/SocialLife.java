@@ -14,6 +14,7 @@ import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.core.social.CollectiveRole;
 import com.fluctlight.mc.core.social.EscapeMemory;
 import com.fluctlight.mc.core.social.EscapeTracker;
+import com.fluctlight.mc.core.social.HerdStyle;
 import com.fluctlight.mc.core.social.HerdTactics;
 import com.fluctlight.mc.core.social.Morale;
 import com.fluctlight.mc.core.social.Observation;
@@ -44,11 +45,12 @@ public final class SocialLife {
     private static final int HOPS = 2;
     private static final long ALARM_TICKS = 80L;
     private static final long CALL_COOLDOWN = 100L;
-    private static final long LOOK_UP_TICKS = 40L;
     private static final int GLIMPSES = 3;
     /** How far from the one who calls the danger usually is. */
     private static final double USUAL_DISTANCE = 8.0;
-    private static final double RUN = 10.0;
+    /** The start of one that scatters. */
+    private static final double START = 0.30;
+    private static final double START_HOP = 0.22;
     private static final double FAR = 14.0;
     private static final double YOUNG_RADIUS = 10.0;
     private static final double STRAYED = 9.0;
@@ -59,6 +61,8 @@ public final class SocialLife {
     private final ObservationLog known;
     private final PackHunt pack;
     private final SquadConduct squad;
+    private final KinGuard kin;
+    private HerdStyle style;
     private final EscapeTracker flight = new EscapeTracker();
     private final HerdTactics.Spot spot = new HerdTactics.Spot();
 
@@ -128,6 +132,7 @@ public final class SocialLife {
         known = new ObservationLog(id.getMostSignificantBits(), id.getLeastSignificantBits());
         pack = new PackHunt(mob);
         squad = new SquadConduct(mob);
+        kin = new KinGuard(mob);
     }
 
     public PackHunt pack() {
@@ -136,6 +141,17 @@ public final class SocialLife {
 
     public SquadConduct squad() {
         return squad;
+    }
+
+    KinGuard kin() {
+        return kin;
+    }
+
+    private HerdStyle style() {
+        if (style == null) {
+            style = Ecology.herdStyleOf(mob);
+        }
+        return style;
     }
 
     private long most() {
@@ -229,6 +245,11 @@ public final class SocialLife {
         return kept && now < keptUntil;
     }
 
+    /** Whether that one threatens someone this animal would stand up for. Costs no raycast. */
+    public boolean isAfterMyKin(LivingEntity other, long now) {
+        return kin.wardOf(other, now) != null;
+    }
+
     /** Whether it is visibly after this one. */
     public boolean isHunting(LivingEntity prey) {
         return pack.isAfter(prey);
@@ -256,7 +277,14 @@ public final class SocialLife {
         }
         boolean moved = false;
         if (mob.getType().is(Ecology.HERDING)) {
-            herd(level, s, in, cue, now);
+            if (mob.isVehicle() || mob.isPassenger()) {
+                evading = false; // whoever is on its back decides where the two of them go
+            } else {
+                herd(level, s, in, cue, now);
+                moved = cue.act == SocialAct.STAND_GROUND && kin.stirred();
+            }
+        } else if (kin.answer(level, s, in, cue, now)) {
+            moved = kin.stirred();
         } else if (Ecology.isWildHunter(mob) && !mob.isBaby()) {
             moved = pack.perceive(level, s, in, cue, now);
             if (cue.act == SocialAct.NONE) {
@@ -331,7 +359,7 @@ public final class SocialLife {
                 heardFrom = caller;
                 heardLookAt = now;
                 glimpses = 0;
-                lookUpUntil = now + LOOK_UP_TICKS;
+                lookUpUntil = now + style().lookUpTicks();
                 lookX = what.matterX(USUAL_DISTANCE);
                 lookZ = what.matterZ(USUAL_DISTANCE);
             }
@@ -433,16 +461,17 @@ public final class SocialLife {
         SocietyDirector director = SocietyDirector.of(level);
         Collective group = director.groupOf(s);
         considerCall(director, group, now);
-        if (in.threatOnSelf) {
+        boolean onKin = in.threatOnKin || (in.threatOnSelf && kin.isResolved(now));
+        if (in.threatOnSelf || onKin) {
             toleratesUntil = 0L;
         }
         if (deadEnds > 0 && now - blockedAt > 200L) {
             deadEnds = 0;
         }
         cue.tolerates = now < toleratesUntil;
-        if (in.threatIsPredator && in.threat.seenWithin(now, 30L) && !cue.tolerates) {
+        if ((in.threatIsPredator || onKin) && in.threat.seenWithin(now, 30L) && !cue.tolerates) {
             double d = Math.sqrt(mob.distanceToSqr(in.threat.x, in.threat.y, in.threat.z));
-            if (d > ALARM_RADIUS && !in.threatOnSelf && now >= alarmUntil) {
+            if (d > ALARM_RADIUS && !in.threatOnSelf && !onKin && now >= alarmUntil) {
                 // Far off and minding its own business: does not let it out of its sight
                 cue.suggest(SocialAct.KEEP_WATCH).lookAt(in.threat.x, in.threat.y + 0.7, in.threat.z);
                 return;
@@ -461,7 +490,7 @@ public final class SocialLife {
             }
         }
         if (now < alarmUntil && !cue.tolerates) {
-            answerAlarm(level, s, group, cue, now);
+            answerAlarm(level, s, in, group, cue, now);
             return;
         }
         evading = false;
@@ -490,10 +519,20 @@ public final class SocialLife {
                 group.board.releaseAll(most(), least()); // the watch is over
             }
         }
+        boolean news = now >= alarmUntil;
         alarmUntil = now + ALARM_TICKS;
         dangerX = x;
         dangerY = y;
         dangerZ = z;
+        if (news && style() == HerdStyle.SCATTER) {
+            startUp(now);
+        }
+    }
+
+    /** The first jump of one that scatters: off at once, each its own way. */
+    private void startUp(long now) {
+        HerdTactics.fanOut(mob.getX(), mob.getZ(), dangerX, dangerZ, style().fanAngle(least()), START, spot);
+        Cortex.of(mob).leap(spot.x - mob.getX(), START_HOP, spot.z - mob.getZ(), now);
     }
 
     /** Heard a call: looks for the one who called. Behind a wall it stays a bleat from somewhere. */
@@ -517,7 +556,7 @@ public final class SocialLife {
                 }
             }
             case HIDDEN -> {
-                heardLookAt = now + 5L;
+                heardLookAt = now + style().glimpseTicks();
                 if (++glimpses >= GLIMPSES) {
                     forgetCall();
                 }
@@ -531,13 +570,24 @@ public final class SocialLife {
         heardFrom = null;
     }
 
-    private void answerAlarm(ServerLevel level, FluctlightState s, Collective group, SocialCue cue, long now) {
+    private void answerAlarm(ServerLevel level, FluctlightState s, MindPercept in, Collective group, SocialCue cue, long now) {
         EscapeMemory.Route way = recall(level, s, now);
         if (way == null && mob.isBaby() && group != null) {
             way = wayOfGuardian(level, group, now);
         }
         exitBy(way, cue);
-        if (!mob.isBaby() && group != null && guard(level, s, group, way, cue, now)) {
+        cue.fan = style().fanAngle(least());
+        cue.haste = style().haste();
+        boolean guards = style().shieldsYoung() && !mob.isBaby() && group != null && guard(level, s, group, way, cue, now);
+        // The one who shields a young one, or whoever else has it in it, may go further than standing there
+        if (kin.answer(level, s, in, cue, now) || guards) {
+            evading = false;
+            return;
+        }
+        if (kin.hasItInIt(s, in) && !in.threat.knownWithin(now, ALARM_TICKS)) {
+            // Only heard of it: turns to see for itself what frightens the others
+            evading = false;
+            cue.suggest(SocialAct.LOOK_UP).lookAt(dangerX, dangerY + 0.7, dangerZ);
             return;
         }
         double dx = mob.getX() - dangerX;
@@ -554,10 +604,7 @@ public final class SocialLife {
         }
         if (!evading) {
             evading = true;
-            double turn = evadeTurn * Math.PI / 3.0;
-            double cos = Math.cos(turn);
-            double sin = Math.sin(turn);
-            HerdTactics.away(mob.getX(), mob.getZ(), mob.getX() - (dx * cos - dz * sin), mob.getZ() - (dx * sin + dz * cos), RUN, spot);
+            HerdTactics.fanOut(mob.getX(), mob.getZ(), dangerX, dangerZ, evadeTurn * Math.PI / 3.0 + cue.fan, style().run(), spot);
             evadeX = spot.x;
             evadeZ = spot.z;
         }

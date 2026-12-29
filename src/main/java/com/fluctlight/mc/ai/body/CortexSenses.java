@@ -283,17 +283,25 @@ final class CortexSenses {
             boolean hunting = isAfter(other, mob);
             boolean hostile = other instanceof Enemy && !(other instanceof NeutralMob);
             boolean predator = Ecology.isPredatorOf(other, mob);
+            boolean onKin = Cortex.of(mob).society().isAfterMyKin(other, now);
             double d = other.distanceToSqr(mob);
-            double reach = hunting ? 12.0 : (predator ? predatorSight : dangerRadius);
+            double reach = hunting || onKin ? 12.0 : (predator ? predatorSight : dangerRadius);
             if (predator && hunting) {
                 reach = Math.max(reach, predatorSight);
             }
-            if ((hunting || hostile || predator) && d <= reach * reach && d < best) {
-                best = d;
+            double urgency = onKin ? d * 0.1 : d; // whoever is after a calf matters more than one who stands around
+            if ((hunting || hostile || predator || onKin) && d <= reach * reach && urgency < best) {
+                best = urgency;
                 noticedId = other.getId();
                 noticedUntil = now + 30L;
             }
         }
+    }
+
+    void beware(LivingEntity who, long now) {
+        noticedId = who.getId();
+        noticedUntil = now + 60L;
+        threatAt = now;
     }
 
     /** Whether someone is visibly after this one: by its vanilla target, or on a hunt of its pack. */
@@ -368,6 +376,7 @@ final class CortexSenses {
             in.threatHarmedWard = false;
         }
         in.threatIsPredator = Ecology.isPredatorOf(attacker, mob);
+        in.threatOnKin = Cortex.of(mob).society().isAfterMyKin(attacker, now);
         hearAttacker(in.threat, victim, attacker, now);
         if (victim == mob) {
             in.threatOnSelf = true;
@@ -396,6 +405,7 @@ final class CortexSenses {
             if (!in.threat.knownWithin(now, THREAT_FORGOTTEN) || !isAlive(level, in.threat)) {
                 in.threat.forget();
                 in.threatIsPredator = false;
+                in.threatOnKin = false;
                 in.threatOnSelf = false;
                 in.threatOnWard = false;
                 in.threatHarmedWard = false;
@@ -412,6 +422,7 @@ final class CortexSenses {
             in.threatHarmedWard = false;
         }
         in.threatIsPredator = Ecology.isPredatorOf(threat, mob);
+        in.threatOnKin = Cortex.of(mob).society().isAfterMyKin(threat, now);
         Sight sight = look(threat, THREAT_SIGHT_SQ, in.threatHarmedWard);
         observe(in.threat, threat, most, least, sight, now);
         if (sight == Sight.VISIBLE) {

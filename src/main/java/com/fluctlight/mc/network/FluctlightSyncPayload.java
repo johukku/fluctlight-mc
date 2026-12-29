@@ -30,7 +30,11 @@ public record FluctlightSyncPayload(
         byte nightOutcomeId,
         boolean castMember,
         List<LinkEntry> links,
-        List<FactEntry> recentFacts
+        List<FactEntry> recentFacts,
+        byte groupKindId,
+        byte roleId,
+        byte stanceId,
+        byte hungerPct
 ) implements CustomPacketPayload {
 
     public static final Type<FluctlightSyncPayload> TYPE =
@@ -40,6 +44,8 @@ public record FluctlightSyncPayload(
             StreamCodec.of(FluctlightSyncPayload::encode, FluctlightSyncPayload::decode);
 
     static final int MAX_NAME = 64;
+    /** For the four social fields: in no group, not in a squad, not a hunter. */
+    public static final byte NOTHING = -1;
 
     /**
      * writeUtf throws (and drops the connection) on longer input; entity names from commands have no limit.
@@ -76,7 +82,8 @@ public record FluctlightSyncPayload(
     ) {
         this(entityId, x, c, crisisAcc, rewriteThreshold, integrity, intentTargetId,
                 fractureCount, stigmaLevel, archetypeId, commandId,
-                (byte) 0, (byte) 0, false, links, List.of());
+                (byte) 0, (byte) 0, false, links, List.of(),
+                NOTHING, NOTHING, NOTHING, NOTHING);
     }
 
     private static void encode(RegistryFriendlyByteBuf buf, FluctlightSyncPayload p) {
@@ -112,6 +119,11 @@ public record FluctlightSyncPayload(
             buf.writeVarInt(f.day);
             buf.writeUtf(clip(f.subject), MAX_NAME);
         }
+
+        buf.writeByte(p.groupKindId);
+        buf.writeByte(p.roleId);
+        buf.writeByte(p.stanceId);
+        buf.writeByte(p.hungerPct);
     }
 
     private static FluctlightSyncPayload decode(RegistryFriendlyByteBuf buf) {
@@ -148,10 +160,16 @@ public record FluctlightSyncPayload(
             recentFacts.add(new FactEntry(factTypeId, day, subject));
         }
 
+        byte groupKindId = buf.readByte();
+        byte roleId = buf.readByte();
+        byte stanceId = buf.readByte();
+        byte hungerPct = buf.readByte();
+
         return new FluctlightSyncPayload(
                 entityId, x, c, crisisAcc, rewriteThreshold, integrity, intentTargetId,
                 fractureCount, stigmaLevel, archetypeId, commandId,
-                gestureId, nightOutcomeId, castMember, links, recentFacts
+                gestureId, nightOutcomeId, castMember, links, recentFacts,
+                groupKindId, roleId, stanceId, hungerPct
         );
     }
 

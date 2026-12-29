@@ -6,6 +6,7 @@ import com.fluctlight.mc.core.mind.MindDecision;
 import com.fluctlight.mc.core.mind.MindGaze;
 import com.fluctlight.mc.core.mind.MindIntent;
 import com.fluctlight.mc.core.mind.MindPercept;
+import com.fluctlight.mc.core.mind.MindReason;
 import com.fluctlight.mc.core.mind.PathLane;
 import com.fluctlight.mc.core.mind.ProgressTracker;
 import com.fluctlight.mc.core.mind.Sight;
@@ -14,6 +15,7 @@ import com.fluctlight.mc.mixin.WallClimberNavigationAccessor;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -30,6 +32,8 @@ import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.navigation.WallClimberNavigation;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.ai.util.LandRandomPos;
+import net.minecraft.world.entity.animal.PolarBear;
+import net.minecraft.world.entity.animal.camel.Camel;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.schedule.Activity;
@@ -82,6 +86,8 @@ public final class BodyController {
     private boolean fuseLit;
 
     private boolean posed;
+    private boolean reared;
+    private long nextGrowlAt;
     private boolean wading;
     private float dryWaterMalus;
 
@@ -223,6 +229,12 @@ public final class BodyController {
     }
 
     private MindActionResult walkByBrain(double x, double y, double z, double speed, double arrive, PathLane lane, long now) {
+        if (mob instanceof Camel camel && camel.refuseToMove()) {
+            if (lane != PathLane.AMBIENT && camel.isCamelSitting()) {
+                camel.standUp();
+            }
+            return MindActionResult.RUNNING; // getting up takes its time; for a whim it stays down
+        }
         Brain<?> brain = mob.getBrain();
         WalkTarget current = brain.getMemory(MemoryModuleType.WALK_TARGET).orElse(null);
         boolean ours = current != null && current == ownWalkTarget;
@@ -321,6 +333,19 @@ public final class BodyController {
         }
     }
 
+    /** A bear on its hind legs, growling: the last warning. Only ever ends a pose it began. */
+    private void rearUp(boolean up, long now) {
+        if (!(mob instanceof PolarBear bear) || (!up && !reared)) {
+            return;
+        }
+        bear.setStanding(up);
+        reared = up;
+        if (up && now >= nextGrowlAt) {
+            nextGrowlAt = now + 40L;
+            bear.playSound(SoundEvents.POLAR_BEAR_WARNING, 1.0f, bear.getVoicePitch());
+        }
+    }
+
     /**
      * Hands the body back: ends and clears only what this controller began.
      */
@@ -340,6 +365,7 @@ public final class BodyController {
         disengage();
         wade(false);
         lieDown(false);
+        rearUp(false, 0L);
     }
 
     /**
@@ -453,6 +479,18 @@ public final class BodyController {
         return true;
     }
 
+    /**
+     * Walks up to someone until they are within reach. The way of a wide body ends up to 1.5 blocks short of its goal,
+     * which is out of reach of a foe that holds still: the rest is a straight step.
+     */
+    MindActionResult closeIn(LivingEntity foe, Vec3 at, double speed, PathLane lane, long now) {
+        MindActionResult way = walkTo(at.x, at.y, at.z, speed, 1.0, lane, now);
+        if (way == MindActionResult.SUCCEEDED && !mob.isWithinMeleeAttackRange(foe)) {
+            legs().getMoveControl().setWantedPosition(at.x, at.y, at.z, speed);
+        }
+        return way;
+    }
+
     private boolean takesSwing(LivingEntity target, long now) {
         if (now < nextStrikeAt || !mob.isWithinMeleeAttackRange(target)) {
             return false;
@@ -494,6 +532,7 @@ public final class BodyController {
      */
     MindActionResult perform(ServerLevel level, MindDecision d, MindPercept in, BodyTraits traits, boolean settled, long now) {
         lieDown(d.lieDown && !d.hasDestination && !d.roam);
+        rearUp(d.warns, now);
         look(d, in, now);
         if (settled) {
             return MindActionResult.RUNNING;
@@ -505,13 +544,33 @@ public final class BodyController {
             halt();
             return MindActionResult.RUNNING;
         }
-        double speed = d.pace * (isBrainDriven() ? brainWalkSpeed() : traits.walkSpeed());
+        double speed = d.pace * (isBrainDriven() ? brainWalkSpeed() : purposefulSpeed(d, traits));
+        if (d.intent == MindIntent.RETREAT && d.reason != MindReason.GRUDGE && !(mob instanceof TamableAnimal)) {
+            speed = Math.max(speed, traits.panicSpeed); // a rabbit that strolls away from a wolf is dead
+        }
         if (d.engage && level.getEntity(new UUID(d.engageMost, d.engageLeast)) instanceof LivingEntity foe && foe.isAlive()) {
+            if (d.gentle) {
+                return driveBack(foe, d, speed, now);
+            }
             MindActionResult way = combat.attack(foe, new Vec3(d.x, d.y, d.z), speed, d.lane,
                     d.intent == MindIntent.HUNT ? CombatActuator.Purpose.NONE : CombatActuator.Purpose.GUARD, now);
             return mob.isWithinMeleeAttackRange(foe) ? MindActionResult.RUNNING : way;
         }
         return walkTo(d.x, d.y, d.z, speed, d.arrive, d.lane, now);
+    }
+
+    /** Some species stroll slowly by nature, but nobody hunts or stands up for a calf at a stroll. */
+    private static double purposefulSpeed(MindDecision d, BodyTraits traits) {
+        boolean inEarnest = d.intent == MindIntent.HUNT || d.reason == MindReason.STANDING_GROUND;
+        return inEarnest ? Math.max(1.0, traits.walkSpeed()) : traits.walkSpeed();
+    }
+
+    /** Goes for someone to make them leave, not to hurt them. */
+    private MindActionResult driveBack(LivingEntity foe, MindDecision d, double speed, long now) {
+        Vec3 away = awayFrom(foe.getX(), foe.getZ()).reverse();
+        shove(foe, away, 0.75, 0.25, now);
+        MindActionResult way = closeIn(foe, new Vec3(d.x, d.y, d.z), speed, d.lane, now);
+        return mob.isWithinMeleeAttackRange(foe) || way == MindActionResult.SUCCEEDED ? MindActionResult.RUNNING : way;
     }
 
     /** Villagers walk at 0.5 by themselves, other Brain species at about 1. */

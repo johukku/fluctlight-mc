@@ -64,6 +64,10 @@ public final class FluctlightClientState {
             boolean castMember,
             List<FluctlightSyncPayload.LinkEntry> links,
             List<FluctlightSyncPayload.FactEntry> recentFacts,
+            byte groupKindId,
+            byte roleId,
+            byte stanceId,
+            byte hungerPct,
             long lastUpdateMs
     ) {
         public SoulArchetype archetype() {
@@ -255,6 +259,10 @@ public final class FluctlightClientState {
                 p.castMember(),
                 p.links() == null ? List.of() : p.links(),
                 p.recentFacts() == null ? List.of() : p.recentFacts(),
+                p.groupKindId(),
+                p.roleId(),
+                p.stanceId(),
+                p.hungerPct(),
                 System.currentTimeMillis()
         );
         VIEWS.put(p.entityId(), next);

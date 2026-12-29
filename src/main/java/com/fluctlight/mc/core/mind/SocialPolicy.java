@@ -20,6 +20,9 @@ final class SocialPolicy {
     /** One who took it upon itself to shield a young one stays, unless it is hurt badly or attacked itself. */
     static boolean standsGuard(MindPercept in, MindMemory mem, long now, MindDecision out) {
         SocialCue cue = in.social;
+        if (cue.act == SocialAct.STAND_GROUND) {
+            return standsGround(in, mem, now, out);
+        }
         if (cue.act != SocialAct.SHIELD_YOUNG || !cue.hasPlace || in.hp < GUARDIAN_HP || in.threatOnSelf
                 || in.drive == IntentCommand.FLEE || now < mem.waitUntil) {
             return false;
@@ -27,6 +30,24 @@ final class SocialPolicy {
         out.begin(MindIntent.GUARD, MindReason.SHEPHERDING, now)
                 .goTo(cue.x, cue.y, cue.z, cue.arrive, PathLane.COMPANION, FLIGHT_PACE);
         look(cue, MindGaze.DESTINATION, out);
+        return true;
+    }
+
+    /** One bold enough to go for the danger itself does not give way when it is bitten for it. */
+    private static boolean standsGround(MindPercept in, MindMemory mem, long now, MindDecision out) {
+        SocialCue cue = in.social;
+        if (!cue.hasPlace || in.drive == IntentCommand.FLEE || now < mem.waitUntil) {
+            return false;
+        }
+        out.begin(MindIntent.GUARD, MindReason.STANDING_GROUND, now)
+                .goTo(cue.x, cue.y, cue.z, cue.arrive, PathLane.COMPANION, FLIGHT_PACE);
+        look(cue, MindGaze.THREAT, out);
+        if (cue.quarryMost != 0L || cue.quarryLeast != 0L) {
+            out.engaging(cue.quarryMost, cue.quarryLeast);
+            out.gentle = cue.gentle;
+        }
+        out.warns = cue.warns;
+        out.firm = true;
         return true;
     }
 
@@ -45,7 +66,7 @@ final class SocialPolicy {
                     return false;
                 }
                 out.begin(MindIntent.RETREAT, cue.remembered ? MindReason.KNOWN_WAY_OUT : MindReason.HERD_ALARM, now)
-                        .goTo(cue.x, cue.y, cue.z, cue.arrive, PathLane.COMPANION, FLIGHT_PACE)
+                        .goTo(cue.x, cue.y, cue.z, cue.arrive, PathLane.COMPANION, FLIGHT_PACE * cue.haste)
                         .looking(MindGaze.DESTINATION);
             }
             case TRACK_PREY, DRIVE_PREY, CIRCLE_PREY, SEIZE_PREY -> {

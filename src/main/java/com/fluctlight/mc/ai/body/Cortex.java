@@ -36,8 +36,9 @@ import net.minecraft.world.entity.ai.goal.FollowOwnerGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.SitWhenOrderedToGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
-import net.minecraft.world.entity.ai.goal.target.NonTameRandomTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.Turtle;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.Vec3;
@@ -103,6 +104,7 @@ public final class Cortex {
     private double nudgeY;
     private double nudgeZ;
     private boolean nudgePending;
+    private long nudgeUntil;
 
     /** Who was seen hurting whom. */
     private UUID culpritId;
@@ -442,8 +444,12 @@ public final class Cortex {
     }
 
     private boolean huntsAnimals(Goal candidate) {
-        return candidate instanceof NonTameRandomTargetGoal<?> && Ecology.isWildHunter(mob)
-                && ((NearestAttackableTargetGoalAccessor) candidate).fluctlight$targetType() == Animal.class;
+        if (!(candidate instanceof NearestAttackableTargetGoal<?>) || !Ecology.isWildHunter(mob)) {
+            return false;
+        }
+        // Eggs, hatchlings and fish are no business of a pack
+        Class<?> prey = ((NearestAttackableTargetGoalAccessor) candidate).fluctlight$targetType();
+        return Animal.class.isAssignableFrom(prey) && prey != Turtle.class;
     }
 
     private boolean hasSay() {
@@ -462,8 +468,8 @@ public final class Cortex {
         return switch (d.reason) {
             case SHEPHERDING -> 1;
             // Food in an outstretched hand is worth more than a bleat from somewhere
-            case HEARD_ALARM -> 3;
-            case KEEPING_WATCH -> 4;
+            case HEARD_ALARM -> Math.max(3, traits.temptPriority);
+            case KEEPING_WATCH -> Math.max(4, traits.temptPriority);
             default -> priorityOf(d.intent);
         };
     }
@@ -549,7 +555,9 @@ public final class Cortex {
         }
         if (nudgePending) {
             nudgePending = false;
-            body.nudge(nudgeX, nudgeY, nudgeZ);
+            if (now <= nudgeUntil) {
+                body.nudge(nudgeX, nudgeY, nudgeZ);
+            }
         }
         if (decision.reason == MindReason.BADLY_HURT) {
             body.spare(resolveTarget(level));
@@ -692,7 +700,29 @@ public final class Cortex {
         nudgeY = stepY;
         nudgeZ = stepZ;
         nudgePending = stepX != 0.0 || stepZ != 0.0;
+        nudgeUntil = Long.MAX_VALUE;
         thinkAt = 0L;
+    }
+
+    /** One jump, if the body is free to make it within the next moments. */
+    public void leap(double x, double y, double z, long now) {
+        nudgeX = x;
+        nudgeY = y;
+        nudgeZ = z;
+        nudgePending = true;
+        nudgeUntil = now + 10L;
+    }
+
+    /** It just saw who is to be watched out for. */
+    public void beware(LivingEntity who, long now) {
+        if (eligible && who != mob) {
+            senses.beware(who, now);
+        }
+    }
+
+    /** Whether this body can be led by a mind of this mod at all, for tests and tools. */
+    public static boolean canLead(Mob mob) {
+        return BodyTraits.supports(mob);
     }
 
     /** Remembers the attacker of a partner for a rescue, from what a scream can tell. */

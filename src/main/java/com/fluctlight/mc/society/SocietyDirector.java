@@ -11,6 +11,7 @@ import com.fluctlight.mc.core.social.Appetite;
 import com.fluctlight.mc.core.social.Collective;
 import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.core.social.CollectiveRole;
+import com.fluctlight.mc.core.social.KinDefense;
 import com.fluctlight.mc.core.social.Morale;
 import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.core.social.Observation;
@@ -128,6 +129,7 @@ public final class SocietyDirector {
     public void observe(Mob mob, FluctlightState s, List<LivingEntity> around, float dtSec, long now) {
         SocialLife life = life(mob);
         CollectiveKind kind = Ecology.kindOf(mob);
+        life.kin().lookAfter(around, now);
         if (Ecology.isWildHunter(mob)) {
             Appetite.pass(s, dtSec);
             life.pack().revoke(level, now);
@@ -377,6 +379,25 @@ public final class SocietyDirector {
         }
         if (Ecology.kindOf(victim) == CollectiveKind.SQUAD) {
             life(victim).squad().onHurt(attacker, now); // also one that has just left
+        }
+        if (attacker instanceof Mob foe && foe != victim && grid != null
+                && (victim.getType().is(Ecology.HERD_STALWART) || Ecology.isTerritorial(victim))) {
+            rouse(victim, foe, now);
+        }
+    }
+
+    /** Those who would stand up for the victim do so if they really see who it was. */
+    private void rouse(Mob victim, Mob foe, long now) {
+        List<LivingEntity> near = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+        grid.queryNearby(victim, KinDefense.RADIUS, near);
+        for (LivingEntity e : near) {
+            if (e instanceof Mob witness && witness.getType() == victim.getType() && Ecology.defendsKin(witness)) {
+                glance(witness, foe, now + DEATH_VISIBLE, () -> {
+                    if (life(witness).kin().sawHarm(victim, foe, level.getGameTime())) {
+                        Cortex.of(witness).beware(foe, level.getGameTime());
+                    }
+                });
+            }
         }
     }
 

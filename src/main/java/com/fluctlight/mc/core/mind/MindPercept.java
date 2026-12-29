@@ -43,6 +43,8 @@ public final class MindPercept {
     public boolean threatOnSelf;
     /** The threat lives on animals like this one: no temperament makes that a matter of taste. */
     public boolean threatIsPredator;
+    /** The threat is after one of its own kind that it would stand up for. */
+    public boolean threatOnKin;
     /** The threat is after the partner (or the ally the core wants to protect). */
     public boolean threatOnWard;
     public boolean threatHarmedWard;

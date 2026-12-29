@@ -77,10 +77,12 @@ class SocialPolicyTest {
     }
 
     @Test
-    void ownFearBeatsEveryCallButTheOneForAYoungOne() {
+    void ownFearBeatsEveryCallButTheOnesForKin() {
+        // Only the bold and healthy are ever asked to stand their ground, see KinDefense
         for (SocialAct act : SocialAct.values()) {
             MindDecision d = new Animal(0.1f).told(act).seesThreat(-4, true).think();
-            assertEquals(act == SocialAct.SHIELD_YOUNG ? MindIntent.GUARD : MindIntent.RETREAT, d.intent, act.name());
+            boolean forKin = act == SocialAct.SHIELD_YOUNG || act == SocialAct.STAND_GROUND;
+            assertEquals(forKin ? MindIntent.GUARD : MindIntent.RETREAT, d.intent, act.name());
         }
     }
 
@@ -216,5 +218,51 @@ class SocialPolicyTest {
         assertEquals(MindIntent.WATCH, a.think().intent);
         assertEquals(MindReason.SHARING_KILL, a.out.reason);
         assertFalse(a.out.engage);
+    }
+
+    // ---- Standing one's ground ------------------------------------------------------------------------
+
+    @Test
+    void oneThatStandsItsGroundDoesNotRunFromABite() {
+        Animal a = new Animal(0.6f).told(SocialAct.STAND_GROUND).seesThreat(3, true);
+        a.in.threatOnSelf = true;
+        a.think();
+        assertEquals(MindIntent.GUARD, a.out.intent);
+        assertEquals(MindReason.STANDING_GROUND, a.out.reason);
+        assertTrue(a.out.firm && a.out.engage && !a.out.gentle && !a.out.warns);
+        assertEquals(SHEEP, a.out.engageMost);
+    }
+
+    @Test
+    void pushingAndWarningArePassedOnToTheBodyAndForgottenAfterwards() {
+        Animal a = new Animal(0.6f).told(SocialAct.STAND_GROUND);
+        a.in.social.gentle = true;
+        a.in.social.warns = true;
+        a.think();
+        assertTrue(a.out.engage && a.out.gentle && a.out.warns);
+        a.in.social.clear();
+        a.think();
+        assertFalse(a.out.engage || a.out.gentle || a.out.warns || a.out.firm);
+    }
+
+    @Test
+    void whoIsOverwhelmedDoesNotStand() {
+        Animal a = new Animal(0.6f).told(SocialAct.STAND_GROUND).seesThreat(3, true);
+        a.in.drive = IntentCommand.FLEE;
+        assertEquals(MindIntent.RETREAT, a.think().intent);
+    }
+
+    @Test
+    void oneThatScattersRunsFasterAndToTheSide() {
+        Animal flock = new Animal(0.1f).seesThreat(-4, true);
+        Animal scatter = new Animal(0.1f).seesThreat(-4, true);
+        scatter.in.social.fan = 0.6;
+        scatter.in.social.haste = 1.15f;
+        flock.think();
+        scatter.think();
+        assertEquals(MindIntent.RETREAT, scatter.out.intent);
+        assertEquals(0.0, flock.out.z, 1e-9);
+        assertTrue(scatter.out.z > 3.0 && scatter.out.x > 3.0);
+        assertTrue(scatter.out.pace > flock.out.pace);
     }
 }

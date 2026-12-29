@@ -5,6 +5,8 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 
 import java.util.function.Supplier;
@@ -37,7 +39,13 @@ enum SocialVoice {
 
     void utter(Mob mob) {
         float pitch = (mob.isBaby() ? 1.4f : 1.0f) + (mob.getRandom().nextFloat() - 0.5f) * 0.15f;
-        mob.playSound(sound.get(), volume, pitch);
+        if (this == HERD_ALARM && mob.getType() != EntityType.SHEEP || this == PACK_CALL && mob.getType() != EntityType.WOLF) {
+            mob.playAmbientSound(); // hens do not bleat, and foxes do not howl
+        } else if (this == PACK_FEAST && mob.getType() != EntityType.WOLF) {
+            mob.playSound(SoundEvents.GENERIC_EAT, volume, pitch);
+        } else {
+            mob.playSound(sound.get(), volume, pitch);
+        }
         if (sign != null && mob.level() instanceof ServerLevel level) {
             level.sendParticles(sign, mob.getX(), mob.getEyeY() + 0.5, mob.getZ(), count, 0.25, 0.15, 0.25, 0.02);
         }
