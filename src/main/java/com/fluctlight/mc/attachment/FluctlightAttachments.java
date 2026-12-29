@@ -109,6 +109,12 @@ public final class FluctlightAttachments {
                 s.bondReleased = tag.getBoolean("bondReleased");
                 s.pendingFarewell = tag.getBoolean("pendingFarewell");
                 s.mementoDelivered = tag.getBoolean("mementoDelivered");
+                if (tag.contains("homeX")) {
+                    s.hasHome = true;
+                    s.homeX = tag.getDouble("homeX");
+                    s.homeY = tag.getDouble("homeY");
+                    s.homeZ = tag.getDouble("homeZ");
+                }
 
                 ListTag archive = tag.getList("archive", Tag.TAG_COMPOUND);
                 int an = Math.min(archive.size(), FluctlightState.MAX_ARCHIVE);
@@ -211,6 +217,11 @@ public final class FluctlightAttachments {
             tag.putBoolean("bondReleased", s.bondReleased);
             tag.putBoolean("pendingFarewell", s.pendingFarewell);
             tag.putBoolean("mementoDelivered", s.mementoDelivered);
+            if (s.hasHome) {
+                tag.putDouble("homeX", s.homeX);
+                tag.putDouble("homeY", s.homeY);
+                tag.putDouble("homeZ", s.homeZ);
+            }
 
             ListTag links = new ListTag();
             for (int i = 0; i < s.count; i++) {

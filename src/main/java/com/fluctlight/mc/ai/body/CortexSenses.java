@@ -1,0 +1,382 @@
+package com.fluctlight.mc.ai.body;
+
+import com.fluctlight.mc.ai.MobEmergenceHooks;
+import com.fluctlight.mc.ai.WolfCompanionDirector;
+import com.fluctlight.mc.core.FluctlightState;
+import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.mind.MindPercept;
+import com.fluctlight.mc.core.mind.Sight;
+import com.fluctlight.mc.core.mind.Sighting;
+import com.fluctlight.mc.server.ServerTickBudgets;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.schedule.Activity;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Fills a {@link MindPercept}. Real entity positions stop here: they reach the mind only through
+ * {@link Sighting}, after a successful look or as a coarse sound. Each sense has its own deadline and asks
+ * again soon if the server had no raycast left.
+ */
+final class CortexSenses {
+    private static final double PARTNER_SIGHT_SQ = 32.0 * 32.0;
+    private static final double FOCUS_SIGHT_SQ = 24.0 * 24.0;
+    private static final double THREAT_SIGHT_SQ = 16.0 * 16.0;
+    private static final double PERSON_RADIUS = 10.0;
+    private static final double HEARING_SQ = 10.0 * 10.0;
+    private static final double MOVING_SQ = 0.01;
+    private static final long RETRY = 2L;
+    private static final long THREAT_FRESH = 60L;
+    private static final long THREAT_FORGOTTEN = 100L;
+    private static final int UNATTENDED_AFTER = 100;
+
+    private final Mob mob;
+    private long partnerAt;
+    private long focusAt;
+    private long personAt;
+    private long threatAt;
+    private int noticedId = -1;
+    private long noticedUntil;
+
+    CortexSenses(Mob mob) {
+        this.mob = mob;
+    }
+
+    /**
+     * @return true if something changed that must not wait for the next regular thought
+     */
+    boolean sense(ServerLevel level, FluctlightState s, BodyTraits traits, MindPercept in, long now) {
+        int before = reflexes(in);
+        senseBody(level, s, traits, in, now);
+        sensePartner(level, s, in, now);
+        senseFocus(level, s, in, now);
+        sensePerson(level, in, now);
+        senseThreat(level, s, in, now);
+        return reflexes(in) != before;
+    }
+
+    private static int reflexes(MindPercept in) {
+        return (in.inBodilyDanger() ? 1 : 0)
+                | (in.heldByOwner() ? 2 : 0)
+                | (in.inLove ? 4 : 0)
+                | (in.vanillaDuty ? 8 : 0)
+                | (in.vanillaCombat ? 16 : 0)
+                | (in.threatHarmedWard ? 32 : 0)
+                | (in.threatOnSelf ? 64 : 0)
+                | in.scene.ordinal() << 8
+                | in.drive.ordinal() << 12;
+    }
+
+    // ---- Own body and duties --------------------------------------------------------------------------
+
+    static boolean isBurning(Mob mob) {
+        return mob.isOnFire() && !mob.fireImmune();
+    }
+
+    static boolean isSuffocating(Mob mob) {
+        DamageSource last = mob.getLastDamageSource();
+        return (last != null && last.is(DamageTypes.IN_WALL)) || (mob.isInWater() && mob.getAirSupply() < mob.getMaxAirSupply() / 3);
+    }
+
+    static boolean isHurtBySurroundings(Mob mob) {
+        DamageSource last = mob.getLastDamageSource();
+        return last != null && last.is(DamageTypeTags.PANIC_ENVIRONMENTAL_CAUSES);
+    }
+
+    private void senseBody(ServerLevel level, FluctlightState s, BodyTraits traits, MindPercept in, long now) {
+        in.x = mob.getX();
+        in.y = mob.getY();
+        in.z = mob.getZ();
+        in.hp = mob.getHealth() / Math.max(1.0f, mob.getMaxHealth());
+        in.burning = isBurning(mob);
+        in.inLava = mob.isInLava();
+        in.suffocating = isSuffocating(mob);
+        in.hurtBySurroundings = isHurtBySurroundings(mob);
+        TamableAnimal pet = mob instanceof TamableAnimal t && t.isTame() ? t : null;
+        in.tame = pet != null;
+        in.orderedToSit = pet != null && pet.isOrderedToSit();
+        in.leashed = mob.isLeashed();
+        in.riding = mob.isPassenger() || mob.isVehicle();
+        in.inLove = mob instanceof Animal animal && animal.isInLove();
+        in.unattended = mob.getNoActionTime() >= UNATTENDED_AFTER;
+        in.canStroll = traits.canStroll;
+        in.canFight = traits.canFight;
+        in.night = !level.isDay();
+        in.drive = s.isCommandExpired(now) ? IntentCommand.VANILLA_DEFAULT : s.command();
+        in.scene = mob instanceof Wolf wolf ? WolfCompanionDirector.scene(wolf, s, now) : in.scene;
+        in.vanillaDuty = isOnDuty(in);
+        in.vanillaCombat = isInVanillaCombat(s, in);
+
+        Vec3 lure = in.drive == IntentCommand.INVESTIGATE_CURIOSITY ? MobEmergenceHooks.resolvePrismTarget(level, mob) : null;
+        in.hasLure = lure != null;
+        if (lure != null) {
+            in.lureX = lure.x;
+            in.lureY = lure.y;
+            in.lureZ = lure.z;
+        }
+        in.hasHome = s.hasHome;
+        in.homeX = s.homeX;
+        in.homeY = s.homeY;
+        in.homeZ = s.homeZ;
+    }
+
+    private boolean isOnDuty(MindPercept in) {
+        if (mob.isSleeping() || (mob instanceof AbstractVillager v && v.isTrading())) {
+            return true;
+        }
+        if (!Cortex.of(mob).body().isBrainDriven()) {
+            return false;
+        }
+        var brain = mob.getBrain();
+        if (brain.hasMemoryValue(MemoryModuleType.IS_PANICKING) || brain.hasMemoryValue(MemoryModuleType.IS_TEMPTED)
+                || brain.hasMemoryValue(MemoryModuleType.BREED_TARGET)) {
+            return true;
+        }
+        Activity activity = brain.getActiveNonCoreActivity().orElse(Activity.IDLE);
+        if (activity == Activity.REST) {
+            // On the way to bed, unless malice or devotion keeps it up
+            return in.drive != IntentCommand.STALK_AND_BETRAY && in.drive != IntentCommand.PROTECT_ALLY;
+        }
+        return activity != Activity.IDLE && activity != Activity.MEET;
+    }
+
+    private boolean isInVanillaCombat(FluctlightState s, MindPercept in) {
+        LivingEntity target = mob.getTarget();
+        if (target == null || !target.isAlive() || !in.canFight || in.drive == IntentCommand.FLEE) {
+            return false;
+        }
+        UUID id = target.getUUID();
+        return !(in.drive == IntentCommand.STALK_AND_BETRAY
+                && id.getMostSignificantBits() == s.targetUuidMost && id.getLeastSignificantBits() == s.targetUuidLeast);
+    }
+
+    // ---- Others ---------------------------------------------------------------------------------------
+
+    private void sensePartner(ServerLevel level, FluctlightState s, MindPercept in, long now) {
+        if (s.partnerUuidMost == 0L && s.partnerUuidLeast == 0L) {
+            if (in.partner.known()) {
+                in.partner.forget();
+            }
+            return;
+        }
+        if (now < partnerAt) {
+            return;
+        }
+        Entity partner = level.getPlayerByUUID(new UUID(s.partnerUuidMost, s.partnerUuidLeast));
+        Sight sight = look(partner, PARTNER_SIGHT_SQ, false);
+        observe(in.partner, partner, s.partnerUuidMost, s.partnerUuidLeast, sight, now);
+        boolean heard = false;
+        if (sight != Sight.VISIBLE && isAudible(partner)) {
+            heard = true;
+            in.partner.hear(s.partnerUuidMost, s.partnerUuidLeast, partner.getX(), partner.getY(), partner.getZ(), now);
+        }
+        if (sight == Sight.VISIBLE || heard) {
+            in.partnerMoving = isMoving(partner);
+        } else if (sight == Sight.HIDDEN) {
+            in.partnerMoving = false;
+        }
+        partnerAt = now + (sight == Sight.UNKNOWN ? RETRY : (sight == Sight.HIDDEN ? 5L : 10L));
+    }
+
+    private void senseFocus(ServerLevel level, FluctlightState s, MindPercept in, long now) {
+        in.focusIsPartner = s.isPartnerUuid(s.targetUuidMost, s.targetUuidLeast);
+        if (in.focusIsPartner || in.drive == IntentCommand.VANILLA_DEFAULT
+                || (s.targetUuidMost == 0L && s.targetUuidLeast == 0L)) {
+            if (in.focusOther.known()) {
+                in.focusOther.forget();
+            }
+            focusAt = 0L;
+            return;
+        }
+        if (now < focusAt && in.focusOther.is(s.targetUuidMost, s.targetUuidLeast)) {
+            return;
+        }
+        Entity target = level.getEntity(new UUID(s.targetUuidMost, s.targetUuidLeast));
+        Sight sight = look(target, FOCUS_SIGHT_SQ, false);
+        observe(in.focusOther, target, s.targetUuidMost, s.targetUuidLeast, sight, now);
+        focusAt = now + (sight == Sight.UNKNOWN ? RETRY : 10L);
+    }
+
+    private void sensePerson(ServerLevel level, MindPercept in, long now) {
+        if (now < personAt) {
+            return;
+        }
+        Player nearest = level.getNearestPlayer(mob, PERSON_RADIUS);
+        if (nearest == null) {
+            if (in.person.known()) {
+                in.person.forget();
+            }
+            personAt = now + 10L;
+            return;
+        }
+        UUID id = nearest.getUUID();
+        long most = id.getMostSignificantBits();
+        long least = id.getLeastSignificantBits();
+        Sight sight = in.partner.is(most, least) ? in.partner.sight : look(nearest, PERSON_RADIUS * PERSON_RADIUS, false);
+        observe(in.person, nearest, most, least, sight, now);
+        personAt = now + (sight == Sight.UNKNOWN ? RETRY : 20L);
+    }
+
+    // ---- Threats --------------------------------------------------------------------------------------
+
+    /** Remembers the nearest candidate that looks dangerous; whether it is really seen is checked later. */
+    void notice(List<LivingEntity> candidates, float dangerRadius, long now) {
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < candidates.size(); i++) {
+            if (!(candidates.get(i) instanceof Mob other) || other == mob || !other.isAlive()) {
+                continue;
+            }
+            boolean hunting = other.getTarget() == mob;
+            boolean hostile = other instanceof Enemy && !(other instanceof NeutralMob);
+            double d = other.distanceToSqr(mob);
+            double reach = hunting ? 12.0 : dangerRadius;
+            if ((hunting || hostile) && d <= reach * reach && d < best) {
+                best = d;
+                noticedId = other.getId();
+                noticedUntil = now + 30L;
+            }
+        }
+    }
+
+    /** A bite, or the scream of someone bitten: tells who and roughly where. */
+    void onHarm(MindPercept in, LivingEntity victim, LivingEntity attacker, long now) {
+        UUID id = attacker.getUUID();
+        boolean same = in.threat.is(id.getMostSignificantBits(), id.getLeastSignificantBits());
+        if (!same && in.threatHarmedWard && in.threat.visible() && victim != mob) {
+            return; // busy with another attacker right now
+        }
+        if (!same) {
+            in.threatOnSelf = false;
+            in.threatOnWard = false;
+            in.threatHarmedWard = false;
+        }
+        hearAttacker(in.threat, victim, attacker, now);
+        if (victim == mob) {
+            in.threatOnSelf = true;
+        } else {
+            in.threatOnWard = true;
+            in.threatHarmedWard = true;
+        }
+        threatAt = now;
+    }
+
+    /** The scream comes from the victim; only a close attacker is betrayed by its own noise. */
+    static void hearAttacker(Sighting sighting, LivingEntity victim, LivingEntity attacker, long now) {
+        UUID id = attacker.getUUID();
+        Entity source = attacker.distanceToSqr(victim) <= 36.0 ? attacker : victim;
+        sighting.hear(id.getMostSignificantBits(), id.getLeastSignificantBits(),
+                source.getX(), source.getY(), source.getZ(), now);
+    }
+
+    private void senseThreat(ServerLevel level, FluctlightState s, MindPercept in, long now) {
+        if (now < threatAt) {
+            return;
+        }
+        LivingEntity ward = visibleWard(level, in);
+        LivingEntity threat = pickThreat(level, in, ward, now);
+        if (threat == null) {
+            if (!in.threat.knownWithin(now, THREAT_FORGOTTEN) || !isAlive(level, in.threat)) {
+                in.threat.forget();
+                in.threatOnSelf = false;
+                in.threatOnWard = false;
+                in.threatHarmedWard = false;
+            }
+            threatAt = now + 5L;
+            return;
+        }
+        UUID id = threat.getUUID();
+        long most = id.getMostSignificantBits();
+        long least = id.getLeastSignificantBits();
+        if (!in.threat.is(most, least)) {
+            in.threatOnSelf = false;
+            in.threatOnWard = false;
+            in.threatHarmedWard = false;
+        }
+        Sight sight = look(threat, THREAT_SIGHT_SQ, in.threatHarmedWard);
+        observe(in.threat, threat, most, least, sight, now);
+        if (sight == Sight.VISIBLE) {
+            LivingEntity prey = threat instanceof Mob hunter ? hunter.getTarget() : null;
+            in.threatOnSelf = prey == mob || mob.getLastHurtByMob() == threat;
+            boolean harmed = ward != null && ward.getLastHurtByMob() == threat;
+            in.threatHarmedWard = harmed || (in.threatHarmedWard && ward == null);
+            in.threatOnWard = in.threatHarmedWard || (ward != null && prey == ward);
+        }
+        threatAt = now + (sight == Sight.UNKNOWN ? RETRY : (in.threatHarmedWard ? 5L : 10L));
+    }
+
+    private LivingEntity visibleWard(ServerLevel level, MindPercept in) {
+        Sighting ward = in.drive == IntentCommand.PROTECT_ALLY && in.focus().known() ? in.focus() : in.partner;
+        return ward.visible() && BodyController.resolve(level, ward) instanceof LivingEntity living ? living : null;
+    }
+
+    private LivingEntity pickThreat(ServerLevel level, MindPercept in, LivingEntity ward, long now) {
+        if (in.threat.knownWithin(now, THREAT_FRESH) && (in.threatOnWard || in.threatOnSelf)
+                && BodyController.resolve(level, in.threat) instanceof LivingEntity current && current.isAlive()) {
+            return current;
+        }
+        if (ward != null && isFoe(ward.getLastHurtByMob())) {
+            return ward.getLastHurtByMob();
+        }
+        LivingEntity own = mob.getLastHurtByMob();
+        if (own != null && own.isAlive() && own != mob) {
+            return own;
+        }
+        return now < noticedUntil && level.getEntity(noticedId) instanceof LivingEntity noticed && noticed.isAlive()
+                ? noticed : null;
+    }
+
+    private boolean isFoe(LivingEntity e) {
+        return e != null && e.isAlive() && e != mob && !mob.isAlliedTo(e);
+    }
+
+    private static boolean isAlive(ServerLevel level, Sighting s) {
+        return BodyController.resolve(level, s) instanceof LivingEntity living && living.isAlive();
+    }
+
+    // ---- Eyes and ears --------------------------------------------------------------------------------
+
+    private Sight look(Entity target, double rangeSq, boolean urgent) {
+        if (target == null || !target.isAlive() || target.isSpectator()
+                || mob.distanceToSqr(target) > rangeSq) {
+            return Sight.HIDDEN;
+        }
+        return ServerTickBudgets.hasLineOfSightBudgeted(mob, target, urgent);
+    }
+
+    private static void observe(Sighting sighting, Entity target, long most, long least, Sight sight, long now) {
+        if (sight == Sight.VISIBLE) {
+            Vec3 heading = target.getKnownMovement();
+            sighting.look(sight, most, least, target.getX(), target.getY(), target.getZ(), heading.x, heading.z, now);
+        } else {
+            sighting.look(sight, most, least, 0.0, 0.0, 0.0, 0.0, 0.0, now);
+        }
+    }
+
+    private boolean isAudible(Entity e) {
+        return e != null && e.isAlive() && !e.isSpectator() && !e.isShiftKeyDown() && isMoving(e)
+                && mob.distanceToSqr(e) <= HEARING_SQ;
+    }
+
+    /** Players move client-side: getDeltaMovement() stays near zero on the server. */
+    private static boolean isMoving(Entity e) {
+        Vec3 v = e instanceof ServerPlayer player ? player.getKnownMovement() : e.getDeltaMovement();
+        return v.horizontalDistanceSqr() > MOVING_SQ;
+    }
+}

@@ -84,6 +84,14 @@ public final class FluctlightState {
     public boolean bondReleased;
     public boolean pendingFarewell;
     public boolean mementoDelivered;
+    /** Runtime-only: the keepsake is being spawned right now (re-entry guard, never serialized). */
+    public boolean mementoInFlight;
+
+    // Territory of an animal that let its bond go
+    public boolean hasHome;
+    public double homeX;
+    public double homeY;
+    public double homeZ;
 
     // Three Facts (oldest-first: 0..factCount-1)
     public int factCount;

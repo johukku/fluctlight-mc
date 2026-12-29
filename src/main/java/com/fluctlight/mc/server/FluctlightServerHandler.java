@@ -3,6 +3,7 @@ package com.fluctlight.mc.server;
 import com.fluctlight.mc.ai.FluctlightOverrideGoal;
 import com.fluctlight.mc.ai.TierZeroGestureHooks;
 import com.fluctlight.mc.ai.WolfCompanionDirector;
+import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightMath;
 import com.fluctlight.mc.core.FluctlightState;
@@ -235,6 +236,7 @@ public final class FluctlightServerHandler {
                 float base = baselineLambda(mobVictim, livingAttacker);
                 // Step 0 Bug #4 fix: route harm credit strictly to harmTrace (never positive eTrace)
                 vs.addHarmEligibility(aid.getMostSignificantBits(), aid.getLeastSignificantBits(), base, 0.90f);
+                Cortex.of(mobVictim).onHurt(livingAttacker, level.getGameTime());
             }
             if (mobVictim instanceof Wolf wolf) {
                 WolfCompanionDirector.onWolfDamaged(level, wolf, attacker, damage);
@@ -267,6 +269,7 @@ public final class FluctlightServerHandler {
                         float base = baselineLambda(obsMob, livingAttacker);
                         os.addDirectCredit(aId.getMostSignificantBits(), aId.getLeastSignificantBits(),
                                 base, -0.45f * os.lambda[vSlot]);
+                        Cortex.of(obsMob).onWardHurt(victim, livingAttacker, level.getGameTime());
                     }
                 }
             }
@@ -309,10 +312,15 @@ public final class FluctlightServerHandler {
         }
     }
 
+    /** Before the entities tick, so that their AI and the Post handler below share one budget window. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onServerTickStart(ServerTickEvent.Pre event) {
+        ServerTickBudgets.beginTick(event.getServer().getTickCount());
+    }
+
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
         long serverTick = event.getServer().getTickCount();
-        ServerTickBudgets.beginTick(serverTick);
 
         boolean pruneCast = serverTick >= nextCastPruneTick;
         if (pruneCast) {
@@ -396,6 +404,7 @@ public final class FluctlightServerHandler {
             }
 
             FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
+            Cortex.of(mob).housekeeping(level, gameTime);
             if (lod == 0) {
                 TierZeroGestureHooks.tickMob(level, mob, s, gameTime);
             }
@@ -451,6 +460,7 @@ public final class FluctlightServerHandler {
                 }
                 added++;
             }
+            Cortex.of(mob).notice(candidateBuffer, gameTime);
         }
 
         RewriteEvent rewrite = FluctlightMath.step(s, hpDeficit, fatigue, dtSec, lod, rng);

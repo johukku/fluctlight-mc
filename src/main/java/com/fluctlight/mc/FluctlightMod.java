@@ -11,6 +11,7 @@ import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
@@ -26,6 +27,7 @@ public class FluctlightMod {
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
 
+        modContainer.registerConfig(ModConfig.Type.SERVER, FluctlightConfig.SPEC);
         modEventBus.addListener(FluctlightNetworking::registerPayloads);
         NeoForge.EVENT_BUS.register(new FluctlightServerHandler());
 
