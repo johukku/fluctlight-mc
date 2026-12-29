@@ -27,6 +27,9 @@ public final class MindDecision {
     public float pace = 1.0f;
     public PathLane lane = PathLane.AMBIENT;
     public MindGaze gaze = MindGaze.FREE;
+    public double lookX;
+    public double lookY;
+    public double lookZ;
     public boolean lieDown;
     /** Bite this very attacker when it is within reach; fixed when the decision is made. */
     public boolean engage;
@@ -64,9 +67,13 @@ public final class MindDecision {
     }
 
     MindDecision engaging(Sighting foe) {
+        return engaging(foe.most, foe.least);
+    }
+
+    MindDecision engaging(long most, long least) {
         engage = true;
-        engageMost = foe.most;
-        engageLeast = foe.least;
+        engageMost = most;
+        engageLeast = least;
         return this;
     }
 
@@ -83,6 +90,14 @@ public final class MindDecision {
 
     MindDecision looking(MindGaze gaze) {
         this.gaze = gaze;
+        return this;
+    }
+
+    MindDecision lookingAt(double x, double y, double z) {
+        gaze = MindGaze.POINT;
+        lookX = x;
+        lookY = y;
+        lookZ = z;
         return this;
     }
 

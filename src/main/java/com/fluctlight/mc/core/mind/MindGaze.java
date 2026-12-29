@@ -9,6 +9,8 @@ public enum MindGaze {
     THREAT,
     PERSON,
     DESTINATION,
+    /** At the place given with the decision. */
+    POINT,
     /** Across the line to the partner. */
     AVERT,
     /** Away from the startling player and down. */

@@ -15,7 +15,13 @@ public enum FactType {
     AVERTED_GAZE(7, "fact.fluctlight.averted_gaze"),
     HESITATED_AT_NIGHT(8, "fact.fluctlight.hesitated_night"),
     ENDURED_TEMPTATION(9, "fact.fluctlight.endured_temptation"),
-    RELEASED_BOND(10, "fact.fluctlight.released_bond");
+    RELEASED_BOND(10, "fact.fluctlight.released_bond"),
+    SAW_COMRADE_FALL(11, "fact.fluctlight.saw_comrade_fall"),
+    FOUND_WAY_OUT(12, "fact.fluctlight.found_way_out"),
+    SHIELDED_YOUNG(13, "fact.fluctlight.shielded_young"),
+    SWORE_VENGEANCE(14, "fact.fluctlight.swore_vengeance"),
+    LEFT_THE_GROUP(15, "fact.fluctlight.left_the_group"),
+    RALLIED(16, "fact.fluctlight.rallied");
 
     private final byte id;
     private final String translationKey;
@@ -45,6 +51,12 @@ public enum FactType {
             case 8 -> HESITATED_AT_NIGHT;
             case 9 -> ENDURED_TEMPTATION;
             case 10 -> RELEASED_BOND;
+            case 11 -> SAW_COMRADE_FALL;
+            case 12 -> FOUND_WAY_OUT;
+            case 13 -> SHIELDED_YOUNG;
+            case 14 -> SWORE_VENGEANCE;
+            case 15 -> LEFT_THE_GROUP;
+            case 16 -> RALLIED;
             default -> NONE;
         };
     }

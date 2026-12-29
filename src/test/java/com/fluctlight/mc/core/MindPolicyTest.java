@@ -693,8 +693,8 @@ class MindPolicyTest {
         }
     }
 
-    private static void assertSameState(FluctlightState expected, FluctlightState actual) throws IllegalAccessException {
-        for (Field f : FluctlightState.class.getFields()) {
+    private static void assertSameState(Object expected, Object actual) throws IllegalAccessException {
+        for (Field f : expected.getClass().getFields()) {
             if (Modifier.isStatic(f.getModifiers())) {
                 continue;
             }
@@ -704,6 +704,8 @@ class MindPolicyTest {
                 for (int i = 0; i < Array.getLength(e); i++) {
                     assertEquals(Array.get(e, i), Array.get(a, i), f.getName() + "[" + i + "]");
                 }
+            } else if (e != null && e.getClass().getPackageName().startsWith("com.fluctlight") && !e.getClass().isEnum()) {
+                assertSameState(e, a);
             } else {
                 assertEquals(e, a, f.getName());
             }

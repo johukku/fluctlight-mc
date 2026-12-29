@@ -1,6 +1,7 @@
 package com.fluctlight.mc.core.mind;
 
 import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.social.SocialCue;
 
 /**
  * Everything the mind may base a decision on: its own body, what it saw or heard, and how its last action
@@ -40,11 +41,16 @@ public final class MindPercept {
     public final Sighting person = new Sighting();
     public final Sighting threat = new Sighting();
     public boolean threatOnSelf;
+    /** The threat lives on animals like this one: no temperament makes that a matter of taste. */
+    public boolean threatIsPredator;
     /** The threat is after the partner (or the ally the core wants to protect). */
     public boolean threatOnWard;
     public boolean threatHarmedWard;
     /** The friend most worth running to when frightened. */
     public final Sighting protector = new Sighting();
+
+    /** What its group suggests. */
+    public final SocialCue social = new SocialCue();
 
     public Startle startle = Startle.NONE;
     public long startleUntil;
