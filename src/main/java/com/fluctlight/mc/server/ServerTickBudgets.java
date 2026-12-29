@@ -27,7 +27,7 @@ import java.util.UUID;
  * The same in every tier:
  * - Raycasts in search of cover: 1 / tick, out of the everyday ones
  * - Looks at the ground when a path is walked in a straighter line: <= 96 / tick
- * - Heads turned by a sound: <= 16 / tick
+ * - First-sight reflexes: <= 16 / tick
  *
  * Tier-1 cast wolf limits:
  * - Max 4 active cast wolves per player
@@ -136,7 +136,7 @@ public final class ServerTickBudgets {
         return true;
     }
 
-    /** One head that turns because something was heard or flew past. */
+    /** One first-sight reflex. */
     public static boolean tryConsumeReflex() {
         if (reflexesUsed >= MAX_REFLEXES) {
             return false;

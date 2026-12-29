@@ -3,8 +3,10 @@ package com.fluctlight.mc.gametest;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.ai.body.BodyController;
 import com.fluctlight.mc.ai.body.Cortex;
+import com.fluctlight.mc.ai.body.CortexHost;
 import com.fluctlight.mc.core.FactType;
 import com.fluctlight.mc.core.FluctlightState;
+import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.mind.MindReason;
 import com.fluctlight.mc.core.mind.Startle;
 import com.fluctlight.mc.core.mind.StrikeRhythm;
@@ -17,18 +19,22 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.ZombieAttackGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.item.ItemStack;
@@ -132,17 +138,20 @@ public final class UnderworldMotionAndTossGameTests {
         Husk husk = a.dummy(EntityType.HUSK, 4.5, MIDDLE);
         Villager victim = a.dummy(EntityType.VILLAGER, 4.5, 15.5);
         Villager brave = villager(a, 7.5, MIDDLE, 0.95f, 0.95f);
+        Arena.inject(brave, victim, 0.9f);
+        FluctlightState heart = Arena.heart(brave);
+        heart.activeCmd = IntentCommand.PROTECT_ALLY.id();
+        heart.targetUuidMost = victim.getUUID().getMostSignificantBits();
+        heart.targetUuidLeast = victim.getUUID().getLeastSignificantBits();
+        heart.cmdExpiryTick = a.level.getGameTime() + 500L;
+        husk.setTarget(victim);
         double start = brave.distanceTo(husk);
         Set<Integer> thrown = new HashSet<>();
-        double[] nearest = {Double.MAX_VALUE};
         a.doneWhen(() -> {
-            if (husk.getTarget() != victim) {
-                husk.setTarget(victim);
-            }
+            test.assertFalse(Cortex.of(brave).decision().engage, "charged to protect someone");
             double d = brave.distanceTo(husk);
             for (TossedItem t : tosses(a)) {
                 if (t.getOwner() == brave && thrown.add(t.getId())) {
-                    nearest[0] = Math.min(nearest[0], d);
                     test.assertTrue(d >= AidPolicy.NEAR - 0.6, "threw something from " + d + " blocks away: " + where(a, brave));
                 }
             }
@@ -173,6 +182,14 @@ public final class UnderworldMotionAndTossGameTests {
         test.assertValueEqual(patient.getHealth(), 52.0f, "health after one meal");
         test.assertTrue(remembers(nurse, FactType.LENT_A_HAND), "helped and does not remember");
 
+        test.assertFalse(VillageToss.feed(a.level, nurse, patient, a.level.getGameTime()), "spent the reserve");
+        nurse.setVillagerData(nurse.getVillagerData().setProfession(VillagerProfession.FARMER));
+        nurse.getInventory().addItem(new ItemStack(Items.POTATO));
+        test.assertFalse(VillageToss.feed(a.level, nurse, patient, a.level.getGameTime()), "spent the seed potato");
+        nurse.getInventory().addItem(new ItemStack(Items.POTATO));
+        test.assertTrue(VillageToss.feed(a.level, nurse, patient, a.level.getGameTime()), "kept surplus crops");
+        test.assertValueEqual(VillageToss.foodPoints(nurse), 13, "food and seed remaining");
+
         // To a player: the real thing, for this player alone
         ServerPlayer player = a.level.players().get(0);
         player.setGameMode(GameType.SURVIVAL);
@@ -182,16 +199,11 @@ public final class UnderworldMotionAndTossGameTests {
         int loaves = 5;
         Villager[] giver = {villager(a, MIDDLE, 6.5, 0.6f, 0.95f)};
         giver[0].getInventory().addItem(new ItemStack(Items.BREAD, loaves));
-        boolean[] peeked = new boolean[1];
+        long[] peekAt = {-1L};
         boolean[] given = new boolean[1];
         long[] diedAt = {-1L};
         a.doneWhen(() -> {
             Villager v = giver[0];
-            if (test.getTick() == 200L) {
-                // Long after any pause: the last three loaves are its own
-                test.assertFalse(VillageToss.feed(a.level, nurse, patient, a.level.getGameTime()), "gave away its last food");
-                test.assertValueEqual(breadOf(nurse), 3, "bread it keeps");
-            }
             if (diedAt[0] >= 0L) {
                 test.assertValueEqual(breadOnTheFloor(a), 0, "bread dropped by one that died with it in hand");
                 return test.getTick() - diedAt[0] > 30L;
@@ -206,7 +218,12 @@ public final class UnderworldMotionAndTossGameTests {
             test.assertTrue(breadOf(v) * 4 >= AidPolicy.RESERVE_POINTS, "gave away what it needs itself");
             boolean preparing = SocialLife.of(v).toss().step() == VillageToss.Step.PEEK;
             if (preparing) {
-                peeked[0] = true;
+                if (peekAt[0] < 0L) {
+                    peekAt[0] = test.getTick();
+                    CompoundTag saved = v.saveWithoutId(new CompoundTag());
+                    test.assertTrue(saved.getList("HandItems", Tag.TAG_COMPOUND).getCompound(0).isEmpty(), "saved a second loaf");
+                }
+                test.assertValueEqual(((CortexHost) v).fluctlight$handDropChance(), 0.0f, "preview drop chance");
                 test.assertFalse(v.getMainHandItem().isEmpty(), "nothing to see while it prepares");
             }
             if (!given[0]) {
@@ -215,7 +232,10 @@ public final class UnderworldMotionAndTossGameTests {
                     test.assertTrue(gifts.isEmpty() && breadOf(v) == loaves, "paid before it threw");
                 }
                 if (!gifts.isEmpty()) {
-                    test.assertTrue(peeked[0], "threw without a sign");
+                    test.assertTrue(peekAt[0] >= 0, "threw without a sign");
+                    test.assertValueEqual(test.getTick() - peekAt[0], AidPolicy.PEEK, "time showing the bread");
+                    test.assertTrue(v.getMainHandItem().isEmpty(), "still showing the bread");
+                    test.assertValueEqual(SocialLife.of(v).toss().step(), VillageToss.Step.TOSS, "release tick");
                     test.assertValueEqual(gifts.get(0).getTarget(), player.getUUID(), "whom the bread is for");
                     given[0] = true;
                     v.discard();
@@ -230,10 +250,11 @@ public final class UnderworldMotionAndTossGameTests {
             if (preparing) {
                 v.hurt(v.damageSources().playerAttack(player), 1000.0f);
                 test.assertFalse(v.isAlive(), "survived");
+                test.assertTrue(v.getMainHandItem().isEmpty(), "kept a preview on death");
                 diedAt[0] = test.getTick();
             }
             return false;
-        }, () -> "peeked " + peeked[0] + ", given " + given[0] + ", died " + diedAt[0] + ", step "
+        }, () -> "peeked at " + peekAt[0] + ", given " + given[0] + ", died " + diedAt[0] + ", step "
                 + SocialLife.of(giver[0]).toss().step() + ", lambda " + Arena.lambda(giver[0], player) + ", " + where(a, giver[0]));
     }
 
@@ -250,12 +271,17 @@ public final class UnderworldMotionAndTossGameTests {
         test.setBlock(bell, Blocks.BELL.defaultBlockState().setValue(BellBlock.FACING, Direction.EAST));
         test.setBlock(pot, Blocks.DECORATED_POT);
         BellBlockEntity ringer = test.getBlockEntity(bell);
-        boolean[] dazed = new boolean[1];
+        int[] dazed = new int[1];
+        double pace = husk.getAttributeValue(Attributes.MOVEMENT_SPEED);
         TossedItem[] atBlock = new TossedItem[1];
         a.eachTick(() -> {
             long t = test.getTick();
             long now = a.level.getGameTime();
-            dazed[0] |= BodyController.of(husk).isDazed(now);
+            if (BodyController.of(husk).isDazed(now)) {
+                dazed[0]++;
+                test.assertTrue(Math.abs(husk.getAttributeValue(Attributes.MOVEMENT_SPEED) / pace - 0.5) < 1e-5,
+                        "wrong slow during distraction");
+            }
             test.assertTrue(husk.getTarget() == victim, "changed its target");
             test.assertTrue(husk.getLastHurtByMob() == null && husk.getLastDamageSource() == null, "took it for an attack");
             test.assertFalse(Arena.isHurt(husk), "was hurt by a potato");
@@ -266,7 +292,10 @@ public final class UnderworldMotionAndTossGameTests {
             if (t == 5L) {
                 test.assertTrue(toss(a, thrower, husk) != null, "threw nothing");
             } else if (t == 35L) {
-                test.assertTrue(dazed[0], "missed, or nothing came of it");
+                test.assertValueEqual((long) dazed[0], AidPolicy.DAZE, "ticks of distraction");
+                test.assertTrue(Math.abs(husk.getAttributeValue(Attributes.MOVEMENT_SPEED) - pace) < 1e-6, "slow remains");
+                test.assertFalse(BodyController.of(husk).daze(0, 0, 0, now), "immune monster was distracted again");
+                test.assertTrue(remembers(thrower, FactType.LENT_A_HAND), "successful distraction forgotten");
                 test.assertTrue(tosses(a).isEmpty(), "still in the air");
                 atBlock[0] = aimAt(a, toss(a, thrower, husk), bell);
             } else if (t == 50L) {
@@ -329,6 +358,9 @@ public final class UnderworldMotionAndTossGameTests {
                 }
                 husk[0] = a.mob(EntityType.HUSK, 3.0, MIDDLE);
                 husk[0].targetSelector.removeAllGoals(g -> true);
+                // Compare two uninterrupted vanilla pursuits. Curiosity about the onlooker would redirect one
+                // independently of the throws.
+                husk[0].goalSelector.removeAllGoals(g -> !(g instanceof ZombieAttackGoal));
             }
             if (husk[0] == null) {
                 return;
@@ -337,13 +369,14 @@ public final class UnderworldMotionAndTossGameTests {
                 test.assertTrue(husk[0].getTarget() == null, "goes for " + husk[0].getTarget());
                 husk[0].setTarget(goal);
             }
-            // Both walks begin under way: the first path takes a moment that says nothing
-            if (t == 25L || t == 180L) {
+            // ZombieAttackGoal may take 20 ticks to retry a path after spawning in midair.
+            if (t == 35L || t == 190L) {
+                test.assertFalse(husk[0].getNavigation().isDone(), "pursuit did not start");
                 from[0] = husk[0].distanceTo(goal);
-            } else if (t == 25L + walk) {
+            } else if (t == 35L + walk) {
                 undisturbed[0] = from[0] - husk[0].distanceTo(goal);
                 test.assertTrue(undisturbed[0] > 6.0, "does not even walk by itself: " + undisturbed[0]);
-            } else if (t > 180L && t <= 180L + walk) {
+            } else if (t > 190L && t <= 190L + walk) {
                 long now = a.level.getGameTime();
                 for (int i = 0; i < five.size(); i++) {
                     if (toss(a, five.get((int) ((t + i) % five.size())), husk[0]) != null) {
@@ -352,7 +385,7 @@ public final class UnderworldMotionAndTossGameTests {
                 }
                 dazed[0] += BodyController.of(husk[0]).isDazed(now) ? 1 : 0;
                 test.assertFalse(husk[0].getNavigation().isDone() && husk[0].distanceTo(goal) > 3.0, "its way was taken from it");
-                if (t == 180L + walk) {
+                if (t == 190L + walk) {
                     double gone = from[0] - husk[0].distanceTo(goal);
                     test.assertTrue(thrown[0] >= 5 && dazed[0] > 0, "nothing hit it: " + thrown[0] + " thrown, " + dazed[0] + " ticks dazed");
                     test.assertTrue(dazed[0] <= 2 * (AidPolicy.DAZE + 1), "dazed for " + dazed[0] + " of " + walk + " ticks");
@@ -375,10 +408,11 @@ public final class UnderworldMotionAndTossGameTests {
         double cx = 14.5;
         double cz = 14.5;
         List<Cow> cows = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            double angle = Math.PI * 2.0 * i / 5.0;
+        int herdSize = 8;
+        for (int i = 0; i < herdSize; i++) {
+            double angle = Math.PI * 2.0 * i / herdSize;
             Cow cow = a.mob(EntityType.COW, cx + 4.0 * Math.cos(angle), cz + 4.0 * Math.sin(angle));
-            Arena.heart(cow).initTemperament(0.1f, 0.4f, 0.0f, 0.5f);
+            Arena.heart(cow).initTemperament(0.1f, 0.4f, (float) i / (herdSize - 1), 0.5f);
             cows.add(cow);
         }
         long turnAt = 45L;
@@ -408,7 +442,7 @@ public final class UnderworldMotionAndTossGameTests {
             }
             if (t < appearsAt) {
                 for (int i = 0; i < cows.size(); i++) {
-                    double angle = Math.PI * 2.0 * i / cows.size();
+                    double angle = Math.PI * 2.0 * i / herdSize;
                     put(a, cows.get(i), cx + 4.0 * Math.cos(angle), cz + 4.0 * Math.sin(angle));
                 }
             } else if (t == appearsAt) {
@@ -419,19 +453,20 @@ public final class UnderworldMotionAndTossGameTests {
                     Cortex.of(cow).notice(List.of(husk), now);
                 }
             } else {
-                long latest = 0L;
+                boolean allReacted = true;
                 Set<Long> different = new HashSet<>();
                 for (int i = 0; i < cows.size(); i++) {
                     if (reacted[i] == 0L && Cortex.of(cows.get(i)).decision().reason == MindReason.FEAR) {
-                        reacted[i] = t - appearsAt;
+                        reacted[i] = now - Cortex.of(cows.get(i)).threatSeenAt();
+                        test.assertTrue(reacted[i] <= 8L, "late reflex after " + reacted[i] + " ticks");
                         test.assertTrue(reacted[i] >= 3L, "reacts like a machine, after " + reacted[i] + " ticks");
                     }
                     test.assertTrue(reacted[i] != 0L || t - appearsAt < 16L, "has not noticed after 16 ticks: " + where(a, cows.get(i)));
-                    latest = reacted[i] == 0L ? Long.MAX_VALUE : Math.max(latest, reacted[i]);
+                    allReacted &= reacted[i] != 0L;
                     different.add(reacted[i]);
-                    if (latest == Long.MAX_VALUE) {
-                        return;
-                    }
+                }
+                if (!allReacted) {
+                    return;
                 }
                 test.assertTrue(different.size() > 1, "all of them at the same moment");
                 a.done();
@@ -490,7 +525,7 @@ public final class UnderworldMotionAndTossGameTests {
             if (foe.getHealth() < health[0]) {
                 health[0] = foe.getHealth();
                 hits.add(t);
-                test.assertTrue(windup[0] >= 5, "struck after a warning of " + windup[0] + " ticks");
+                test.assertValueEqual((long) windup[0], StrikeRhythm.WINDUP, "warning before first blow");
                 test.assertTrue(swung[0], "struck without moving an arm");
             }
             if (hits.size() == 3) {

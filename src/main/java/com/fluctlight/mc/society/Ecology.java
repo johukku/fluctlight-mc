@@ -111,6 +111,10 @@ public final class Ecology {
         return type.is(HERD_SCATTER) ? HerdStyle.SCATTER : (type.is(HERD_STALWART) ? HerdStyle.STALWART : HerdStyle.FLOCK);
     }
 
+    public static boolean isMenaceToVillage(Mob mob) {
+        return VillageLife.isMenace(mob);
+    }
+
     public static boolean isOfVillage(Entity e) {
         return e.getType().is(VILLAGE_FOLK) || e.getType().is(VILLAGE_GUARDIANS);
     }

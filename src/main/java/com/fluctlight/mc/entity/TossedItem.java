@@ -67,7 +67,7 @@ public final class TossedItem extends ThrowableItemProjectile {
      */
     @Nullable
     public static TossedItem toss(ServerLevel level, LivingEntity thrower, LivingEntity foe, ItemStack shown) {
-        if (!hasRoom(level, thrower)) {
+        if (!isTarget(foe) || !hasRoom(level, thrower)) {
             return null;
         }
         TossedItem item = new TossedItem(thrower, level);
@@ -139,11 +139,10 @@ public final class TossedItem extends ThrowableItemProjectile {
 
     @Override
     public void tick() {
-        if (!level().isClientSide && tickCount >= LIFE) {
-            vanish();
-            return;
-        }
         super.tick();
+        if (!level().isClientSide && !isRemoved() && tickCount >= LIFE) {
+            vanish();
+        }
     }
 
     // ---- What it hits ---------------------------------------------------------------------------------

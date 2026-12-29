@@ -763,6 +763,20 @@ public final class BodyController {
                 && foe.getKnownMovement().horizontalDistanceSqr() < 0.01) {
             speed *= 0.6; // recovers from the blow; but nobody lets a fleeing prey go for that
         }
+        // A fleeing animal can cross the last block during wind-up. Follow the visible animal over
+        // short, clear ground instead of waiting at its last path node for the next path deadline.
+        if (foe instanceof Mob && !isBrainDriven() && !mob.isPassenger() && mob.onGround()
+                && mob.distanceToSqr(foe) < 2.5 * 2.5 && foe.getKnownMovement().horizontalDistanceSqr() > 0.0025
+                && (ownsPath() || mob.getNavigation().isDone()) && mob.level() instanceof ServerLevel level
+                && ServerTickBudgets.tryConsumeFloorChecks(2)
+                && ServerTickBudgets.hasLineOfSightBudgeted(mob, foe, false) == Sight.VISIBLE) {
+            double y = SafeGround.stepTo(level, mob, foe.getX(), foe.getZ());
+            if (!Double.isNaN(y) && Math.abs(y - mob.getY()) < 0.5) {
+                halt();
+                mob.getMoveControl().setWantedPosition(foe.getX(), y, foe.getZ(), speed);
+                return MindActionResult.RUNNING;
+            }
+        }
         MindActionResult way = walkTo(at.x, at.y, at.z, speed, 1.0, lane, now);
         if (way == MindActionResult.SUCCEEDED && !mob.isWithinMeleeAttackRange(foe)) {
             legs().getMoveControl().setWantedPosition(at.x, at.y, at.z, speed);

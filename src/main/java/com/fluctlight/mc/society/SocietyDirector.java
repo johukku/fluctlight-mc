@@ -493,7 +493,8 @@ public final class SocietyDirector {
 
     /** A cry that everyone of the village within earshot understands, people and golems. */
     void callVillage(Mob caller, Observation known, double earshot, long now) {
-        call(caller, known, SocialVoice.VILLAGE_ALARM, earshot, VILLAGERS_LISTENING, now, Ecology::isOfVillage);
+        call(caller, known, known.kind == Observation.Kind.ALL_CLEAR ? SocialVoice.RELIEF : SocialVoice.VILLAGE_ALARM,
+                earshot, VILLAGERS_LISTENING, now, Ecology::isOfVillage);
     }
 
     private void call(Mob caller, Observation known, SocialVoice voice, double earshot, int receivers, long now,

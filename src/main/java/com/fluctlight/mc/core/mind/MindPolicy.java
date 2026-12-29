@@ -4,6 +4,7 @@ import com.fluctlight.mc.core.FluctlightMath;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.NightChoiceOutcome;
+import com.fluctlight.mc.core.social.SocialAct;
 
 /**
  * Species-independent decision maker: from what was perceived, the relationship and the temperament to one
@@ -89,6 +90,10 @@ public final class MindPolicy {
         }
         if (in.vanillaCombat) {
             yieldBody(MindReason.VANILLA_COMBAT, mem, now, out);
+            return;
+        }
+        if (in.social.civilian && in.social.act == SocialAct.EVADE
+                && SocialPolicy.answersCall(in, self, now, out)) {
             return;
         }
         if (SocialPolicy.standsGuard(in, mem, now, out)

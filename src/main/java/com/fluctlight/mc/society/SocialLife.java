@@ -24,12 +24,14 @@ import com.fluctlight.mc.core.social.SocialAct;
 import com.fluctlight.mc.core.social.SocialCue;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.npc.Villager;
 
 import java.util.UUID;
 
@@ -67,6 +69,7 @@ public final class SocialLife {
     private final VexBond vex;
     private final VillagerEcho echo;
     private VillageLife village;
+    private VillageToss toss;
     private HerdStyle style;
     private final EscapeTracker flight = new EscapeTracker();
     private final HerdTactics.Spot spot = new HerdTactics.Spot();
@@ -152,6 +155,31 @@ public final class SocialLife {
 
     KinGuard kin() {
         return kin;
+    }
+
+    public VillageToss toss() {
+        if (toss == null && mob instanceof Villager villager) {
+            toss = new VillageToss(villager);
+        }
+        return toss;
+    }
+
+    public void omitPreview(CompoundTag tag) {
+        if (toss != null) {
+            toss.omitPreview(tag);
+        }
+    }
+
+    public void interruptToss() {
+        if (toss != null) {
+            toss.interrupt();
+        }
+    }
+
+    public void actOnToss(ServerLevel level, boolean holds, long now) {
+        if (toss != null) {
+            toss.act(level, holds, now);
+        }
     }
 
     /** Its part in a village, or null if it has none. */
@@ -323,7 +351,7 @@ public final class SocialLife {
                 dangerZ = ours.dangerZ();
                 exitBy(recall(level, s, now), cue);
             }
-            ours.answer(level, cue, now);
+            ours.answer(level, cue, in.drive, now);
             moved = ours.stirred();
         } else if (kin.answer(level, s, in, cue, now)) {
             moved = kin.stirred();
@@ -413,6 +441,12 @@ public final class SocialLife {
                 lookUpUntil = now + style().lookUpTicks();
                 lookX = what.matterX(USUAL_DISTANCE);
                 lookZ = what.matterZ(USUAL_DISTANCE);
+            }
+            case ALL_CLEAR -> {
+                VillageLife ours = village();
+                if (ours != null) {
+                    ours.relief(what, now);
+                }
             }
             case PREY -> pack.hear(what);
             case RALLY, CHARGE -> squad.hear(what, caller, now);

@@ -29,7 +29,7 @@ public final class SocialCue {
     public boolean remembered;
     /** The place, or the way out, is behind someone strong. */
     public boolean sheltered;
-    /** One of the village's people during an alarm: runs, whomever it would rather protect. */
+    /** A non-combatant: helps from safety even when devoted to someone under attack. */
     public boolean civilian;
 
     /** It tried to get away from the hunter it sees, could not, and nothing happened: a fence, most likely. */

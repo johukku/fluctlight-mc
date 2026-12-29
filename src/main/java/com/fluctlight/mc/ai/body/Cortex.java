@@ -178,6 +178,11 @@ public final class Cortex {
         return decision;
     }
 
+    /** Timestamp of the last confirmed sighting, independent of the slower decision loop. */
+    public long threatSeenAt() {
+        return percept.threat.seenAt;
+    }
+
     Mob mob() {
         return mob;
     }
@@ -220,7 +225,7 @@ public final class Cortex {
 
     /** This animal saw with its own eyes how someone hurt a friend. */
     public void onWitness(LivingEntity ward, LivingEntity attacker, long now) {
-        if (attacker == mob || attacker == ward) {
+        if (attacker == mob || attacker == ward || ward == mob) {
             return;
         }
         accuse(ward, attacker, now);
@@ -330,7 +335,7 @@ public final class Cortex {
         body.comeToSenses(now);
         settleSurge(level, now);
         CortexMode mode = FluctlightConfig.cortexMode();
-        if (mode == CortexMode.PATCH || !isSupported()) {
+        if (mode == CortexMode.PATCH || !isSupported() || mob.isNoAi()) {
             resign();
             return false;
         }
@@ -368,6 +373,7 @@ public final class Cortex {
 
     private void resign() {
         governing = false;
+        society.interruptToss();
         letGo();
     }
 
@@ -543,7 +549,8 @@ public final class Cortex {
         FluctlightState s = state();
         boolean reflex = senses.sense(level, s, traits, percept, now) | breaksOffFollowing();
         boolean call = society.perceive(level, s, percept, decision.intent, now);
-        if (senses.takeSurprise() && wakeAt == 0L && thinkAt != 0L) {
+        reflex |= decision.holds && call; // a new danger interrupts a peek at once
+        if (senses.takeSurprise() && wakeAt == 0L && thinkAt != 0L && ServerTickBudgets.tryConsumeReflex()) {
             // Seen is not yet understood: first the head turns, then the legs know what to do
             wakeAt = now + ReactionDelay.ticks(mob.getUUID().getLeastSignificantBits(), now, alertness(s, now));
             body.notice(percept.threat.leadX(now, GazeEase.LEAD), percept.threat.y + mob.getEyeHeight(),
@@ -606,6 +613,14 @@ public final class Cortex {
     void act(ServerLevel level, long now) {
         FluctlightState s = state();
         holding = true;
+        // GoalSelector can tick a running goal between selector passes. Honor the exact wake deadline.
+        if (wakeAt != 0L && now >= wakeAt && passAt != now) {
+            think(level, now);
+            if (decision.yields()) {
+                letGo();
+                return;
+            }
+        }
         if (mustYieldBody(percept.drive) || breaksOffFollowing()) {
             // Something happened since the last thought. The body is free at once, the mind catches up next pass
             nudgePending = false;
@@ -660,10 +675,11 @@ public final class Cortex {
                 ? new Vec3(focus.expectedX(now), focus.y, focus.expectedZ(now)) : null;
     }
 
-    /** Brain-driven species: called right after the vanilla Brain, whose memories are the only output. */
+    /** Brain-driven species act after vanilla, before the move and look controls. */
     public void actThroughBrain(ServerLevel level, long now) {
         passAt = now;
         think(level, now);
+        society.actOnToss(level, decision.holds, now);
         switch (decision.intent) {
             // Everyday life is the Brain's own business
             case YIELD, REST, WANDER, INDEPENDENT_LIFE, FOLLOW, SEARCH_LAST_SEEN -> letGo();
@@ -753,7 +769,7 @@ public final class Cortex {
         if (!surging) {
             return;
         }
-        if (surge.isBurning(now)) {
+        if (surge.isBurning(now) && FluctlightConfig.allowSoulSurge()) {
             if (now >= nextSparkAt) {
                 nextSparkAt = now + SPARK_INTERVAL;
                 spark(level, 1, 1);

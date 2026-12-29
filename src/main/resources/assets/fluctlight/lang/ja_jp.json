@@ -42,6 +42,8 @@
   "message.fluctlight.dilemma_failed": "⚡ [誘惑テスト失敗] %sは自分を守るため%sを見捨てた！",
   "message.fluctlight.dilemma_passed": "✦ [誘惑テスト合格 ★] %sと%sは苦痛に耐え絆を保った！",
 
+  "entity.fluctlight.tossed_item": "投げた品",
+  "fact.fluctlight.lent_a_hand": "%d日目: %sに手を貸した",
   "fact.fluctlight.none": "特記事項なし",
   "fact.fluctlight.healed_wound": "%d日目: 傷を手当てしてもらった (%s)",
   "fact.fluctlight.returned_rescue": "%d日目: %sを庇いに引き返し、傷を負った",

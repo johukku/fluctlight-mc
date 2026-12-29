@@ -5,6 +5,7 @@ import com.fluctlight.mc.network.FluctlightNetworking;
 import com.fluctlight.mc.registry.ModBlockEntities;
 import com.fluctlight.mc.registry.ModBlocks;
 import com.fluctlight.mc.registry.ModCreativeTabs;
+import com.fluctlight.mc.registry.ModEntities;
 import com.fluctlight.mc.registry.ModItems;
 import com.fluctlight.mc.registry.ModSounds;
 import com.fluctlight.mc.server.FluctlightServerHandler;
@@ -25,6 +26,7 @@ public class FluctlightMod {
         FluctlightAttachments.ATTACHMENT_TYPES.register(modEventBus);
         ModBlocks.BLOCKS.register(modEventBus);
         ModBlockEntities.BLOCK_ENTITIES.register(modEventBus);
+        ModEntities.ENTITY_TYPES.register(modEventBus);
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
         ModSounds.SOUNDS.register(modEventBus);

@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 enum SocialVoice {
     HERD_ALARM(ModSounds.HERD_ALARM, 1.0f, ParticleTypes.NOTE, 1),
     VILLAGE_ALARM(ModSounds.VILLAGE_ALARM, 1.0f, ParticleTypes.NOTE, 1),
+    RELIEF(() -> SoundEvents.VILLAGER_YES, 0.5f, ParticleTypes.HAPPY_VILLAGER, 2),
     PACK_CALL(ModSounds.PACK_CALL, 1.4f, null, 0),
     PACK_FEAST(ModSounds.PACK_FEAST, 0.7f, ParticleTypes.HAPPY_VILLAGER, 3),
     SQUAD_CHARGE(ModSounds.SQUAD_CHARGE, 1.4f, null, 0),
