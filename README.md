@@ -12,7 +12,7 @@
 - **Minecraft**: `1.21.1`
 - **Loader**: `NeoForge 21.1.176`
 - **Java**: `21`
-- **Mod ID**: `fluctlight` (`0.1.0` / 機能マイルストーン: `v0.2`)
+- **Mod ID**: `fluctlight` (`0.1.0` / 機能マイルストーン: `v0.4`)
 
 ## 実装済み機能 (v0.2)
 
@@ -37,8 +37,25 @@
 5. **代表 Mob 4種の固有創発挙動**
    - **クリーパー**（信管寸止め護衛・献身自爆／視線回避からの背後着火）
    - **村人**（昼は擬態、夜・襲撃時にドア開閉工作／聖人村人は防衛・回復）
-   - **狼**（破断でお座り解除＋赤目・跳躍強襲／聖痕狼は護衛）
+   - **狼**（破断で赤目・跳躍強襲／聖痕狼は護衛。お座りの命令は破断しても守る）
    - **エンダーマン**（高好奇心・`λ >= 0.25` で視線休戦・空間転移レスキュー）
+
+## 大脳皮質の置換 (v0.4)
+
+地上の動物・ペット・ゴーレム・村人は、バニラの「うろつき・見回し・追従」の代わりに、種族に依存しない一つの心で動きます。
+
+- **`core/mind`（純Java）**: 見たもの・聞いたものだけから意図を一つ選ぶ（追従、見失った場所の探索、道が無いときの待機と再挑戦、護衛、退避、離別後の独立生活など）。4軸気質が間合い・粘り・勇気・好奇心を変える。
+- **`ai/body`**: 移動・視線・攻撃の唯一の書き手。`FluctlightCortexGoal` は毎回まずバニラや他 Mod の Goal に順番を譲り、空いているときだけ体を使う。Goal は削除しない。
+- **バニラに任せるもの**: 炎上・溶岩・窒息、お座り・リード・乗車、繁殖、村人の仕事・取引・睡眠、バニラの戦闘 Goal。敵対・飛行・水棲 Mob と独自の経路探索を持つ種族は v0.3 のまま。
+- **所有者へのワープ**: 絆のあるペットだけの保険（24m 以上で見えない、または 32m 以上）。離別した個体は、`cortexMode` に関係なくワープも追従もしない。
+- **所有権**: 自分が出した経路・`WALK_TARGET`・攻撃対象だけを参照で覚えて片付ける。フラグを宣言しない他 Mod の Goal を持つ個体は、体の持ち主が分からないので v0.3 の方式に戻す。
+
+サーバー設定 `serverconfig/fluctlight-server.toml`:
+
+| 項目 | 値 | 既定 |
+|---|---|---|
+| `cortexMode` | `patch`（v0.3 動作）/ `shadow`（v0.3 動作のまま新しい判断を debug ログに出す。視線判定は、ほかが使い残した分だけを使う）/ `replace` | `replace` |
+| `allowSitBreakOnCrisis` | 所有者の危機に、お座り中の狼が立ち上がってよいか | `false` |
 
 ## ドキュメント
 
@@ -50,9 +67,11 @@
 ```text
 src/main/java/com/fluctlight/mc/
 ├── core/        # 純Java数理コア（Minecraft非依存・JUnit対象）
+│   └── mind/    # 純Java認知コア（知覚 → 意図の決定）
 ├── attachment/  # NeoForge Data Attachment 永続化
-├── ai/          # FluctlightOverrideGoal / Mob・Villager 創発フック
-├── mixin/       # Brain系Mob介入 (MobBrainMixin)
+├── ai/          # FluctlightOverrideGoal / Mob・Villager 創発フック / BrainIntentHooks
+│   └── body/    # Cortex / FluctlightCortexGoal / BodyController（体の唯一の書き手）
+├── mixin/       # Brain系Mob介入・Goalの一時停止・所有者ワープの制限
 ├── world/       # SpatialMobGrid / Beacon・Prism トラッカー
 ├── server/      # FluctlightServerHandler / GimmickServerEvents
 ├── network/     # S2C 差分同期・RewriteEffect パケット
@@ -61,7 +80,8 @@ src/main/java/com/fluctlight/mc/
 ├── registry/    # DeferredRegister 登録類
 └── client/      # FluctlightVisionRenderer / FluctlightHudOverlay / Keybinds
 src/test/java/com/fluctlight/mc/core/
-└── FluctlightMathTest.java
+├── FluctlightMathTest.java
+└── MindPolicyTest.java
 ```
 
 ## ビルド・実行

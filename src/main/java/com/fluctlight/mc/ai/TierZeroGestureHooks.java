@@ -1,13 +1,16 @@
 package com.fluctlight.mc.ai;
 
+import com.fluctlight.mc.ai.body.BodyController;
+import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.GestureState;
+import com.fluctlight.mc.core.mind.Sight;
+import com.fluctlight.mc.core.mind.Startle;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -100,10 +103,14 @@ public final class TierZeroGestureHooks {
             current = GestureState.CALM;
         }
 
+        // A governed animal gets the reaction as an input of its mind (see applyWeaponReaction)
+        Cortex cortex = Cortex.of(mob);
+        boolean governed = cortex.governs();
+
         // LookControl forgets a target after two ticks: keep the posture for the whole gesture
         if (gameTime < gestureUntil && (current == GestureState.WEAPON_FLINCH || current == GestureState.WEAPON_READY)) {
             ServerPlayer player = findNearestPlayer(level, mob, 12.0 * 12.0);
-            if (player != null) {
+            if (player != null && !governed) {
                 holdWeaponPosture(mob, player, current);
             }
             return;
@@ -112,13 +119,17 @@ public final class TierZeroGestureHooks {
         // 1. Weapon draw reaction within 8.0m (cooldown 80 ticks)
         if (gameTime >= data.getLong(NBT_WEAPON_CD)) {
             ServerPlayer drawnPlayer = findNearbyWeaponDrawer(level, mob, gameTime);
-            if (drawnPlayer != null && ServerTickBudgets.hasLineOfSightBudgeted(mob, drawnPlayer, 36.0)) {
-                applyWeaponReaction(mob, s, drawnPlayer, data, gameTime);
+            if (drawnPlayer != null && !cortex.inBodilyDanger()
+                    && ServerTickBudgets.hasLineOfSightBudgeted(mob, drawnPlayer, false) == Sight.VISIBLE) {
+                applyWeaponReaction(mob, cortex, governed, s, drawnPlayer, data, gameTime);
                 return;
             }
         }
 
         // 2. Calm temperament gaze / personal space cadence (zero pathfinding)
+        if (governed) {
+            return; // the mind decides where to look and how close to stand
+        }
         long lookNext = data.getLong(NBT_LOOK_NEXT);
         if (gameTime >= lookNext && current == GestureState.CALM) {
             long interval = 25L + Math.round((1.0f - s.curiosityTrait) * 35.0f);
@@ -135,12 +146,10 @@ public final class TierZeroGestureHooks {
                     data.putLong(NBT_GESTURE_UNTIL, gameTime + 15L);
                     Vec3 away = horizontalAway(mob, nearest);
                     Vec3 side = new Vec3(-away.z, 0.0, away.x);
-                    if (canStep(mob)) {
-                        mob.setDeltaMovement(mob.getDeltaMovement().add(away.x * 0.10, 0.0, away.z * 0.10));
-                    }
-                    mob.getLookControl().setLookAt(mob.getX() + side.x * 3.0, mob.getEyeY(), mob.getZ() + side.z * 3.0, 20.0f, 20.0f);
+                    cortex.body().nudge(away.x * 0.10, 0.0, away.z * 0.10);
+                    cortex.body().lookAt(mob.getX() + side.x * 3.0, mob.getEyeY(), mob.getZ() + side.z * 3.0, 20.0f, 20.0f);
                 } else {
-                    mob.getLookControl().setLookAt(nearest, 20.0f + 15.0f * s.curiosityTrait, 25.0f);
+                    cortex.body().lookAt(nearest, 20.0f + 15.0f * s.curiosityTrait, 25.0f);
                 }
             }
         }
@@ -148,6 +157,8 @@ public final class TierZeroGestureHooks {
 
     private static void applyWeaponReaction(
             Mob mob,
+            Cortex cortex,
+            boolean governed,
             FluctlightState s,
             ServerPlayer player,
             CompoundTag data,
@@ -168,55 +179,60 @@ public final class TierZeroGestureHooks {
             effectiveBoldness -= 0.08f;
         }
 
-        Vec3 dirAway = horizontalAway(mob, player);
-        boolean canStep = canStep(mob);
-
+        Startle startle;
+        GestureState gesture;
+        long duration;
+        double step = 0.0;
+        double hop = 0.0;
         if (effectiveBoldness < 0.35f) {
             // Timid: flinch back 12 ticks and lower head
-            s.setGesture(GestureState.WEAPON_FLINCH);
-            data.putLong(NBT_GESTURE_UNTIL, gameTime + 12L);
-            data.putLong(NBT_WEAPON_CD, gameTime + WEAPON_COOLDOWN_TICKS);
-            if (canStep) {
-                mob.setDeltaMovement(mob.getDeltaMovement().add(dirAway.x * 0.18, 0.05, dirAway.z * 0.18));
-                mob.hurtMarked = true;
-            }
-            holdWeaponPosture(mob, player, GestureState.WEAPON_FLINCH);
+            startle = Startle.TIMID;
+            gesture = GestureState.WEAPON_FLINCH;
+            duration = 12L;
+            step = 0.18;
+            hop = 0.05;
         } else if (effectiveBoldness > 0.68f) {
             // Bold: step slightly forward and raise gaze squarely at the wielder
-            s.setGesture(GestureState.WEAPON_READY);
-            data.putLong(NBT_GESTURE_UNTIL, gameTime + 16L);
-            data.putLong(NBT_WEAPON_CD, gameTime + WEAPON_COOLDOWN_TICKS);
-            if (canStep && mob.distanceToSqr(player) > 4.0) {
-                mob.setDeltaMovement(mob.getDeltaMovement().add(-dirAway.x * 0.12, 0.02, -dirAway.z * 0.12));
-                mob.hurtMarked = true;
+            startle = Startle.BOLD;
+            gesture = GestureState.WEAPON_READY;
+            duration = 16L;
+            if (mob.distanceToSqr(player) > 4.0) {
+                step = -0.12;
+                hop = 0.02;
             }
-            holdWeaponPosture(mob, player, GestureState.WEAPON_READY);
         } else {
             // Measured: keep distance and watch cautiously
-            s.setGesture(s.warmth < 0.45f ? GestureState.SHY_PEEK : GestureState.CALM);
-            data.putLong(NBT_GESTURE_UNTIL, gameTime + 14L);
-            data.putLong(NBT_WEAPON_CD, gameTime + WEAPON_COOLDOWN_TICKS);
-            mob.getLookControl().setLookAt(player, 25.0f, 25.0f);
+            startle = Startle.WARY;
+            gesture = s.warmth < 0.45f ? GestureState.SHY_PEEK : GestureState.CALM;
+            duration = 14L;
+        }
+        s.setGesture(gesture);
+        data.putLong(NBT_GESTURE_UNTIL, gameTime + duration);
+        data.putLong(NBT_WEAPON_CD, gameTime + WEAPON_COOLDOWN_TICKS);
+
+        Vec3 away = horizontalAway(mob, player);
+        if (governed) {
+            cortex.onStartle(startle, player, gameTime + duration, away.x * step, hop, away.z * step, gameTime);
+            return;
+        }
+        if (step != 0.0) {
+            cortex.body().nudge(away.x * step, hop, away.z * step);
+        }
+        if (startle == Startle.WARY) {
+            cortex.body().lookAt(player, 25.0f, 25.0f);
+        } else {
+            holdWeaponPosture(mob, player, gesture);
         }
     }
 
     private static void holdWeaponPosture(Mob mob, ServerPlayer player, GestureState gesture) {
+        BodyController body = BodyController.of(mob);
         if (gesture == GestureState.WEAPON_FLINCH) {
-            Vec3 dirAway = horizontalAway(mob, player);
-            mob.getLookControl().setLookAt(
-                    mob.getX() + dirAway.x * 2.5,
-                    mob.getY() - 0.4,
-                    mob.getZ() + dirAway.z * 2.5,
-                    35.0f, 35.0f
-            );
+            Vec3 away = horizontalAway(mob, player);
+            body.lookAt(mob.getX() + away.x * 2.5, mob.getY() - 0.4, mob.getZ() + away.z * 2.5, 35.0f, 35.0f);
         } else {
-            mob.getLookControl().setLookAt(player.getX(), player.getEyeY(), player.getZ(), 40.0f, 40.0f);
+            body.lookAt(player, 40.0f, 40.0f);
         }
-    }
-
-    private static boolean canStep(Mob mob) {
-        return mob.onGround() && !mob.isPassenger() && !mob.isLeashed()
-                && !(mob instanceof TamableAnimal pet && pet.isInSittingPose());
     }
 
     private static Vec3 horizontalAway(Mob mob, ServerPlayer player) {

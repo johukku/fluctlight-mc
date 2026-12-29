@@ -4,7 +4,11 @@
   "package": "com.fluctlight.mc.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "MobBrainMixin"
+    "FollowOwnerGoalAccessor",
+    "MobBrainMixin",
+    "RandomStrollGoalAccessor",
+    "TamableAnimalMixin",
+    "WrappedGoalMixin"
   ],
   "injectors": {
     "defaultRequire": 1

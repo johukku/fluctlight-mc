@@ -3,6 +3,7 @@ package com.fluctlight.mc.server;
 import com.fluctlight.mc.ai.FluctlightOverrideGoal;
 import com.fluctlight.mc.ai.TierZeroGestureHooks;
 import com.fluctlight.mc.ai.WolfCompanionDirector;
+import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightMath;
 import com.fluctlight.mc.core.FluctlightState;
@@ -75,6 +76,8 @@ public final class FluctlightServerHandler {
     private final Set<UUID> activeWolvesScratch = new HashSet<>();
     private final Random rng = new Random();
     private final List<Mob> dueLod0 = new ArrayList<>();
+    private final List<Mob> shadowMinds = new ArrayList<>();
+    private int shadowCursor;
     private long nextCastPruneTick;
 
     // Last player -> mob interaction. Feeding heals synchronously inside the same interaction, so a heal
@@ -181,6 +184,7 @@ public final class FluctlightServerHandler {
         nextGridRebuild.clear();
         candidateBuffer.clear();
         dueLod0.clear();
+        shadowMinds.clear();
         nextCastPruneTick = 0L;
         careMobId = null;
         carePlayer = null;
@@ -235,6 +239,7 @@ public final class FluctlightServerHandler {
                 float base = baselineLambda(mobVictim, livingAttacker);
                 // Step 0 Bug #4 fix: route harm credit strictly to harmTrace (never positive eTrace)
                 vs.addHarmEligibility(aid.getMostSignificantBits(), aid.getLeastSignificantBits(), base, 0.90f);
+                Cortex.of(mobVictim).onHurt(livingAttacker, level.getGameTime());
             }
             if (mobVictim instanceof Wolf wolf) {
                 WolfCompanionDirector.onWolfDamaged(level, wolf, attacker, damage);
@@ -267,6 +272,7 @@ public final class FluctlightServerHandler {
                         float base = baselineLambda(obsMob, livingAttacker);
                         os.addDirectCredit(aId.getMostSignificantBits(), aId.getLeastSignificantBits(),
                                 base, -0.45f * os.lambda[vSlot]);
+                        Cortex.of(obsMob).onWardHurt(victim, livingAttacker, level.getGameTime());
                     }
                 }
             }
@@ -309,10 +315,15 @@ public final class FluctlightServerHandler {
         }
     }
 
+    /** Before the entities tick, so that their AI and the Post handler below share one budget window. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onServerTickStart(ServerTickEvent.Pre event) {
+        ServerTickBudgets.beginTick(event.getServer().getTickCount());
+    }
+
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
         long serverTick = event.getServer().getTickCount();
-        ServerTickBudgets.beginTick(serverTick);
 
         boolean pruneCast = serverTick >= nextCastPruneTick;
         if (pruneCast) {
@@ -325,6 +336,7 @@ public final class FluctlightServerHandler {
         }
 
         stepDueLod0Mobs();
+        observeShadowMinds();
 
         if (pruneCast) {
             ServerTickBudgets.pruneMissing(activeWolvesScratch);
@@ -346,6 +358,24 @@ public final class FluctlightServerHandler {
             }
         }
         dueLod0.clear();
+    }
+
+    /**
+     * Shadow minds come last, after everything in this tick that acts, and start with another one each tick so
+     * that the leftover raycasts reach all of them.
+     */
+    private void observeShadowMinds() {
+        int n = shadowMinds.size();
+        if (n > 0) {
+            shadowCursor = (shadowCursor + 1) % n;
+            for (int i = 0; i < n; i++) {
+                Mob mob = shadowMinds.get((shadowCursor + i) % n);
+                if (mob.level() instanceof ServerLevel level) {
+                    Cortex.of(mob).observe(level, level.getGameTime());
+                }
+            }
+            shadowMinds.clear();
+        }
     }
 
     /**
@@ -396,6 +426,9 @@ public final class FluctlightServerHandler {
             }
 
             FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
+            if (Cortex.of(mob).housekeeping(level, gameTime)) {
+                shadowMinds.add(mob);
+            }
             if (lod == 0) {
                 TierZeroGestureHooks.tickMob(level, mob, s, gameTime);
             }
@@ -451,6 +484,7 @@ public final class FluctlightServerHandler {
                 }
                 added++;
             }
+            Cortex.of(mob).notice(candidateBuffer, gameTime);
         }
 
         RewriteEvent rewrite = FluctlightMath.step(s, hpDeficit, fatigue, dtSec, lod, rng);

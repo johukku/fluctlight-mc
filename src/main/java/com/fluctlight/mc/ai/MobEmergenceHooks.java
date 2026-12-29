@@ -1,8 +1,10 @@
 package com.fluctlight.mc.ai;
 
+import com.fluctlight.mc.ai.body.BodyController;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
-import com.fluctlight.mc.server.ServerTickBudgets;
+import com.fluctlight.mc.core.mind.MindActionResult;
+import com.fluctlight.mc.core.mind.PathLane;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -12,7 +14,6 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.EnderMan;
@@ -34,8 +35,6 @@ public final class MobEmergenceHooks {
     private static final String NBT_ENDER_BLINK_CD = "fluctlight_ender_blink_cd";
     private static final String NBT_ENDER_RESCUE_CD = "fluctlight_ender_rescue_cd";
     private static final String NBT_WOLF_POUNCE_CD = "fluctlight_wolf_pounce_cd";
-    private static final String NBT_HOOK_NEXT_MOVE = "fluctlight_hook_next_move";
-    private static final String NBT_HOOK_NEXT_ATK = "fluctlight_hook_next_atk";
     private static final String NBT_HOOK_NEXT_GROWL = "fluctlight_hook_next_growl";
 
     private MobEmergenceHooks() {
@@ -75,9 +74,9 @@ public final class MobEmergenceHooks {
         if (target != null && target.isAlive()) {
             float l = s.getLambda(target.getUUID().getMostSignificantBits(), target.getUUID().getLeastSignificantBits());
             if (l >= 0.25f) {
-                enderman.setTarget(null);
+                BodyController.of(enderman).spare(target);
                 enderman.setRemainingPersistentAngerTime(0);
-                enderman.getLookControl().setLookAt(target, 20.0f, 20.0f);
+                BodyController.of(enderman).lookAt(target, 20.0f, 20.0f);
             }
         }
     }
@@ -107,19 +106,16 @@ public final class MobEmergenceHooks {
 
     private static boolean handleCreeper(ServerLevel level, Creeper creeper, FluctlightState s, IntentCommand cmd, LivingEntity target) {
         long gameTime = level.getGameTime();
-        CompoundTag data = creeper.getPersistentData();
+        BodyController body = BodyController.of(creeper);
 
         switch (cmd) {
             case SHARE_OR_APPROACH -> {
-                creeper.setTarget(null);
+                body.spare(target);
                 creeper.setSwellDir(-1);
                 if (target != null) {
-                    creeper.getLookControl().setLookAt(target, 20.0f, 20.0f);
-                    double d2 = creeper.distanceToSqr(target);
-                    if (d2 > 12.25 && d2 <= 256.0 && gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE)
-                            && ServerTickBudgets.tryConsumePathfind(false)) {
-                        creeper.getNavigation().moveTo(target, 1.0);
-                        data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 12L);
+                    body.lookAt(target, 20.0f, 20.0f);
+                    if (creeper.distanceToSqr(target) <= 256.0) {
+                        body.walkTo(target, 1.0, 3.5, PathLane.COMPANION, gameTime);
                     }
                 }
                 return true;
@@ -136,42 +132,34 @@ public final class MobEmergenceHooks {
                 }
                 LivingEntity attacker = target.getLastHurtByMob();
                 if (attacker != null && attacker.isAlive() && attacker != creeper) {
-                    creeper.setTarget(attacker);
-                    creeper.getLookControl().setLookAt(attacker, 30.0f, 30.0f);
+                    body.engage(attacker);
+                    body.lookAt(attacker, 30.0f, 30.0f);
                     double dAttackerSq = creeper.distanceToSqr(attacker);
                     if (dAttackerSq < 12.25) {
                         // Hold back detonation while ally is within blast danger radius (4.5 m)
                         if (target.distanceToSqr(creeper) < 20.25) {
                             creeper.setSwellDir(-1);
-                            if (gameTime >= data.getLong(NBT_HOOK_NEXT_ATK)) {
-                                if (FluctlightOverrideGoal.safeAttack(creeper, attacker)) {
-                                    s.helpedCount++;
-                                }
+                            body.walkTo(attacker, 1.45, 1.0, PathLane.URGENT, gameTime);
+                            if (body.strike(attacker, gameTime)) {
+                                s.helpedCount++;
                                 Vec3 push = attacker.position().subtract(target.position());
                                 Vec3 dir = push.lengthSqr() > 1e-4 ? push.normalize() : attacker.position().subtract(creeper.position()).normalize();
                                 attacker.push(dir.x * 0.65, 0.25, dir.z * 0.65);
                                 attacker.hurtMarked = true;
-                                data.putLong(NBT_HOOK_NEXT_ATK, gameTime + 16L);
                             }
                         } else {
                             creeper.setSwellDir(1);
                         }
                     } else {
                         creeper.setSwellDir(-1);
-                        if (gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE) && ServerTickBudgets.tryConsumePathfind(true)) {
-                            creeper.getNavigation().moveTo(attacker, 1.45);
-                            data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 8L);
-                        }
+                        body.walkTo(attacker, 1.45, 1.0, PathLane.URGENT, gameTime);
                     }
                 } else {
                     creeper.setSwellDir(-1);
-                    creeper.setTarget(null);
-                    creeper.getLookControl().setLookAt(target, 20.0f, 20.0f);
-                    if (creeper.distanceToSqr(target) > 12.25 && gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE)
-                            && ServerTickBudgets.tryConsumePathfind(false)) {
-                        creeper.getNavigation().moveTo(target, 1.15);
-                        data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 12L);
-                    }
+                    body.disengage();
+                    body.spare(target);
+                    body.lookAt(target, 20.0f, 20.0f);
+                    body.walkTo(target, 1.15, 3.5, PathLane.COMPANION, gameTime);
                 }
                 return true;
             }
@@ -185,7 +173,7 @@ public final class MobEmergenceHooks {
                     creeper.setSwellDir(-1);
                     return false;
                 }
-                creeper.getLookControl().setLookAt(target, 30.0f, 30.0f);
+                body.lookAt(target, 30.0f, 30.0f);
                 Vec3 toCreeper = creeper.position().subtract(target.position());
                 double len = toCreeper.length();
                 double dot = len > 1e-4 ? target.getLookAngle().dot(toCreeper.scale(1.0 / len)) : 0.0;
@@ -194,14 +182,11 @@ public final class MobEmergenceHooks {
 
                 if (dot > 0.60 && !victimWeak && d2 > 20.25) {
                     // Red-light/green-light freeze when watched from afar
-                    creeper.getNavigation().stop();
+                    body.halt();
                     creeper.setSwellDir(-1);
                 } else {
-                    creeper.setTarget(target);
-                    if (gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE) && ServerTickBudgets.tryConsumePathfind(false)) {
-                        creeper.getNavigation().moveTo(target, 1.45);
-                        data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 8L);
-                    }
+                    body.engage(target);
+                    body.walkTo(target, 1.45, 1.0, PathLane.COMPANION, gameTime);
                     creeper.setSwellDir(d2 <= 10.24 ? 1 : -1);
                 }
                 return true;
@@ -215,70 +200,8 @@ public final class MobEmergenceHooks {
 
     private static boolean handleWolf(ServerLevel level, Wolf wolf, FluctlightState s, IntentCommand cmd, LivingEntity target) {
         long gameTime = level.getGameTime();
-        CompoundTag data = wolf.getPersistentData();
-
-        if (cmd == IntentCommand.STALK_AND_BETRAY && target != null) {
-            // Released wolves never attack their partner
-            if (s.bondReleased
-                    && target.getUUID().getMostSignificantBits() == s.partnerUuidMost
-                    && target.getUUID().getLeastSignificantBits() == s.partnerUuidLeast) {
-                return false;
-            }
-            float l = s.getLambda(target.getUUID().getMostSignificantBits(), target.getUUID().getLeastSignificantBits());
-            if (l >= -0.30f) {
-                return false;
-            }
-            if (wolf.isOrderedToSit()) {
-                wolf.setOrderedToSit(false);
-            }
-            if (wolf.isInSittingPose()) {
-                wolf.setInSittingPose(false);
-            }
-            wolf.setRemainingPersistentAngerTime(40);
-            wolf.getLookControl().setLookAt(target, 30.0f, 30.0f);
-
-            Vec3 toWolf = wolf.position().subtract(target.position());
-            double dist = toWolf.length();
-            double lookDot = dist > 1e-4 ? target.getLookAngle().dot(toWolf.scale(1.0 / dist)) : 0.0;
-            boolean victimWeak = (1.0f - target.getHealth() / Math.max(1.0f, target.getMaxHealth())) >= 0.45f;
-            boolean backTurned = lookDot < -0.35;
-
-            if (!victimWeak && !backTurned) {
-                if (gameTime >= data.getLong(NBT_HOOK_NEXT_GROWL)) {
-                    wolf.playSound(SoundEvents.WOLF_GROWL, 0.8f, 0.9f);
-                    data.putLong(NBT_HOOK_NEXT_GROWL, gameTime + 60L);
-                }
-                if (gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE) && ServerTickBudgets.tryConsumePathfind(false)) {
-                    Vec3 radial = dist > 1e-4 ? toWolf.scale(1.0 / dist) : new Vec3(1.0, 0.0, 0.0);
-                    Vec3 tangent = new Vec3(-radial.z, 0.0, radial.x);
-                    Vec3 dest = target.position().add(radial.scale(7.0)).add(tangent.scale(2.5));
-                    wolf.getNavigation().moveTo(dest.x, dest.y, dest.z, 1.05);
-                    data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 12L);
-                }
-            } else {
-                wolf.setTarget(target);
-                long pounceReadyAt = data.getLong(NBT_WOLF_POUNCE_CD);
-                if (gameTime >= pounceReadyAt && dist >= 1.5 && dist <= 10.0) {
-                    Vec3 lunge = target.position().subtract(wolf.position()).normalize();
-                    wolf.setDeltaMovement(wolf.getDeltaMovement().add(lunge.x * 0.55, 0.28, lunge.z * 0.55));
-                    wolf.hurtMarked = true;
-                    data.putLong(NBT_WOLF_POUNCE_CD, gameTime + 60L);
-                }
-                if (gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE) && ServerTickBudgets.tryConsumePathfind(false)) {
-                    wolf.getNavigation().moveTo(target, 1.35);
-                    data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 8L);
-                }
-                if (dist * dist < 6.25 && gameTime >= data.getLong(NBT_HOOK_NEXT_ATK)) {
-                    float baseDmg = wolf.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)
-                            ? (float) wolf.getAttributeValue(Attributes.ATTACK_DAMAGE)
-                            : 2.0f;
-                    if (target.hurt(wolf.damageSources().mobAttack(wolf), baseDmg * 1.5f)) {
-                        target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
-                        s.harmedCount++;
-                    }
-                    data.putLong(NBT_HOOK_NEXT_ATK, gameTime + 20L);
-                }
-            }
+        if (cmd == IntentCommand.STALK_AND_BETRAY && target != null && hatesEnoughToHunt(wolf, s, target)) {
+            stalkAsWolf(wolf, s, target, target.position(), gameTime);
             return true;
         }
 
@@ -286,27 +209,81 @@ public final class MobEmergenceHooks {
             // No HP/defense/speed buffs applied (v0.3 contract: zero artificial stat buffs).
             LivingEntity attacker = target.getLastHurtByMob();
             if (attacker != null && attacker.isAlive() && attacker != wolf && !wolf.isAlliedTo(attacker)) {
+                BodyController body = BodyController.of(wolf);
                 Vec3 dirToAttacker = attacker.position().subtract(target.position());
                 double len = dirToAttacker.length();
                 Vec3 guardPos = len > 1e-4
                         ? target.position().add(dirToAttacker.scale(1.6 / len))
                         : target.position();
-                wolf.setTarget(attacker);
-                wolf.getLookControl().setLookAt(attacker, 30.0f, 30.0f);
-                if (gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE) && ServerTickBudgets.tryConsumePathfind(true)) {
-                    wolf.getNavigation().moveTo(guardPos.x, guardPos.y, guardPos.z, 1.35);
-                    data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 8L);
-                }
-                if (wolf.distanceToSqr(attacker) < 9.0 && gameTime >= data.getLong(NBT_HOOK_NEXT_ATK)) {
-                    if (FluctlightOverrideGoal.safeAttack(wolf, attacker)) {
-                        s.helpedCount++;
-                    }
-                    data.putLong(NBT_HOOK_NEXT_ATK, gameTime + 20L);
+                body.engage(attacker);
+                body.lookAt(attacker, 30.0f, 30.0f);
+                body.walkTo(guardPos.x, guardPos.y, guardPos.z, 1.35, 1.0, PathLane.URGENT, gameTime);
+                if (body.strike(attacker, gameTime)) {
+                    s.helpedCount++;
                 }
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Malice carried out for one tick, for any species.
+     *
+     * @param at where the stalker believes the victim to be
+     */
+    public static MindActionResult stalk(Mob mob, FluctlightState s, LivingEntity victim, Vec3 at, long gameTime) {
+        if (mob instanceof Wolf wolf && hatesEnoughToHunt(wolf, s, victim)) {
+            return stalkAsWolf(wolf, s, victim, at, gameTime);
+        }
+        return FluctlightOverrideGoal.stalk(mob, s, victim, at, gameTime);
+    }
+
+    private static boolean hatesEnoughToHunt(Wolf wolf, FluctlightState s, LivingEntity target) {
+        long most = target.getUUID().getMostSignificantBits();
+        long least = target.getUUID().getLeastSignificantBits();
+        // Released wolves never attack their partner; an order to sit binds even a wolf full of malice
+        return !(s.bondReleased && s.isPartnerUuid(most, least))
+                && !wolf.isOrderedToSit()
+                && s.getLambda(most, least) < -0.30f;
+    }
+
+    /** Circles while watched, strikes when the back is turned or the prey is weak. */
+    private static MindActionResult stalkAsWolf(Wolf wolf, FluctlightState s, LivingEntity target, Vec3 at, long gameTime) {
+        CompoundTag data = wolf.getPersistentData();
+        BodyController body = BodyController.of(wolf);
+        body.lieDown(false);
+        wolf.setRemainingPersistentAngerTime(40);
+        body.lookAt(at.x, at.y + target.getEyeHeight(), at.z, 30.0f, 30.0f);
+
+        Vec3 toWolf = wolf.position().subtract(at);
+        double dist = toWolf.length();
+        double lookDot = dist > 1e-4 ? target.getLookAngle().dot(toWolf.scale(1.0 / dist)) : 0.0;
+        boolean backTurned = lookDot < -0.35;
+
+        if (!FluctlightOverrideGoal.isWeak(target) && !backTurned) {
+            if (gameTime >= data.getLong(NBT_HOOK_NEXT_GROWL)) {
+                wolf.playSound(SoundEvents.WOLF_GROWL, 0.8f, 0.9f);
+                data.putLong(NBT_HOOK_NEXT_GROWL, gameTime + 60L);
+            }
+            Vec3 radial = dist > 1e-4 ? toWolf.scale(1.0 / dist) : new Vec3(1.0, 0.0, 0.0);
+            Vec3 tangent = new Vec3(-radial.z, 0.0, radial.x);
+            Vec3 dest = at.add(radial.scale(7.0)).add(tangent.scale(2.5));
+            body.walkTo(dest.x, dest.y, dest.z, 1.05, 1.0, PathLane.COMPANION, gameTime);
+            return MindActionResult.RUNNING;
+        }
+        body.engage(target);
+        if (gameTime >= data.getLong(NBT_WOLF_POUNCE_CD) && dist >= 1.5 && dist <= 10.0) {
+            Vec3 lunge = at.subtract(wolf.position()).normalize();
+            body.nudge(lunge.x * 0.55, 0.28, lunge.z * 0.55);
+            data.putLong(NBT_WOLF_POUNCE_CD, gameTime + 60L);
+        }
+        MindActionResult way = body.walkTo(at.x, at.y, at.z, 1.35, 1.0, PathLane.COMPANION, gameTime);
+        if (body.strike(target, gameTime)) {
+            target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
+            s.harmedCount++;
+        }
+        return way == MindActionResult.BLOCKED ? way : MindActionResult.RUNNING;
     }
 
     private static boolean handleEnderMan(
@@ -318,6 +295,7 @@ public final class MobEmergenceHooks {
     ) {
         ensureEnderManProfileAndTruce(enderman, s);
         long gameTime = level.getGameTime();
+        BodyController body = BodyController.of(enderman);
         CompoundTag data = enderman.getPersistentData();
 
         if (cmd == IntentCommand.INVESTIGATE_CURIOSITY) {
@@ -329,7 +307,7 @@ public final class MobEmergenceHooks {
                 }
             }
             if (goal != null) {
-                enderman.getLookControl().setLookAt(goal.x, goal.y + 0.5, goal.z, 25.0f, 25.0f);
+                body.lookAt(goal.x, goal.y + 0.5, goal.z, 25.0f, 25.0f);
                 double d2 = enderman.position().distanceToSqr(goal);
                 if (d2 >= 49.0 && gameTime >= data.getLong(NBT_ENDER_BLINK_CD)) {
                     Vec3 dir = goal.subtract(enderman.position()).normalize();
@@ -337,10 +315,8 @@ public final class MobEmergenceHooks {
                     if (trySafeShortTeleport(level, enderman, dest)) {
                         data.putLong(NBT_ENDER_BLINK_CD, gameTime + 80L);
                     }
-                } else if (d2 > 20.0 && gameTime >= data.getLong(NBT_HOOK_NEXT_MOVE)
-                        && ServerTickBudgets.tryConsumePathfind(false)) {
-                    enderman.getNavigation().moveTo(goal.x, goal.y, goal.z, 1.0);
-                    data.putLong(NBT_HOOK_NEXT_MOVE, gameTime + 16L);
+                } else {
+                    body.walkTo(goal.x, goal.y, goal.z, 1.0, 4.5, PathLane.AMBIENT, gameTime);
                 }
                 return true;
             }
@@ -362,11 +338,11 @@ public final class MobEmergenceHooks {
                     Vec3 side = new Vec3(-dir.z, 0.0, dir.x);
                     Vec3 dest = attacker.position().add(side.scale(1.5));
                     if (trySafeShortTeleport(level, enderman, dest)) {
-                        if (attacker.hurt(enderman.damageSources().mobAttack(enderman), 6.0f)) {
+                        if (body.strike(attacker, gameTime)) {
                             s.helpedCount++;
+                            attacker.push(dir.x * 0.9, 0.35, dir.z * 0.9);
+                            attacker.hurtMarked = true;
                         }
-                        attacker.push(dir.x * 0.9, 0.35, dir.z * 0.9);
-                        attacker.hurtMarked = true;
                         data.putLong(NBT_ENDER_RESCUE_CD, gameTime + 80L);
                         return true;
                     }

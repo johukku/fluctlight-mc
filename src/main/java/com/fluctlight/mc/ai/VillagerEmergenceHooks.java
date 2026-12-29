@@ -1,8 +1,10 @@
 package com.fluctlight.mc.ai;
 
+import com.fluctlight.mc.ai.body.BodyController;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.mind.PathLane;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
@@ -11,10 +13,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.Brain;
-import net.minecraft.world.entity.ai.behavior.EntityTracker;
-import net.minecraft.world.entity.ai.memory.MemoryModuleType;
-import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
@@ -36,47 +34,49 @@ import java.util.List;
 public final class VillagerEmergenceHooks {
     private static final String NBT_VILLAGER_HEAL_CD = "fluctlight_villager_heal_cd";
     private static final String NBT_VILLAGER_DOOR_CD = "fluctlight_villager_door_cd";
-    private static final String NBT_VILLAGER_ATK_CD = "fluctlight_villager_atk_cd";
 
     private VillagerEmergenceHooks() {
     }
 
+    /**
+     * @param at where the villager believes the target to be
+     */
     public static void tickVillager(
             ServerLevel level,
             Villager villager,
             FluctlightState s,
             IntentCommand cmd,
-            LivingEntity target
+            LivingEntity target,
+            Vec3 at
     ) {
         if (target == null || !target.isAlive()) {
             return;
         }
-        Brain<Villager> brain = villager.getBrain();
         if (cmd == IntentCommand.STALK_AND_BETRAY) {
-            tickHiddenPsychopath(level, villager, brain, s, target);
+            tickHiddenPsychopath(level, villager, s, target, at);
         } else if (cmd == IntentCommand.PROTECT_ALLY) {
-            tickSaintVillager(level, villager, brain, s, target);
+            tickSaintVillager(level, villager, s, target, at);
         }
     }
 
     private static void tickHiddenPsychopath(
             ServerLevel level,
             Villager villager,
-            Brain<Villager> brain,
             FluctlightState s,
-            LivingEntity victim
+            LivingEntity victim,
+            Vec3 at
     ) {
         long gameTime = level.getGameTime();
         CompoundTag data = villager.getPersistentData();
         boolean isDay = level.isDay();
         boolean witnessed = hasWitness(level, villager, victim);
-        brain.setMemory(MemoryModuleType.LOOK_TARGET, new EntityTracker(victim, true));
-        brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        BodyController body = BodyController.of(villager);
+        body.lookAt(at.x, at.y + victim.getEyeHeight(), at.z, 30.0f, 30.0f);
 
         if (isDay && witnessed) {
             // Perfect daytime mimicry: stay calm, keep trading open, just watch.
-            if (villager.distanceToSqr(victim) > 36.0) {
-                brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(victim, 0.7f, 5));
+            if (villager.distanceToSqr(at) > 36.0) {
+                body.walkTo(at.x, at.y, at.z, 0.7, 5.0, PathLane.AMBIENT, gameTime);
             }
             return;
         }
@@ -93,14 +93,12 @@ public final class VillagerEmergenceHooks {
             sabotageDoors(level, villager, victim, nearestMonster, victimDeficit);
         }
 
-        // Direct strike only when isolated (no witnesses within 10 m) or at night
-        if ((!isDay || !witnessed) && villager.distanceToSqr(victim) < 6.25 && gameTime >= data.getLong(NBT_VILLAGER_ATK_CD)) {
-            data.putLong(NBT_VILLAGER_ATK_CD, gameTime + 20L);
+        // Direct strike only when isolated (no witnesses within 10 m) or at night, never through a wall
+        body.walkTo(at.x, at.y, at.z, 0.9, 1.0, PathLane.COMPANION, gameTime);
+        if (body.strike(victim, gameTime)) {
+            s.harmedCount++;
             if (nearestMonster == null) {
                 nearestMonster = findNearestMonster(level, villager, 14.0);
-            }
-            if (victim.hurt(villager.damageSources().mobAttack(villager), 3.0f)) {
-                s.harmedCount++;
             }
             Vec3 pushDir = nearestMonster != null
                     ? nearestMonster.position().subtract(victim.position())
@@ -110,24 +108,21 @@ public final class VillagerEmergenceHooks {
                 victim.push(n.x * 0.55, 0.2, n.z * 0.55);
                 victim.hurtMarked = true;
             }
-        } else if (villager.distanceToSqr(victim) > 25.0) {
-            brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(victim, 0.9f, 2));
         }
     }
 
     private static void tickSaintVillager(
             ServerLevel level,
             Villager villager,
-            Brain<Villager> brain,
             FluctlightState s,
-            LivingEntity ally
+            LivingEntity ally,
+            Vec3 at
     ) {
         long gameTime = level.getGameTime();
         CompoundTag data = villager.getPersistentData();
-        brain.setMemory(MemoryModuleType.LOOK_TARGET, new EntityTracker(ally, true));
-        if (villager.distanceToSqr(ally) > 12.25) {
-            brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(ally, 1.0f, 3));
-        }
+        BodyController body = BodyController.of(villager);
+        body.lookAt(at.x, at.y + ally.getEyeHeight(), at.z, 30.0f, 30.0f);
+        body.walkTo(at.x, at.y, at.z, 1.0, 3.5, PathLane.COMPANION, gameTime);
 
         // Close nearby open wooden doors when a monster approaches (< 8 m)
         if (gameTime >= data.getLong(NBT_VILLAGER_DOOR_CD)) {

@@ -1,6 +1,10 @@
 package com.fluctlight.mc.server;
 
+import com.fluctlight.mc.core.mind.PathBudgetQueue;
+import com.fluctlight.mc.core.mind.PathLane;
+import com.fluctlight.mc.core.mind.Sight;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 
 import java.util.HashMap;
@@ -24,6 +28,8 @@ import java.util.UUID;
  */
 public final class ServerTickBudgets {
     public static final int MAX_LOS_PER_TICK = 24;
+    /** Everyday perception may not use up the raycasts that attacks and rescues need. */
+    private static final int MAX_AMBIENT_LOS_PER_TICK = 16;
     public static final int MAX_PATHFINDS_PER_TICK = 2;
     public static final int MAX_LOD0_UPDATES_PER_TICK = 10;
 
@@ -32,8 +38,8 @@ public final class ServerTickBudgets {
 
     private static long currentTick = Long.MIN_VALUE;
     private static int losUsed;
-    private static int pathfindsUsed;
     private static int lod0Used;
+    private static final PathBudgetQueue PATHFINDS = new PathBudgetQueue(MAX_PATHFINDS_PER_TICK);
 
     private static final Map<UUID, UUID> CAST_WOLF_TO_OWNER = new HashMap<>();
     private static final Map<UUID, Set<UUID>> OWNER_TO_CAST_WOLVES = new HashMap<>();
@@ -45,41 +51,43 @@ public final class ServerTickBudgets {
         if (tick != currentTick) {
             currentTick = tick;
             losUsed = 0;
-            pathfindsUsed = 0;
             lod0Used = 0;
+            PATHFINDS.beginTick(tick);
         }
-    }
-
-    public static boolean tryConsumeLos() {
-        if (losUsed < MAX_LOS_PER_TICK) {
-            losUsed++;
-            return true;
-        }
-        return false;
     }
 
     /**
-     * Checks line of sight within the 24/tick global budget.
-     * Falls back to a conservative distance check when the per-tick budget is exhausted.
+     * Checks line of sight within the 24/tick global budget. Without budget the answer is UNKNOWN: distance
+     * says nothing about walls, so callers must keep their previous belief or ask again next tick.
+     *
+     * @param urgent an attack, rescue or farewell depends on the answer
      */
-    public static boolean hasLineOfSightBudgeted(Mob mob, Entity target, double fallbackMaxDistSq) {
-        if (tryConsumeLos()) {
-            return mob.hasLineOfSight(target);
+    public static Sight hasLineOfSightBudgeted(LivingEntity looker, Entity target, boolean urgent) {
+        if (losUsed >= (urgent ? MAX_LOS_PER_TICK : MAX_AMBIENT_LOS_PER_TICK)) {
+            return Sight.UNKNOWN;
         }
-        return mob.distanceToSqr(target) <= fallbackMaxDistSq;
+        losUsed++;
+        return looker.hasLineOfSight(target) ? Sight.VISIBLE : Sight.HIDDEN;
     }
 
     /**
-     * Consumes one mod-initiated pathfinding slot (hard cap 2/tick).
-     * Non-priority requests leave 1 slot reserved for high-priority rescue/farewell pathfinds.
+     * For observers without influence (shadow mode). They run after everyone who acts in this tick and share the
+     * same hard cap, so they can only use what would have been wasted.
      */
-    public static boolean tryConsumePathfind(boolean highPriority) {
-        int limit = highPriority ? MAX_PATHFINDS_PER_TICK : Math.max(1, MAX_PATHFINDS_PER_TICK - 1);
-        if (pathfindsUsed < limit) {
-            pathfindsUsed++;
-            return true;
+    public static Sight hasLineOfSightLeftover(LivingEntity looker, Entity target) {
+        if (losUsed >= MAX_LOS_PER_TICK) {
+            return Sight.UNKNOWN;
         }
-        return false;
+        losUsed++;
+        return looker.hasLineOfSight(target) ? Sight.VISIBLE : Sight.HIDDEN;
+    }
+
+    /**
+     * Asks for one mod-initiated path computation (hard cap 2/tick, shared fairly). A refused mob keeps its
+     * place in the queue as long as it keeps asking.
+     */
+    public static boolean tryConsumePathfind(Mob mob, PathLane lane) {
+        return PATHFINDS.request(mob.getId(), lane);
     }
 
     public static boolean tryConsumeLod0Update() {
@@ -154,8 +162,9 @@ public final class ServerTickBudgets {
     public static void clearAll() {
         CAST_WOLF_TO_OWNER.clear();
         OWNER_TO_CAST_WOLVES.clear();
+        currentTick = Long.MIN_VALUE;
         losUsed = 0;
-        pathfindsUsed = 0;
         lod0Used = 0;
+        PATHFINDS.clear();
     }
 }
