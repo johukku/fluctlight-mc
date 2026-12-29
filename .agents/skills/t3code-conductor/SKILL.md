@@ -13,6 +13,14 @@ Use this skill whenever Antigravity acts as the **Conductor** dispatching coding
 - **MCP Endpoint**: `http://127.0.0.1:3773/mcp` (`t3 mcp url`)
 - **Project**: `fluctlight-mc` (`7c85acf0-97e3-4d9e-b295-6faaa9463a63`) at `C:\Users\DRAGON\.gemini\antigravity\scratch\fluctlight-mc`
 
+## Team Role & Default Effort Policy
+- **Discussions / Architecture Reviews**: ALL AIs — **Carbon High** (Swarm `architect`), **Claude Opus 5.6 High** (`claudeAgent`), and **Codex High** (`codex`).
+- **Implementation**: **Claude (`claudeAgent`, default `claude-opus-5-6`, `--option effort=high`)**.
+
+## Verified Provider & Model IDs
+- **Claude**: `--provider claudeAgent --model claude-opus-5-6 --option effort=high`
+- **Codex (`0.180.0`)**: `--provider codex --model gpt-6.3-astra --option reasoningEffort=high`
+
 ## Core Conductor Commands
 
 ### List active threads
@@ -22,27 +30,29 @@ t3 thread list --project 7c85acf0-97e3-4d9e-b295-6faaa9463a63
 ```
 
 ### Launch a thread in an isolated git worktree
-Always pass `--worktree main` for parallel editing tasks so threads never collide on the same working copy:
+Always use UTF-8 stdin (`-`) for Japanese prompts and pass `--worktree main` for parallel editing tasks so threads never collide on the same working copy:
 ```powershell
 $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
-$id = t3 thread start 7c85acf0-97e3-4d9e-b295-6faaa9463a63 `
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$prompt = @'
+Task brief referencing AGENTS.md and docs/proposals/FINAL_MASTER_DESIGN.md
+'@
+$id = $prompt | t3 thread start 7c85acf0-97e3-4d9e-b295-6faaa9463a63 `
   --title "Short task title" `
   --worktree main `
   --branch "feat/short-slug" `
-  --provider codex `
-  --model gpt-5.5 `
-  "Task brief referencing AGENTS.md and docs/proposals/FINAL_MASTER_DESIGN.md"
+  --provider claudeAgent `
+  --model claude-opus-5-6 `
+  --option effort=high `
+  --json -
 ```
-- Omit `--provider` / `--model` to use the project's default model configured in T3 Code UI.
-- Use `--provider claude` once Claude Code is logged in (`claude auth login`).
-- Add `--option effort=high` (Claude) or `--option reasoningEffort=high` (Codex) when deeper reasoning is needed.
 - Add `--wait --json` to block until completion and receive structured JSON (exits `1` on failure, `2` if waiting for user input).
 
 ### Follow up, inspect, reconfigure, and settle
 ```powershell
 t3 thread send $id "Review feedback or next step" --wait
 t3 thread show $id --json
-t3 thread configure $id --provider claude --model <slug>
+t3 thread configure $id --provider claudeAgent --model claude-opus-5-6 --option effort=high
 t3 thread settle $id
 ```
 
