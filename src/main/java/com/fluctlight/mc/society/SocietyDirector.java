@@ -1,0 +1,485 @@
+package com.fluctlight.mc.society;
+
+import com.fluctlight.mc.ai.body.Cortex;
+import com.fluctlight.mc.attachment.FluctlightAttachments;
+import com.fluctlight.mc.core.FactType;
+import com.fluctlight.mc.core.FluctlightMath;
+import com.fluctlight.mc.core.FluctlightState;
+import com.fluctlight.mc.core.mind.Sight;
+import com.fluctlight.mc.core.social.Allegiance;
+import com.fluctlight.mc.core.social.Appetite;
+import com.fluctlight.mc.core.social.Collective;
+import com.fluctlight.mc.core.social.CollectiveKind;
+import com.fluctlight.mc.core.social.CollectiveRole;
+import com.fluctlight.mc.core.social.Morale;
+import com.fluctlight.mc.core.social.MoraleStance;
+import com.fluctlight.mc.core.social.Observation;
+import com.fluctlight.mc.server.ServerTickBudgets;
+import com.fluctlight.mc.world.SpatialMobGrid;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.PatrollingMonster;
+import net.minecraft.world.level.Level;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/**
+ * All groups of one world, and the only way anything passes between their members: a call takes time to arrive, and a
+ * death counts for those who really saw it. Runs on what the mobs' own observation steps deliver; it never searches
+ * the world.
+ *
+ * Groups live in server memory. Each member carries the id of its group, so after a reload the group is there again
+ * as soon as the first member thinks.
+ */
+public final class SocietyDirector {
+    private static final int GLANCES_PER_TICK = 4;
+    private static final int DELIVERIES_PER_TICK = 4;
+    private static final int MINDS_PER_TICK = 2;
+    private static final int MAX_WAITING = 256;
+    private static final double WITNESS_RADIUS = 16.0;
+    private static final float DEAR = 0.30f;
+    /** A group no larger than this would rather be part of a larger one. */
+    private static final int SCATTERED = 2;
+    /** Long enough to answer within the 20 ticks in which the dead lie there. */
+    private static final long DEATH_VISIBLE = 18L;
+    private static final long HOP = 6L;
+
+    private static final Map<ResourceKey<Level>, SocietyDirector> WORLDS = new HashMap<>();
+
+    private record Glance(Mob looker, LivingEntity subject, long until, Runnable onSeen) {
+    }
+
+    private record Call(Mob caller, Mob receiver, Observation what, long dueAt) {
+    }
+
+    private final ServerLevel level;
+    private final Map<UUID, Collective> groups = new HashMap<>();
+    private final List<Glance> glances = new ArrayList<>();
+    private final List<Call> calls = new ArrayList<>();
+    private final List<LivingEntity> buffer = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+    private final List<Collective> order = new ArrayList<>();
+    private final Morale.Scene scene = new Morale.Scene();
+    private final Random rng = new Random();
+    private SpatialMobGrid grid;
+    private int cursor;
+
+    private SocietyDirector(ServerLevel level) {
+        this.level = level;
+    }
+
+    public static SocietyDirector of(ServerLevel level) {
+        SocietyDirector d = WORLDS.get(level.dimension());
+        if (d == null || d.level != level) {
+            d = new SocietyDirector(level);
+            WORLDS.put(level.dimension(), d);
+        }
+        return d;
+    }
+
+    public static void clearLevel(ResourceKey<Level> dimension) {
+        WORLDS.remove(dimension);
+    }
+
+    public static void clearAll() {
+        WORLDS.clear();
+    }
+
+    static FluctlightState heart(Mob mob) {
+        return mob.getData(FluctlightAttachments.FLUCTLIGHT);
+    }
+
+    static SocialLife life(Mob mob) {
+        return Cortex.of(mob).society();
+    }
+
+    static int day(ServerLevel level) {
+        return (int) (level.getDayTime() / 24000L);
+    }
+
+    // ---- Groups ---------------------------------------------------------------------------------------
+
+    /** The group this one belongs to, or null. */
+    public Collective groupOf(FluctlightState s) {
+        return s.allegiance.belongs() ? groups.get(new UUID(s.allegiance.groupMost, s.allegiance.groupLeast)) : null;
+    }
+
+    private Collective revive(Allegiance a, long now) {
+        return groups.computeIfAbsent(new UUID(a.groupMost, a.groupLeast), id -> {
+            Collective back = new Collective(a.groupMost, a.groupLeast, a.kind);
+            back.gatherUntil(now + Collective.SILENT_AFTER);
+            return back;
+        });
+    }
+
+    /**
+     * One look around, together with the observation step of the math core and before it.
+     *
+     * @param around what that step found within 16 blocks
+     */
+    public void observe(Mob mob, FluctlightState s, List<LivingEntity> around, float dtSec, long now) {
+        SocialLife life = life(mob);
+        CollectiveKind kind = Ecology.kindOf(mob);
+        if (Ecology.isWildHunter(mob)) {
+            Appetite.pass(s, dtSec);
+            life.pack().revoke(level, now);
+        }
+        Allegiance a = s.allegiance;
+        if (a.belongs() && !a.kind.isSpontaneous()) {
+            return; // someone founded it, and they look after it
+        }
+        if (kind == null || a.belongs() && a.kind != kind) {
+            if (a.belongs()) {
+                leave(mob, s);
+            }
+            if (kind == null) {
+                return;
+            }
+        }
+        Collective own = a.belongs() ? revive(a, now) : null;
+        Collective other = null;
+        double otherDistance = Double.MAX_VALUE;
+        Collective neighbor = null;
+        boolean loner = false;
+        life.beginCompany();
+        float suffering = 0.0f;
+        int company = 0;
+        for (int i = 0; i < around.size(); i++) {
+            if (!(around.get(i) instanceof Mob o) || o == mob || !o.isAlive() || Ecology.kindOf(o) != kind
+                    || (kind != CollectiveKind.SQUAD && o.getType() != mob.getType())) {
+                continue;
+            }
+            FluctlightState os = heart(o);
+            if (own != null && os.allegiance.sharesGroupWith(a)) {
+                company++;
+                suffering += os.x;
+                life.meet(o, now);
+                continue;
+            }
+            double d = o.distanceTo(mob);
+            if (d > kind.joinRadius()) {
+                continue;
+            }
+            Collective theirs = groupOf(os);
+            if (theirs == null) {
+                loner |= !os.allegiance.belongs();
+            } else if (theirs != own && !theirs.isFull() && !theirs.isBroken() && !theirs.isGathering(now)) {
+                neighbor = theirs;
+                if (d < otherDistance && isWorthJoining(s, own, theirs, now)) {
+                    other = theirs;
+                    otherDistance = d;
+                }
+            }
+        }
+        if (own != null && company + 1 > SCATTERED) {
+            other = null;
+        }
+        life.endCompany(now);
+        if (own != null && kind != CollectiveKind.SQUAD && !own.isGathering(now) && life.hasLostTheOthers(now)) {
+            other = neighbor; // was led away, or lost its way: at home where it lives now
+        }
+        if (own != null && own.isBroken()) {
+            leave(mob, s);
+            life.stayAlone(now);
+            return;
+        }
+        boolean captain = kind == CollectiveKind.SQUAD && mob instanceof PatrollingMonster p && p.isPatrolLeader();
+        if (other != null && !captain && now >= life.aloneUntil()) {
+            if (own != null) {
+                leave(mob, s);
+            }
+            own = join(mob, s, other, now);
+        } else if (own == null && now >= life.aloneUntil()
+                && (kind == CollectiveKind.SQUAD ? captain : loner || kind.minToForm() <= 1)) {
+            UUID id = new UUID(rng.nextLong(), rng.nextLong());
+            Collective founded = new Collective(id.getMostSignificantBits(), id.getLeastSignificantBits(), kind);
+            groups.put(id, founded);
+            own = join(mob, s, founded, now);
+        }
+        if (own == null) {
+            return;
+        }
+        UUID id = mob.getUUID();
+        if (!own.report(id.getMostSignificantBits(), id.getLeastSignificantBits(), s, !mob.isBaby(), now)) {
+            leave(mob, s);
+            return;
+        }
+        if (captain && !own.hasLeader()) {
+            own.setLeader(id.getMostSignificantBits(), id.getLeastSignificantBits());
+        }
+        assignRole(mob, s, own, now);
+        a.beginObservation();
+        a.observeGroup(Morale.groupDeficit(company == 0 ? 0.0f : suffering / company, a.losses, company));
+        if (company > 0) {
+            a.inCompany(0.03f * dtSec);
+        }
+        life.squad().meetCaptain(this, s, own, now);
+        if (kind == CollectiveKind.PACK) {
+            life.pack().scout(around, s, now);
+        }
+    }
+
+    /** Small and scattered groups grow together; a squad follows its captain and nobody else. */
+    private static boolean isWorthJoining(FluctlightState s, Collective own, Collective theirs, long now) {
+        if (own == null) {
+            return theirs.kind != CollectiveKind.SQUAD || theirs.hasLeader();
+        }
+        if (own.isGathering(now)) {
+            return false;
+        }
+        if (own.kind == CollectiveKind.SQUAD) {
+            // The last one of a squad, once it has come to terms with that
+            return own.size() <= 1 && !own.hasLeader() && theirs.hasLeader()
+                    && s.allegiance.stance == MoraleStance.HOLDING && s.allegiance.grief < 0.12f;
+        }
+        if (own.size() > SCATTERED || own.size() + theirs.size() > own.kind.maxMembers()) {
+            return false;
+        }
+        return theirs.size() > own.size() || (theirs.size() == own.size()
+                && (theirs.idMost < own.idMost || (theirs.idMost == own.idMost && theirs.idLeast < own.idLeast)));
+    }
+
+    private Collective join(Mob mob, FluctlightState s, Collective group, long now) {
+        s.allegiance.join(group.idMost, group.idLeast, group.kind, mob.isBaby() ? Allegiance.BORN_INTO : Allegiance.NEWCOMER);
+        return group;
+    }
+
+    void leave(Mob mob, FluctlightState s) {
+        Collective group = groupOf(s);
+        if (group != null) {
+            UUID id = mob.getUUID();
+            group.remove(id.getMostSignificantBits(), id.getLeastSignificantBits());
+        }
+        s.allegiance.leave();
+        life(mob).squad().forgetMates();
+    }
+
+    private static void assignRole(Mob mob, FluctlightState s, Collective group, long now) {
+        UUID id = mob.getUUID();
+        var duty = group.board.heldBy(id.getMostSignificantBits(), id.getLeastSignificantBits(), now);
+        if (group.isLeader(id.getMostSignificantBits(), id.getLeastSignificantBits())) {
+            s.allegiance.role = CollectiveRole.LEADER;
+        } else if (duty != null) {
+            s.allegiance.role = duty.role;
+        } else {
+            s.allegiance.role = group.kind == CollectiveKind.SQUAD ? CollectiveRole.SKIRMISHER : CollectiveRole.FOLLOWER;
+        }
+    }
+
+    /** Right after the core step, whose deficit the morale of a squad depends on. */
+    public void afterStep(Mob mob, FluctlightState s, float dtSec, long now) {
+        if (!s.allegiance.belongs() || s.allegiance.kind != CollectiveKind.SQUAD || Ecology.kindOf(mob) == null) {
+            return;
+        }
+        SquadConduct squad = life(mob).squad();
+        squad.describe(s, scene, now);
+        Morale.Change change = Morale.step(s, scene, dtSec, rng);
+        if (change != Morale.Change.NONE) {
+            squad.onChange(this, level, s, change, now);
+        }
+    }
+
+    // ---- What is seen ---------------------------------------------------------------------------------
+
+    /** Someone may have seen something: it did if it really has the subject in view, as soon as there is a raycast left. */
+    void glance(Mob looker, LivingEntity subject, long until, Runnable onSeen) {
+        if (glances.size() < MAX_WAITING) {
+            glances.add(new Glance(looker, subject, until, onSeen));
+        }
+    }
+
+    /** Members of the same group within this distance, the nearest first. */
+    void forMates(Mob mob, double radius, int max, Consumer<Mob> action) {
+        if (grid == null) {
+            return;
+        }
+        List<LivingEntity> near = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+        grid.queryNearby(mob, radius, near);
+        Allegiance own = heart(mob).allegiance;
+        for (int i = 0, n = 0; i < near.size() && n < max; i++) {
+            if (near.get(i) instanceof Mob mate && own.sharesGroupWith(heart(mate).allegiance)) {
+                action.accept(mate);
+                n++;
+            }
+        }
+    }
+
+    /** A death happened. Those who belonged to the dead or held them dear and were looking know it now; nobody else. */
+    public void onDeath(LivingEntity dead, LivingEntity killer, long now) {
+        if (grid == null) {
+            return;
+        }
+        UUID id = dead.getUUID();
+        Allegiance theirs = dead instanceof Mob m ? heart(m).allegiance : null;
+        List<LivingEntity> near = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+        grid.queryNearby(dead, WITNESS_RADIUS, near);
+        for (int i = 0; i < near.size(); i++) {
+            if (!(near.get(i) instanceof Mob witness) || witness == dead || witness == killer) {
+                continue;
+            }
+            FluctlightState s = heart(witness);
+            boolean comrade = theirs != null && s.allegiance.belongs() && s.allegiance.sharesGroupWith(theirs);
+            boolean dear = s.getLambda(id.getMostSignificantBits(), id.getLeastSignificantBits()) >= DEAR;
+            if (comrade || dear) {
+                glance(witness, dead, now + DEATH_VISIBLE, () -> life(witness).sawDeath(this, dead, killer, level.getGameTime()));
+            }
+        }
+        if (killer instanceof Mob hunter && Ecology.isPredatorOf(hunter, dead)) {
+            feast(hunter, dead, now);
+        }
+    }
+
+    /** One kill feeds everyone who came along, and that is the end of the hunt. */
+    private void feast(Mob hunter, LivingEntity prey, long now) {
+        FluctlightState s = heart(hunter);
+        Appetite.eat(s);
+        life(hunter).pack().feastAt(prey, now);
+        Collective pack = groupOf(s);
+        if (pack != null) {
+            pack.hunt.killed(now);
+            pack.board.close(CollectiveRole.VANGUARD);
+            pack.board.close(CollectiveRole.FLANKER);
+            s.allegiance.overcame(pack.idLeast ^ pack.hunt.number() ^ prey.getUUID().getLeastSignificantBits());
+            grid.queryNearby(hunter, WITNESS_RADIUS, buffer);
+            for (int i = 0; i < buffer.size(); i++) {
+                if (buffer.get(i) instanceof Mob mate && mate != hunter && heart(mate).allegiance.sharesGroupWith(s.allegiance)) {
+                    if (life(mate).pack().isAfter(prey)) {
+                        eatAlong(mate, prey, pack);
+                    } else {
+                        glance(mate, prey, now + DEATH_VISIBLE, () -> eatAlong(mate, prey, pack));
+                    }
+                }
+            }
+        }
+        SocialVoice.PACK_FEAST.utter(hunter);
+    }
+
+    private void eatAlong(Mob mate, LivingEntity prey, Collective pack) {
+        FluctlightState s = heart(mate);
+        Appetite.eat(s);
+        s.allegiance.overcame(pack.idLeast ^ pack.hunt.number() ^ prey.getUUID().getLeastSignificantBits());
+        life(mate).pack().feastAt(prey, level.getGameTime());
+    }
+
+    /** Someone was wounded. In a fight of its squad, it will think of the squad when it hurts. */
+    public void onHurt(Mob victim, LivingEntity attacker, float share, long now) {
+        FluctlightState s = heart(victim);
+        if (s.allegiance.belongs() && s.allegiance.kind == CollectiveKind.SQUAD) {
+            s.allegiance.woundedOnDuty(share);
+        }
+        if (Ecology.kindOf(victim) == CollectiveKind.SQUAD) {
+            life(victim).squad().onHurt(attacker, now); // also one that has just left
+        }
+    }
+
+    /** Grown animals of a kind around one of them, itself included. */
+    int adultsAround(LivingEntity animal) {
+        if (grid == null) {
+            return 0;
+        }
+        List<LivingEntity> near = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+        grid.queryNearby(animal, WITNESS_RADIUS, near);
+        int n = animal.isBaby() ? 0 : 1;
+        for (LivingEntity e : near) {
+            n += e.getType() == animal.getType() && !e.isBaby() ? 1 : 0;
+        }
+        return n;
+    }
+
+    // ---- What is heard --------------------------------------------------------------------------------
+
+    /**
+     * Calls out. Everyone of its kind (or its group) within earshot hears it a moment later, the nearest first; what
+     * they make of it is up to them.
+     *
+     * @param known    what the caller itself knows
+     * @param groupOnly whether strangers of the same kind take no notice
+     */
+    void call(Mob caller, Observation known, SocialVoice voice, double earshot, int receivers, boolean groupOnly, long now) {
+        voice.utter(caller);
+        if (grid == null || !known.mayBePassedOn(now) || calls.size() >= MAX_WAITING) {
+            return;
+        }
+        Observation sound = known.calledFrom(caller.getX(), caller.getY(), caller.getZ());
+        Allegiance own = heart(caller).allegiance;
+        grid.queryNearby(caller, earshot, buffer);
+        int n = 0;
+        for (int i = 0; i < buffer.size() && n < receivers; i++) {
+            if (!(buffer.get(i) instanceof Mob receiver) || receiver == caller) {
+                continue;
+            }
+            boolean ours = own.belongs() && own.sharesGroupWith(heart(receiver).allegiance);
+            if (ours || (!groupOnly && receiver.getType() == caller.getType())) {
+                calls.add(new Call(caller, receiver, sound, now + HOP + n));
+                n++;
+            }
+        }
+    }
+
+    // ---- Every tick -----------------------------------------------------------------------------------
+
+    public void useGrid(SpatialMobGrid grid) {
+        this.grid = grid;
+    }
+
+    public void tick(long now) {
+        int looked = 0;
+        for (int i = 0; i < glances.size() && looked < GLANCES_PER_TICK; ) {
+            Glance g = glances.get(i);
+            if (now > g.until || !g.looker.isAlive() || g.looker.level() != level) {
+                glances.remove(i);
+                continue;
+            }
+            Sight sight = ServerTickBudgets.hasLineOfSightBudgeted(g.looker, g.subject, true);
+            if (sight == Sight.UNKNOWN) {
+                break; // no raycast left in this tick
+            }
+            looked++;
+            glances.remove(i);
+            if (sight == Sight.VISIBLE) {
+                g.onSeen.run();
+            }
+        }
+        int delivered = 0;
+        for (Iterator<Call> it = calls.iterator(); it.hasNext() && delivered < DELIVERIES_PER_TICK; ) {
+            Call c = it.next();
+            if (now < c.dueAt) {
+                continue;
+            }
+            it.remove();
+            delivered++;
+            if (c.receiver.isAlive() && c.receiver.level() == level) {
+                life(c.receiver).hear(c.what, c.caller, now);
+            }
+        }
+        feel(now);
+    }
+
+    private void feel(long now) {
+        if (cursor >= order.size()) {
+            groups.values().removeIf(g -> g.size() == 0);
+            order.clear();
+            order.addAll(groups.values());
+            cursor = 0;
+        }
+        for (int n = 0; n < MINDS_PER_TICK && cursor < order.size(); n++) {
+            order.get(cursor++).feel(now, rng);
+        }
+    }
+
+    static void remember(ServerLevel level, FluctlightState s, FactType type, String subject) {
+        s.recordEpisode(type, day(level), subject, true);
+    }
+
+    static float share(LivingEntity e) {
+        return FluctlightMath.clamp01(e.getHealth() / Math.max(1.0f, e.getMaxHealth()));
+    }
+}

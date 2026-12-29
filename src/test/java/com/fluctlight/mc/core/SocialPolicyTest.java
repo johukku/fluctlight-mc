@@ -1,0 +1,220 @@
+package com.fluctlight.mc.core;
+
+import com.fluctlight.mc.core.mind.MindActionResult;
+import com.fluctlight.mc.core.mind.MindDecision;
+import com.fluctlight.mc.core.mind.MindGaze;
+import com.fluctlight.mc.core.mind.MindIntent;
+import com.fluctlight.mc.core.mind.MindMemory;
+import com.fluctlight.mc.core.mind.MindPercept;
+import com.fluctlight.mc.core.mind.MindPolicy;
+import com.fluctlight.mc.core.mind.MindReason;
+import com.fluctlight.mc.core.mind.Sight;
+import com.fluctlight.mc.core.social.SocialAct;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** What a group suggests, weighed by the mind of the individual. */
+class SocialPolicyTest {
+    private static final long FOE = 9L;
+    private static final long FRIEND = 6L;
+    private static final long SHEEP = 5L;
+    private static final long NOW = 100L;
+
+    /** A wild animal at the origin. */
+    private static final class Animal {
+        final FluctlightState state = new FluctlightState();
+        final MindPercept in = new MindPercept();
+        final MindMemory memory = new MindMemory(1);
+        final MindDecision out = new MindDecision();
+
+        Animal(float boldness) {
+            state.initTemperament(boldness, 0.5f, 0.3f, 0.5f);
+            state.initialized = true;
+            in.canStroll = true;
+        }
+
+        Animal told(SocialAct act) {
+            in.social.suggest(act).goTo(10, 0, 0, 1.0).lookAt(-5, 1, 0).about(SHEEP, SHEEP);
+            return this;
+        }
+
+        Animal seesThreat(double x, boolean predator) {
+            in.threat.look(Sight.VISIBLE, FOE, FOE, x, 0, 0, 0, 0, NOW);
+            in.threatIsPredator = predator;
+            return this;
+        }
+
+        MindDecision think() {
+            MindPolicy.decide(in, state, memory, NOW, out);
+            return out;
+        }
+    }
+
+    // ---- What comes first -----------------------------------------------------------------------------
+
+    @Test
+    void ownBodyOwnerAndLoveBeatEveryCue() {
+        Map<MindReason, List<Consumer<MindPercept>>> first = Map.of(
+                MindReason.BODY_DANGER, List.of(in -> in.burning = true, in -> in.inLava = true,
+                        in -> in.suffocating = true, in -> in.hurtBySurroundings = true),
+                MindReason.OWNER_HOLD, List.of(in -> in.leashed = true, in -> in.orderedToSit = true, in -> in.riding = true),
+                MindReason.BREEDING, List.of(in -> in.inLove = true));
+        for (SocialAct act : SocialAct.values()) {
+            first.forEach((reason, causes) -> causes.forEach(cause -> {
+                Animal a = new Animal(0.5f).told(act);
+                a.in.social.exit(5, 0, 5);
+                cause.accept(a.in);
+                assertEquals(MindIntent.YIELD, a.think().intent, act + " " + reason);
+                assertEquals(reason, a.out.reason);
+                assertFalse(a.out.hasDestination);
+            }));
+        }
+    }
+
+    @Test
+    void ownFearBeatsEveryCallButTheOneForAYoungOne() {
+        for (SocialAct act : SocialAct.values()) {
+            MindDecision d = new Animal(0.1f).told(act).seesThreat(-4, true).think();
+            assertEquals(act == SocialAct.SHIELD_YOUNG ? MindIntent.GUARD : MindIntent.RETREAT, d.intent, act.name());
+        }
+    }
+
+    @Test
+    void hatredAndTheNeedOfAFriendBeatACall() {
+        for (SocialAct act : List.of(SocialAct.LOOK_UP, SocialAct.EVADE, SocialAct.SEIZE_PREY, SocialAct.CIRCLE_PREY)) {
+            Animal hater = new Animal(0.6f).told(act);
+            hater.in.focusOther.look(Sight.VISIBLE, FRIEND, FRIEND, 6, 0, 0, 0, 0, NOW);
+            hater.in.drive = IntentCommand.STALK_AND_BETRAY;
+            assertEquals(MindIntent.STALK, hater.think().intent, act.name());
+
+            Animal friend = new Animal(0.6f).told(act);
+            friend.in.focusOther.look(Sight.VISIBLE, FRIEND, FRIEND, 6, 0, 0, 0, 0, NOW);
+            friend.in.drive = IntentCommand.PROTECT_ALLY;
+            assertEquals(MindReason.STANDING_BY_ALLY, friend.think().reason, act.name());
+        }
+    }
+
+    // ---- The herd -------------------------------------------------------------------------------------
+
+    @Test
+    void anAlarmHeardMakesItLookUpWithoutMoving() {
+        MindDecision d = new Animal(0.5f).told(SocialAct.LOOK_UP).think();
+        assertEquals(MindIntent.WATCH, d.intent);
+        assertEquals(MindReason.HEARD_ALARM, d.reason);
+        assertFalse(d.hasDestination);
+        assertFalse(d.roam);
+        assertEquals(MindGaze.POINT, d.gaze);
+        assertEquals(-5.0, d.lookX);
+    }
+
+    @Test
+    void evadesToThePlaceItWasGivenAndNowhereWithoutOne() {
+        Animal a = new Animal(0.5f).told(SocialAct.EVADE);
+        assertEquals(MindIntent.RETREAT, a.think().intent);
+        assertEquals(MindReason.HERD_ALARM, a.out.reason);
+        assertEquals(10.0, a.out.x);
+        a.in.social.remembered = true;
+        assertEquals(MindReason.KNOWN_WAY_OUT, a.think().reason);
+        a.in.social.hasPlace = false;
+        assertNotEquals(MindIntent.RETREAT, a.think().intent);
+    }
+
+    @Test
+    void theGuardianOfAYoungOneStaysUntilItIsItsOwnTurn() {
+        Animal a = new Animal(0.1f).told(SocialAct.SHIELD_YOUNG).seesThreat(-4, true);
+        assertEquals(MindIntent.GUARD, a.think().intent);
+        assertEquals(MindReason.SHEPHERDING, a.out.reason);
+        assertEquals(10.0, a.out.x);
+
+        a.in.hp = 0.49f;
+        assertEquals(MindIntent.RETREAT, a.think().intent, "badly hurt");
+        a.in.hp = 1.0f;
+        a.in.threatOnSelf = true;
+        assertEquals(MindIntent.RETREAT, a.think().intent, "attacked itself");
+        a.in.threatOnSelf = false;
+        a.in.drive = IntentCommand.FLEE;
+        assertEquals(MindIntent.RETREAT, a.think().intent, "overwhelmed");
+    }
+
+    @Test
+    void aFlightUsesTheKnownWayOutUnlessItProvedBlocked() {
+        Animal a = new Animal(0.1f).seesThreat(-4, true);
+        assertEquals(MindReason.FEAR, a.think().reason);
+        assertEquals(8.0, a.out.x, 1e-9);
+
+        a.in.social.exit(3, 0, 7);
+        assertEquals(MindReason.KNOWN_WAY_OUT, a.think().reason);
+        assertEquals(3.0, a.out.x);
+        assertEquals(7.0, a.out.z);
+
+        a.in.reportResult(MindActionResult.BLOCKED);
+        assertEquals(MindIntent.RETREAT, a.think().intent);
+        assertNotEquals(MindReason.KNOWN_WAY_OUT, a.out.reason);
+    }
+
+    @Test
+    void evenBoldPreyRunsFromAPredatorButNotFromOtherDangers() {
+        double near = MindPolicy.PREY_RADIUS - 0.5;
+        assertEquals(MindIntent.RETREAT, new Animal(0.7f).seesThreat(-near, true).think().intent);
+        assertNotEquals(MindIntent.RETREAT, new Animal(0.7f).seesThreat(-near, false).think().intent);
+        assertNotEquals(MindIntent.RETREAT, new Animal(0.7f).seesThreat(-3, false).think().intent);
+        assertNotEquals(MindIntent.RETREAT,
+                new Animal(0.7f).seesThreat(-MindPolicy.PREY_RADIUS - 0.5, true).think().intent);
+    }
+
+    @Test
+    void theWatchAndTheWayBackToTheOthersAreForQuietTimes() {
+        Animal a = new Animal(0.5f).told(SocialAct.KEEP_WATCH);
+        assertEquals(MindReason.KEEPING_WATCH, a.think().reason);
+        assertFalse(a.out.hasDestination);
+
+        a = new Animal(0.5f).told(SocialAct.REGROUP);
+        assertEquals(MindReason.REGROUPING, a.think().reason);
+        assertEquals(10.0, a.out.x);
+        a.in.social.goTo(1, 0, 0, 5.0);
+        assertNotEquals(MindReason.REGROUPING, a.think().reason, "already among them");
+
+        a = new Animal(0.5f).told(SocialAct.PROWL);
+        assertEquals(MindReason.PROWLING, a.think().reason);
+        assertFalse(a.out.engage, "it only looks for prey");
+    }
+
+    // ---- The pack -------------------------------------------------------------------------------------
+
+    @Test
+    void itBitesOnlyWhatItSeesItselfAndOnlyInTheLastRush() {
+        for (SocialAct act : SocialAct.values()) {
+            if (!act.isHunt()) {
+                continue;
+            }
+            Animal a = new Animal(0.6f).told(act);
+            assertEquals(MindIntent.HUNT, a.think().intent, act.name());
+            assertEquals(act == SocialAct.SEIZE_PREY, a.out.engage, act.name());
+        }
+        Animal a = new Animal(0.6f).told(SocialAct.SEIZE_PREY);
+        a.think();
+        assertEquals(SHEEP, a.out.engageMost);
+        assertEquals(SHEEP, a.out.engageLeast);
+
+        a.in.social.about(0L, 0L);
+        a.think();
+        assertEquals(MindIntent.HUNT, a.out.intent);
+        assertFalse(a.out.engage, "it runs there, but there is nobody to bite yet");
+    }
+
+    @Test
+    void theKillIsShared() {
+        Animal a = new Animal(0.6f).told(SocialAct.SHARE_KILL);
+        assertEquals(MindIntent.APPROACH, a.think().intent);
+        assertEquals(MindReason.SHARING_KILL, a.out.reason);
+        a.in.x = 9.5;
+        assertEquals(MindIntent.WATCH, a.think().intent);
+        assertEquals(MindReason.SHARING_KILL, a.out.reason);
+        assertFalse(a.out.engage);
+    }
+}

@@ -28,6 +28,14 @@ class TacticalMindTest {
     }
 
     @Test
+    void theLaneWidensWithDistanceAndInaccuracy() {
+        assertEquals(FireLane.HALF_WIDTH, FireLane.halfWidth(1.0, 6.0));
+        assertTrue(FireLane.halfWidth(4.8, 6.0) > 1.2, "a crossbow bolt strays this far on the way");
+        assertTrue(FireLane.halfWidth(4.8, 2.0) < FireLane.halfWidth(4.8, 6.0));
+        assertTrue(FireLane.halfWidth(15.0, 10.0) <= 1.5, "but nobody waits for a whole field to clear");
+    }
+
+    @Test
     void onlyWhoeverStandsBetweenShooterAndTargetIsInTheWay() {
         assertTrue(blocks(5, 0, 0));
         assertTrue(blocks(5, 0, 0.8));

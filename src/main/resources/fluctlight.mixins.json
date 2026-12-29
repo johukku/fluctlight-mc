@@ -7,6 +7,7 @@
     "AbstractSkeletonInvoker",
     "CreeperMixin",
     "FollowOwnerGoalAccessor",
+    "NearestAttackableTargetGoalAccessor",
     "MobBrainMixin",
     "RandomStrollGoalAccessor",
     "TamableAnimalMixin",

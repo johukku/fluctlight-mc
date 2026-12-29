@@ -6,6 +6,7 @@ import com.fluctlight.mc.registry.ModBlockEntities;
 import com.fluctlight.mc.registry.ModBlocks;
 import com.fluctlight.mc.registry.ModCreativeTabs;
 import com.fluctlight.mc.registry.ModItems;
+import com.fluctlight.mc.registry.ModSounds;
 import com.fluctlight.mc.server.FluctlightServerHandler;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
@@ -26,6 +27,7 @@ public class FluctlightMod {
         ModBlockEntities.BLOCK_ENTITIES.register(modEventBus);
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
+        ModSounds.SOUNDS.register(modEventBus);
 
         modContainer.registerConfig(ModConfig.Type.SERVER, FluctlightConfig.SPEC);
         modEventBus.addListener(FluctlightNetworking::registerPayloads);

@@ -23,7 +23,10 @@ import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.Startle;
 import com.fluctlight.mc.core.mind.WarpRules;
 import com.fluctlight.mc.mixin.FollowOwnerGoalAccessor;
+import com.fluctlight.mc.mixin.NearestAttackableTargetGoalAccessor;
 import com.fluctlight.mc.server.ServerTickBudgets;
+import com.fluctlight.mc.society.Ecology;
+import com.fluctlight.mc.society.SocialLife;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -33,6 +36,8 @@ import net.minecraft.world.entity.ai.goal.FollowOwnerGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.SitWhenOrderedToGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.ai.goal.target.NonTameRandomTargetGoal;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.Vec3;
@@ -72,6 +77,7 @@ public final class Cortex {
     private final CortexSenses senses;
     private final BodyController body;
     private final RidingDirector riding;
+    private final SocialLife society;
     /** Where the wolf believes the attacker of its partner to be, during a rescue. */
     private final Sighting foe = new Sighting();
 
@@ -110,6 +116,7 @@ public final class Cortex {
         this.senses = new CortexSenses(mob);
         this.body = new BodyController(mob);
         this.riding = new RidingDirector(mob);
+        this.society = new SocialLife(mob);
     }
 
     public static Cortex of(Mob mob) {
@@ -127,6 +134,16 @@ public final class Cortex {
     /** Settles what this animal does together with the one it rides. */
     public RidingDirector riding() {
         return riding;
+    }
+
+    /** Its life with its herd, pack or squad. */
+    public SocialLife society() {
+        return society;
+    }
+
+    /** What it is doing and why, for tests and tools. */
+    public MindDecision decision() {
+        return decision;
     }
 
     Mob mob() {
@@ -340,6 +357,11 @@ public final class Cortex {
         if (body.isBrainDriven()) {
             return true;
         }
+        if (Ecology.isWildHunter(mob)) {
+            for (WrappedGoal wrapped : mob.targetSelector.getAvailableGoals()) {
+                ((CortexMutable) wrapped).fluctlight$attachCortex(this);
+            }
+        }
         scanGoals();
         // A mod goal that hides what it does could fight us for the legs: that individual stays on the v0.3 path
         return traits.movesByGoals && !traits.ownershipUnclear;
@@ -388,6 +410,9 @@ public final class Cortex {
      * Whether this vanilla goal must not start now. Goals stay registered; they are only not asked.
      */
     public boolean mutes(Goal candidate, int priority) {
+        if (isVanillaHunt(candidate)) {
+            return true;
+        }
         if (candidate == goal || candidate instanceof FluctlightOverrideGoal || !hasSay()) {
             return false;
         }
@@ -403,7 +428,22 @@ public final class Cortex {
 
     /** Whether a running goal must end now because the selector itself does not know that it uses the legs. */
     public boolean interrupts(Goal running, int priority) {
-        return hasSay() && !decision.yields() && BodyTraits.isUndeclaredWalker(running) && isOutranked(running, priority);
+        return isVanillaHunt(running) || isRefusedHunt(running) || hasSay() && !decision.yields() && BodyTraits.isUndeclaredWalker(running) && isOutranked(running, priority);
+    }
+
+    /** A hunter that decides for itself whom it hunts does not pick prey the vanilla way as well. */
+    private boolean isVanillaHunt(Goal candidate) {
+        return huntsAnimals(candidate) && governs();
+    }
+
+    /** Its prey was refused, but the goal itself does not know and would keep the others from looking for a target. */
+    private boolean isRefusedHunt(Goal running) {
+        return huntsAnimals(running) && mob.getTarget() == null;
+    }
+
+    private boolean huntsAnimals(Goal candidate) {
+        return candidate instanceof NonTameRandomTargetGoal<?> && Ecology.isWildHunter(mob)
+                && ((NearestAttackableTargetGoalAccessor) candidate).fluctlight$targetType() == Animal.class;
     }
 
     private boolean hasSay() {
@@ -419,9 +459,20 @@ public final class Cortex {
         if (d.firm) {
             return FIRM;
         }
-        return switch (d.intent) {
+        return switch (d.reason) {
+            case SHEPHERDING -> 1;
+            // Food in an outstretched hand is worth more than a bleat from somewhere
+            case HEARD_ALARM -> 3;
+            case KEEPING_WATCH -> 4;
+            default -> priorityOf(d.intent);
+        };
+    }
+
+    private int priorityOf(MindIntent intent) {
+        return switch (intent) {
             case STALK -> 0;
             case RETREAT -> 1;
+            case HUNT -> 3;
             case FOLLOW, SEARCH_LAST_SEEN, WAIT_BLOCKED, GUARD -> traits.followPriority;
             default -> Integer.MAX_VALUE;
         };
@@ -449,7 +500,8 @@ public final class Cortex {
 
     private void think(ServerLevel level, long now) {
         FluctlightState s = state();
-        boolean reflex = senses.sense(level, s, traits, percept, now) | breaksOffFollowing();
+        boolean reflex = senses.sense(level, s, traits, percept, now) | breaksOffFollowing()
+                | society.perceive(level, s, percept, decision.intent, now);
         if (!reflex && now < thinkAt) {
             return;
         }
@@ -458,7 +510,8 @@ public final class Cortex {
 
     private void decide(FluctlightState s, long now) {
         MindPolicy.decide(percept, s, memory, now, decision);
-        boolean close = percept.tame || percept.threat.known() || percept.scene != CompanionScene.NONE;
+        boolean close = percept.tame || percept.threat.known() || percept.scene != CompanionScene.NONE
+                || percept.social.act.isUrgent();
         thoughtAt = now;
         thinkAt = now + (close ? THINK_COMPANION : THINK_AMBIENT);
         bodyPriority = priorityOf(decision);
@@ -516,6 +569,7 @@ public final class Cortex {
         if (result == MindActionResult.SUCCEEDED || result == MindActionResult.BLOCKED
                 || result == MindActionResult.TARGET_LOST) {
             percept.reportResult(result);
+            society.onResult(decision, result, now);
             settledSerial = decision.serial;
             thinkAt = Math.min(thinkAt, Math.max(now + 1L, thoughtAt + THINK_AGAIN));
         }
@@ -605,7 +659,8 @@ public final class Cortex {
     public void notice(List<LivingEntity> candidates, long now) {
         senses.noticeProtector(candidates, state(), now);
         if (eligible) {
-            senses.notice(candidates, MindPolicy.dangerRadius(state()), now);
+            FluctlightState s = state();
+            senses.notice(candidates, MindPolicy.dangerRadius(s), society.predatorSight(s), now);
         }
     }
 

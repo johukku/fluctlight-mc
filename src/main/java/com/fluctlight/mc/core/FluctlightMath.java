@@ -29,6 +29,10 @@ public final class FluctlightMath {
     public static final float V_LAMBDA = 0.80f;
     public static final float V_C = 0.15f;
 
+    /** Weight of the group's relief in the reward, and of grief in the own deficit. */
+    public static final float V_GROUP = 0.30f;
+    public static final float W_GRIEF = 0.20f;
+
     // Three-factor learning
     public static final float ALPHA_R_AVG = 0.15f;
     public static final float ETA = 0.22f;
@@ -148,7 +152,8 @@ public final class FluctlightMath {
         s.threatRaw = clamp(s.threatRaw * threatDecay, 0.0f, 2.0f);
         float dThreat = clamp01(s.threatRaw);
         float effectiveBeacon = Math.max(s.beaconDeficit, s.trialDeficit);
-        s.x = computeDeficit(hpDeficit, dThreat, fatigue, effectiveBeacon);
+        s.allegiance.fade(dtSec);
+        s.x = clamp01(computeDeficit(hpDeficit, dThreat, fatigue, effectiveBeacon) + W_GRIEF * s.allegiance.grief);
         s.c = clamp01(s.c * (float) Math.exp(-dtSec / TAU_CURIOSITY) + s.pendingCuriosity);
         s.pendingCuriosity = 0.0f;
 
@@ -160,6 +165,7 @@ public final class FluctlightMath {
                 s.harmTrace[k] *= decayE;
                 s.directCredit[k] = 0.0f;
             }
+            s.allegiance.learn(true, 0.0f, dtSec);
             s.syncSnapshots();
             return null;
         }
@@ -199,7 +205,8 @@ public final class FluctlightMath {
                 }
             }
             float rC = V_C * Math.max(0.0f, s.cPrev - s.c);
-            r = clamp(rX + rL + rC, -1.0f, 1.0f);
+            float rG = V_GROUP * s.allegiance.relief();
+            r = clamp(rX + rL + rC + rG, -1.0f, 1.0f);
             s.lastReward = r;
             delta = clamp(r - s.rAvg, -1.0f, 1.0f);
             s.lastDelta = delta;
@@ -225,6 +232,7 @@ public final class FluctlightMath {
             s.lambda[k] = clamp(s.lambda[k] + dL, -1.0f, 1.0f);
             s.directCredit[k] = 0.0f;
         }
+        s.allegiance.learn(frozen, delta, dtSec);
 
         // 5. Self-rewrite check
         RewriteEvent rewriteEvent = null;
@@ -432,6 +440,8 @@ public final class FluctlightMath {
             bestScore = cAdj;
             bestSlot = -1;
         }
+
+        s.intentScore = bestScore;
 
         // Atomic commit: only update (activeCmd, targetUuidMost, targetUuidLeast, cmdExpiryTick)
         // when a switch is allowed, or when refreshing target within the same active command.

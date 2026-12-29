@@ -507,7 +507,8 @@ public final class BodyController {
         }
         double speed = d.pace * (isBrainDriven() ? brainWalkSpeed() : traits.walkSpeed());
         if (d.engage && level.getEntity(new UUID(d.engageMost, d.engageLeast)) instanceof LivingEntity foe && foe.isAlive()) {
-            MindActionResult way = combat.attack(foe, new Vec3(d.x, d.y, d.z), speed, d.lane, CombatActuator.Purpose.GUARD, now);
+            MindActionResult way = combat.attack(foe, new Vec3(d.x, d.y, d.z), speed, d.lane,
+                    d.intent == MindIntent.HUNT ? CombatActuator.Purpose.NONE : CombatActuator.Purpose.GUARD, now);
             return mob.isWithinMeleeAttackRange(foe) ? MindActionResult.RUNNING : way;
         }
         return walkTo(d.x, d.y, d.z, speed, d.arrive, d.lane, now);
@@ -572,6 +573,7 @@ public final class BodyController {
                     lookAt(tx, ty + mob.getEyeHeight(), tz, 20.0f, 20.0f);
                 }
             }
+            case POINT -> lookAt(d.lookX, d.lookY, d.lookZ, 25.0f, 25.0f);
             case FREE -> glance(now);
         }
     }

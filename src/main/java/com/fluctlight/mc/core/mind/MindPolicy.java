@@ -24,6 +24,9 @@ public final class MindPolicy {
     private static final double RING_TOLERANCE = 1.2;
     private static final double RING_REACH = 14.0;
     private static final float GRUDGE_LAMBDA = -0.15f;
+    /** Before a predator almost everyone runs, and earlier than from other dangers. */
+    private static final float PREY_NERVE = 0.90f;
+    public static final double PREY_RADIUS = 9.0;
     public static final double SHELTER_DISTANCE = 2.5;
 
     private MindPolicy() {
@@ -88,9 +91,12 @@ public final class MindPolicy {
             yieldBody(MindReason.VANILLA_COMBAT, mem, now, out);
             return;
         }
-        if (reactToThreat(in, self, mem, now, out)
+        if (SocialPolicy.standsGuard(in, mem, now, out)
+                || reactToThreat(in, self, mem, now, out)
                 || reactToWeapon(in, now, out)
-                || followDrive(in, self, mem, now, out)) {
+                || SocialPolicy.answersCall(in, self, now, out)
+                || followDrive(in, self, mem, now, out)
+                || SocialPolicy.livesWithOthers(in, mem, now, out)) {
             return;
         }
         if (self.bondReleased) {
@@ -218,7 +224,12 @@ public final class MindPolicy {
 
         float nerve = courage(self, in.hp, 0.0f);
         double d = in.distanceTo(threat);
-        if (nerve < 0.45f && threat.visible() && (d < dangerRadius(self) || (in.threatOnSelf && d < 12.0))) {
+        if (in.social.tolerates && !in.threatOnSelf) {
+            return standByAlly(in, self, mem, now, out);
+        }
+        boolean prey = in.threatIsPredator;
+        if (nerve < (prey ? PREY_NERVE : 0.45f) && threat.visible()
+                && (d < (prey ? PREY_RADIUS : dangerRadius(self)) || (in.threatOnSelf && d < 12.0))) {
             retreat(in, self, mem, now, out, threat, MindReason.FEAR);
             if (!in.threatOnSelf && out.intent == MindIntent.RETREAT) {
                 out.lane = PathLane.COMPANION; // uneasy, not in danger: rescues go first
@@ -298,6 +309,9 @@ public final class MindPolicy {
             double pl = Math.max(1e-3, Math.sqrt(px * px + pz * pz));
             out.goTo(in.partner.x + px / pl * 2.5, in.partner.y, in.partner.z + pz / pl * 2.5, 1.2, PathLane.URGENT, 1.3f);
             out.reason = MindReason.SHELTERING_BEHIND;
+        } else if (mem.retreatTurns == 0 && in.social.hasExit) {
+            out.goTo(in.social.exitX, in.social.exitY, in.social.exitZ, 1.0, PathLane.URGENT, 1.35f);
+            out.reason = MindReason.KNOWN_WAY_OUT;
         } else if (mem.retreatTurns == 0 && isRefuge(in, self, from, now)) {
             // Not just away: to the strongest friend it knows of, and behind them. If that way is blocked, away
             Sighting p = in.protector;

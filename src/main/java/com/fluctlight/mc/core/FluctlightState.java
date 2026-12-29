@@ -1,5 +1,8 @@
 package com.fluctlight.mc.core;
 
+import com.fluctlight.mc.core.social.Allegiance;
+import com.fluctlight.mc.core.social.EscapeMemory;
+
 import java.util.Arrays;
 import java.util.Random;
 
@@ -132,6 +135,15 @@ public final class FluctlightState {
     public final float[] archiveLambda = new float[MAX_ARCHIVE];
     public final float[] archiveBaselineLambda = new float[MAX_ARCHIVE];
     public final int[] archiveSeenCount = new int[MAX_ARCHIVE];
+
+    // The ninth link: the group this one belongs to, and what it lived through with it
+    public final Allegiance allegiance = new Allegiance();
+    /** Ways out that saved it. Personal: never inherited. */
+    public final EscapeMemory escapes = new EscapeMemory();
+    /** 0 = full. Only grows in hunters. */
+    public float hunger = 0.30f;
+    /** Runtime-only: how strongly its own heart wants what it is doing. A call of the group must outweigh this. */
+    public float intentScore = 0.38f;
 
     public FluctlightState() {
         Arrays.fill(lifeSubjects, "");
@@ -437,6 +449,17 @@ public final class FluctlightState {
         return clamped;
     }
 
+    /**
+     * The only way to set the bond to the group from outside or by a rewrite. As with personal links, the value used
+     * for reward moves along and learning pauses, so the change itself is never felt as joy or loss.
+     */
+    public void forceSetGroupLambda(float value) {
+        allegiance.groupLambda = FluctlightMath.clamp(value, -1.0f, 1.0f);
+        allegiance.groupLambdaEval = allegiance.groupLambda;
+        allegiance.groupXPrev = allegiance.groupXCurr;
+        rewardFreeze = FluctlightMath.REWARD_FREEZE_TICKS;
+    }
+
     public void initTemperament(float boldness, float warmth, float curiosity, float will) {
         this.boldness = FluctlightMath.clamp01(boldness);
         this.warmth = FluctlightMath.clamp01(warmth);
@@ -639,6 +662,7 @@ public final class FluctlightState {
             lambdaEval[i] = lambda[i];
             xOtherPrev[i] = xOtherCurr[i];
         }
+        allegiance.syncSnapshot();
     }
 
     public IntentCommand command() {
@@ -694,6 +718,8 @@ public final class FluctlightState {
         rollingGrace = FluctlightMath.safeClamp(rollingGrace, 0.0f, 1.0f, 0.0f);
         unhealedRescueDamage = FluctlightMath.safeClamp(unhealedRescueDamage, 0.0f, 2.0f, 0.0f);
         partnerAbuseAcc = FluctlightMath.safeClamp(partnerAbuseAcc, 0.0f, 10.0f, 0.0f);
+        hunger = FluctlightMath.safeClamp(hunger, 0.0f, 1.0f, 0.30f);
+        allegiance.sanitize();
 
         if (fractureCount < 0) fractureCount = 0;
         if (stigmaLevel < 0) stigmaLevel = 0;

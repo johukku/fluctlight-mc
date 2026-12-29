@@ -76,5 +76,19 @@
   "hud.fluctlight.facts_empty": "静かに様子を見ている…",
   "hud.fluctlight.record_title": "一生の記録 — %s（%d日間）",
   "hud.fluctlight.record_summary": "楽になれた夜: %d  |  残った夜: %d",
-  "hud.fluctlight.record_dismiss": "[スニークで閉じる]"
+  "hud.fluctlight.record_dismiss": "[スニークで閉じる]",
+  "fact.fluctlight.saw_comrade_fall": "%d日目: %s が倒れるのを見た",
+  "fact.fluctlight.found_way_out": "%d日目: 逃げのびて、その道を覚えた",
+  "fact.fluctlight.shielded_young": "%d日目: 仔と危険のあいだに立った",
+  "fact.fluctlight.swore_vengeance": "%d日目: %s の仇を討つと誓った",
+  "fact.fluctlight.left_the_group": "%d日目: 仲間に背を向けた",
+  "fact.fluctlight.rallied": "%d日目: 仲間のもとへ立ち戻った",
+  "subtitles.fluctlight.society.herd.alarm": "ヒツジが警戒して鳴く",
+  "subtitles.fluctlight.society.pack.call": "オオカミが群れを呼ぶ",
+  "subtitles.fluctlight.society.pack.feast": "オオカミの群れが食べる",
+  "subtitles.fluctlight.society.squad.charge": "隊長が号令をかける",
+  "subtitles.fluctlight.society.squad.rout": "ピリジャーが崩れて逃げる",
+  "subtitles.fluctlight.society.squad.rally": "小隊が立て直す",
+  "subtitles.fluctlight.society.squad.vengeance": "ピリジャーが復讐を誓う",
+  "subtitles.fluctlight.society.squad.desertion": "ピリジャーが隊を見限る"
 }

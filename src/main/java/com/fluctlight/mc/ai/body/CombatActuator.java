@@ -478,7 +478,7 @@ public final class CombatActuator {
         }
         if (now >= stepRetryAt) {
             stepRetryAt = now + 10L;
-            sidestepAround(level, friend, foe, now);
+            sidestepAround(level, kit, friend, foe, now);
         }
         return true;
     }
@@ -486,7 +486,7 @@ public final class CombatActuator {
     private LivingEntity friendAtRisk(ServerLevel level, Kit kit, LivingEntity foe) {
         Vec3 from = mob.getEyePosition();
         Vec3 to = new Vec3(foe.getX(), foe.getY(0.5), foe.getZ());
-        AABB box = new AABB(from, to).inflate(1.5);
+        AABB box = new AABB(from, to).inflate(2.0);
         if (kit == Kit.POTION) {
             box = box.minmax(foe.getBoundingBox().inflate(SPLASH_RADIUS, 2.0, SPLASH_RADIUS));
         }
@@ -496,11 +496,17 @@ public final class CombatActuator {
             }
             boolean splashed = kit == Kit.POTION && e.distanceToSqr(foe) < SPLASH_RADIUS * SPLASH_RADIUS;
             if (splashed || FireLane.isBlockedBy(from.x, from.y, from.z, to.x, to.y, to.z,
-                    e.getX(), e.getY(), e.getY() + e.getBbHeight(), e.getZ())) {
+                    e.getX(), e.getY(), e.getY() + e.getBbHeight(), e.getZ(), laneWidth(level, kit, e))) {
                 return e;
             }
         }
         return null;
+    }
+
+    /** Bows and crossbows of mobs are the less accurate the easier the world is. */
+    private double laneWidth(ServerLevel level, Kit kit, LivingEntity friend) {
+        double inaccuracy = kit == Kit.BOW || kit == Kit.CROSSBOW ? 14.0 - 4.0 * level.getDifficulty().getId() : 0.0;
+        return FireLane.halfWidth(mob.distanceTo(friend), inaccuracy);
     }
 
     /** Friends, the one to protect, and those whom the animal below the shooter holds dear. */
@@ -509,17 +515,19 @@ public final class CombatActuator {
         long most = e.getUUID().getMostSignificantBits();
         long least = e.getUUID().getLeastSignificantBits();
         return s.getLambda(most, least) > TacticalMind.SPARED_LAMBDA
+                || (e instanceof Mob mate && s.allegiance.sharesGroupWith(Cortex.of(mate).state().allegiance))
                 || (s.command() == IntentCommand.PROTECT_ALLY && s.targetUuidMost == most && s.targetUuidLeast == least)
                 || (mob.getControlledVehicle() instanceof Mob mount
                         && Cortex.of(mount).state().getLambda(most, least) >= DyadPolicy.GUARDED);
     }
 
-    private void sidestepAround(ServerLevel level, LivingEntity friend, LivingEntity foe, long now) {
+    private void sidestepAround(ServerLevel level, Kit kit, LivingEntity friend, LivingEntity foe, long now) {
         double x = mob.getX();
         double z = mob.getZ();
         int side = choose(FireLane.clearSide(x, z, foe.getX(), foe.getZ(), friend.getX(), friend.getZ(), undecided()), foe, now);
         for (int tries = 0; tries < 2; tries++) {
-            double length = FireLane.stepLength(x, z, foe.getX(), foe.getZ(), friend.getX(), friend.getZ(), side);
+            double length = FireLane.stepLength(x, z, foe.getX(), foe.getZ(), friend.getX(), friend.getZ(), side,
+                    laneWidth(level, kit, friend));
             TacticalMind.sidestep(x, z, foe.getX(), foe.getZ(), side, length, waypoint);
             if (beginStep(level, Step.CLEAR_LANE, side, foe, now)) {
                 return;

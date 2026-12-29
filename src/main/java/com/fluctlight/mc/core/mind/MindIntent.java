@@ -23,6 +23,8 @@ public enum MindIntent {
     /** Stand still and look on purpose. */
     WATCH,
     STALK,
+    /** Together or alone after prey, out of hunger. */
+    HUNT,
     FAREWELL,
     /** Life after the bond was let go: own territory, no following. */
     INDEPENDENT_LIFE
