@@ -346,6 +346,12 @@ public final class BodyController {
         }
     }
 
+    /** Lets vanilla use the body for a moment, a spell for example. The target stays: without one it would break off. */
+    public void lend() {
+        halt();
+        combat.rest();
+    }
+
     /**
      * Hands the body back: ends and clears only what this controller began.
      */

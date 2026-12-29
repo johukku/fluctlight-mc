@@ -27,6 +27,8 @@ public final class SocialCue {
     public float haste = 1.0f;
     /** The place is a way out it remembers. */
     public boolean remembered;
+    /** The place, or the way out, is behind someone strong. */
+    public boolean sheltered;
 
     /** It tried to get away from the hunter it sees, could not, and nothing happened: a fence, most likely. */
     public boolean tolerates;
@@ -49,6 +51,7 @@ public final class SocialCue {
         fan = 0.0;
         haste = 1.0f;
         remembered = false;
+        sheltered = false;
         hasExit = false;
         tolerates = false;
     }

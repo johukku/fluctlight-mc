@@ -16,6 +16,8 @@ import com.fluctlight.mc.network.RewriteEffectPayload;
 import com.fluctlight.mc.society.Ecology;
 import com.fluctlight.mc.society.PackHunt;
 import com.fluctlight.mc.society.SocietyDirector;
+import com.fluctlight.mc.society.VexBond;
+import com.fluctlight.mc.society.VillagerEcho;
 import com.fluctlight.mc.core.social.Appetite;
 import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.core.social.SpeciesTemperament;
@@ -40,6 +42,8 @@ import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Vex;
+import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -136,6 +140,9 @@ public final class FluctlightServerHandler {
         }
         if (!hasGoal) {
             mob.goalSelector.addGoal(0, new FluctlightOverrideGoal(mob));
+            if (mob instanceof ZombieVillager zombie) {
+                mob.goalSelector.addGoal(VillagerEcho.Gaze.PRIORITY, new VillagerEcho.Gaze(zombie));
+            }
         }
     }
 
@@ -224,6 +231,10 @@ public final class FluctlightServerHandler {
         if (event.getEntity() instanceof Wolf wolf && event.getNewAboutToBeSetTarget() != null
                 && wolf.level() instanceof ServerLevel level
                 && WolfCompanionDirector.refusesTarget(level, wolf, event.getNewAboutToBeSetTarget())) {
+            event.setCanceled(true);
+        }
+        if (!event.isCanceled() && event.getEntity() instanceof Vex vex && event.getNewAboutToBeSetTarget() != null
+                && !vex.level().isClientSide() && VexBond.refuses(vex, vex.level().getGameTime())) {
             event.setCanceled(true);
         }
         if (!event.isCanceled() && event.getEntity() instanceof Mob hunter && event.getNewAboutToBeSetTarget() != null

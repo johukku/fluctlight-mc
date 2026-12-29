@@ -26,6 +26,8 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.SpellcasterIllager;
+import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.EnumSet;
@@ -48,6 +50,8 @@ public class FluctlightOverrideGoal extends Goal {
     private final Sighting danger = new Sighting();
     private final Waypoint shelter = new Waypoint();
     private long refugeBlockedUntil;
+    /** Vanilla is casting a spell with this body, at a target that may be ours. */
+    private boolean lent;
 
     public FluctlightOverrideGoal(Mob mob) {
         this.mob = mob;
@@ -66,8 +70,8 @@ public class FluctlightOverrideGoal extends Goal {
             return false;
         }
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
-        if (!s.initialized) {
-            return false;
+        if (!s.initialized || mob instanceof Vex) {
+            return false; // a vex has no legs to lead; whom it goes for is chosen elsewhere (VexBond)
         }
         // One writer per body: the cortex, or the Brain, or this goal. Reflexes always belong to vanilla.
         Cortex cortex = Cortex.of(mob);
@@ -76,8 +80,28 @@ public class FluctlightOverrideGoal extends Goal {
         }
         long gameTime = level.getGameTime();
         if (RidingDirector.isCarrying(mob)) {
-            return false; // the rider's goal holds the legs of both
+            // The rider's goal holds the legs of both; this one only keeps those of vanilla from doing the same
+            return RidingDirector.isLed(mob, gameTime);
         }
+        boolean wanted = wantsBody(level, cortex, s, gameTime);
+        if (wanted && isCasting(cortex, s, gameTime)) {
+            lent = true;
+            return false;
+        }
+        if (!wanted && lent) {
+            lent = false;
+            body.release(); // the spell is over, and so is what it was for
+        }
+        return wanted;
+    }
+
+    /** A spell under way is not interrupted, unless its caster runs for its life. */
+    private boolean isCasting(Cortex cortex, FluctlightState s, long gameTime) {
+        return mob instanceof SpellcasterIllager caster && caster.isCastingSpell() && mob.getTarget() != null
+                && s.command() != IntentCommand.FLEE && cortex.society().squad().isSteady(gameTime);
+    }
+
+    private boolean wantsBody(ServerLevel level, Cortex cortex, FluctlightState s, long gameTime) {
         if (cortex.riding().consider(level, gameTime) != DyadAct.LEAVE) {
             return true;
         }
@@ -130,7 +154,16 @@ public class FluctlightOverrideGoal extends Goal {
     @Override
     public void stop() {
         fleeTo = null;
-        body.release();
+        if (lent) {
+            body.lend();
+        } else {
+            body.release();
+        }
+    }
+
+    @Override
+    public void start() {
+        lent = false;
     }
 
     @Override
@@ -148,6 +181,10 @@ public class FluctlightOverrideGoal extends Goal {
             return;
         }
         long gameTime = level.getGameTime();
+        if (RidingDirector.isCarrying(mob)) {
+            return;
+        }
+        Cortex.of(mob).riding().takeReins(gameTime);
         carryOut(level, mob.getData(FluctlightAttachments.FLUCTLIGHT), gameTime);
         body.combat().settle(gameTime);
     }

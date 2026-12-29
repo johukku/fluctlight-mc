@@ -103,11 +103,12 @@
   "fact.fluctlight.left_the_group": "%d日目: 仲間に背を向けた",
   "fact.fluctlight.rallied": "%d日目: 仲間のもとへ立ち戻った",
   "subtitles.fluctlight.society.herd.alarm": "ヒツジが警戒して鳴く",
+  "subtitles.fluctlight.society.village.alarm": "村人が仲間に危険を知らせる",
   "subtitles.fluctlight.society.pack.call": "オオカミが群れを呼ぶ",
   "subtitles.fluctlight.society.pack.feast": "オオカミの群れが食べる",
   "subtitles.fluctlight.society.squad.charge": "隊長が号令をかける",
-  "subtitles.fluctlight.society.squad.rout": "ピリジャーが崩れて逃げる",
+  "subtitles.fluctlight.society.squad.rout": "邪悪な村人が崩れて逃げる",
   "subtitles.fluctlight.society.squad.rally": "小隊が立て直す",
-  "subtitles.fluctlight.society.squad.vengeance": "ピリジャーが復讐を誓う",
-  "subtitles.fluctlight.society.squad.desertion": "ピリジャーが隊を見限る"
+  "subtitles.fluctlight.society.squad.vengeance": "邪悪な村人が復讐を誓う",
+  "subtitles.fluctlight.society.squad.desertion": "邪悪な村人が隊を見限る"
 }

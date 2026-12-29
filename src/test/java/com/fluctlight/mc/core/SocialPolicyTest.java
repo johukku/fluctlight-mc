@@ -122,8 +122,12 @@ class SocialPolicyTest {
         assertEquals(10.0, a.out.x);
         a.in.social.remembered = true;
         assertEquals(MindReason.KNOWN_WAY_OUT, a.think().reason);
+        a.in.social.sheltered = true;
+        assertEquals(MindReason.SHELTERING_BEHIND, a.think().reason, "behind the guardian of the village");
         a.in.social.hasPlace = false;
         assertNotEquals(MindIntent.RETREAT, a.think().intent);
+        a.in.social.clear();
+        assertFalse(a.in.social.sheltered);
     }
 
     @Test
@@ -153,6 +157,9 @@ class SocialPolicyTest {
         assertEquals(MindReason.KNOWN_WAY_OUT, a.think().reason);
         assertEquals(3.0, a.out.x);
         assertEquals(7.0, a.out.z);
+        a.in.social.sheltered = true;
+        assertEquals(MindReason.SHELTERING_BEHIND, a.think().reason);
+        assertEquals(3.0, a.out.x);
 
         a.in.reportResult(MindActionResult.BLOCKED);
         assertEquals(MindIntent.RETREAT, a.think().intent);

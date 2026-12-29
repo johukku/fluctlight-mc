@@ -155,6 +155,14 @@ public final class TierZeroGestureHooks {
         }
     }
 
+    /** Shows a Tier-0 gesture until then. */
+    public static void show(Mob mob, FluctlightState s, GestureState gesture, long until) {
+        if (isTierZeroGesture(gesture) && !isTierOnePriorityGesture(s.gesture())) {
+            s.setGesture(gesture);
+            mob.getPersistentData().putLong(NBT_GESTURE_UNTIL, until);
+        }
+    }
+
     private static void applyWeaponReaction(
             Mob mob,
             Cortex cortex,

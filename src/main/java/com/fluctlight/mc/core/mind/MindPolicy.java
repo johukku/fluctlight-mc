@@ -312,7 +312,7 @@ public final class MindPolicy {
             out.reason = MindReason.SHELTERING_BEHIND;
         } else if (mem.retreatTurns == 0 && in.social.hasExit) {
             out.goTo(in.social.exitX, in.social.exitY, in.social.exitZ, 1.0, PathLane.URGENT, 1.35f);
-            out.reason = MindReason.KNOWN_WAY_OUT;
+            out.reason = in.social.sheltered ? MindReason.SHELTERING_BEHIND : MindReason.KNOWN_WAY_OUT;
         } else if (mem.retreatTurns == 0 && isRefuge(in, self, from, now)) {
             // Not just away: to the strongest friend it knows of, and behind them. If that way is blocked, away
             Sighting p = in.protector;

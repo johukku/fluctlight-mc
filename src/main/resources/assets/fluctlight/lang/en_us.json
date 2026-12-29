@@ -103,11 +103,12 @@
   "fact.fluctlight.left_the_group": "Day %d: Turned its back on the others",
   "fact.fluctlight.rallied": "Day %d: Came back to stand with the others",
   "subtitles.fluctlight.society.herd.alarm": "Sheep bleats in alarm",
+  "subtitles.fluctlight.society.village.alarm": "Villager warns the others",
   "subtitles.fluctlight.society.pack.call": "Wolf calls the pack",
   "subtitles.fluctlight.society.pack.feast": "Wolves eat",
   "subtitles.fluctlight.society.squad.charge": "Captain gives the word",
-  "subtitles.fluctlight.society.squad.rout": "Pillager breaks and runs",
+  "subtitles.fluctlight.society.squad.rout": "Illager breaks and runs",
   "subtitles.fluctlight.society.squad.rally": "Squad rallies",
-  "subtitles.fluctlight.society.squad.vengeance": "Pillager swears revenge",
-  "subtitles.fluctlight.society.squad.desertion": "Pillager turns its back"
+  "subtitles.fluctlight.society.squad.vengeance": "Illager swears revenge",
+  "subtitles.fluctlight.society.squad.desertion": "Illager turns its back"
 }

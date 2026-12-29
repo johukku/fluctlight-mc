@@ -28,6 +28,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Vex;
+import net.minecraft.world.entity.monster.ZombieVillager;
 
 import java.util.UUID;
 
@@ -62,6 +64,9 @@ public final class SocialLife {
     private final PackHunt pack;
     private final SquadConduct squad;
     private final KinGuard kin;
+    private final VexBond vex;
+    private final VillagerEcho echo;
+    private VillageLife village;
     private HerdStyle style;
     private final EscapeTracker flight = new EscapeTracker();
     private final HerdTactics.Spot spot = new HerdTactics.Spot();
@@ -133,6 +138,8 @@ public final class SocialLife {
         pack = new PackHunt(mob);
         squad = new SquadConduct(mob);
         kin = new KinGuard(mob);
+        vex = mob instanceof Vex v ? new VexBond(v) : null;
+        echo = mob instanceof ZombieVillager z ? new VillagerEcho(z) : null;
     }
 
     public PackHunt pack() {
@@ -145,6 +152,27 @@ public final class SocialLife {
 
     KinGuard kin() {
         return kin;
+    }
+
+    /** Its part in a village, or null if it has none. */
+    VillageLife village() {
+        if (!Ecology.isOfVillage(mob)) {
+            return null;
+        }
+        if (village == null) {
+            village = new VillageLife(mob);
+        }
+        return village;
+    }
+
+    /** What ties a vex to its summoner; null for everyone else. */
+    VexBond vex() {
+        return vex;
+    }
+
+    /** Null for everyone but a zombie villager. */
+    VillagerEcho echo() {
+        return echo;
     }
 
     private HerdStyle style() {
@@ -265,8 +293,13 @@ public final class SocialLife {
         SocialCue cue = in.social;
         SocialAct before = cue.act;
         cue.clear();
+        VillageLife ours = village();
         if (in.mustYield()) {
-            flight.abort();
+            if (ours != null && ours.isAlarmed(now) && !in.inBodilyDanger() && !in.heldByOwner()) {
+                trackFlight(level, s, in, false, now); // back at work, but still finding out whether it is safe here
+            } else {
+                flight.abort();
+            }
             evading = false;
             layDownDuty(level, s);
             return before != SocialAct.NONE;
@@ -283,6 +316,15 @@ public final class SocialLife {
                 herd(level, s, in, cue, now);
                 moved = cue.act == SocialAct.STAND_GROUND && kin.stirred();
             }
+        } else if (ours != null) {
+            if (ours.isAlarmed(now) && !cue.hasExit) {
+                dangerX = ours.dangerX();
+                dangerY = ours.dangerY();
+                dangerZ = ours.dangerZ();
+                exitBy(recall(level, s, now), cue);
+            }
+            ours.answer(level, cue, now);
+            moved = ours.stirred();
         } else if (kin.answer(level, s, in, cue, now)) {
             moved = kin.stirred();
         } else if (Ecology.isWildHunter(mob) && !mob.isBaby()) {
@@ -320,6 +362,10 @@ public final class SocialLife {
         }
         if (result == MindActionResult.BLOCKED) {
             evading = false;
+            if (d.reason == MindReason.SHELTERING_BEHIND && village != null) {
+                village.refugeBlocked(now);
+                return;
+            }
             if (d.reason == MindReason.KNOWN_WAY_OUT) {
                 if (route != null) {
                     SocietyDirector.heart(mob).escapes.blocked(route);
@@ -352,6 +398,11 @@ public final class SocialLife {
         }
         switch (what.kind) {
             case DANGER -> {
+                VillageLife ours = village();
+                if (ours != null) {
+                    ours.hear(what, caller, now);
+                    return;
+                }
                 if (now < alarmUntil) {
                     return; // knows already
                 }
@@ -383,6 +434,9 @@ public final class SocialLife {
         }
         if (s.allegiance.belongs() && s.allegiance.kind == CollectiveKind.SQUAD) {
             squad.sawFall(director, dead, killer, commander, now);
+        }
+        if (vex != null) {
+            vex.sawDeath(director, s, dead, killer, now);
         }
     }
 
@@ -727,7 +781,12 @@ public final class SocialLife {
     // ---- For tests and tools --------------------------------------------------------------------------
 
     public boolean isAlarmed(long now) {
-        return now < alarmUntil;
+        return now < alarmUntil || (village != null && village.isAlarmed(now));
+    }
+
+    /** Whether it guards a village against that one right now. */
+    public boolean isGuardingAgainst(Entity foe) {
+        return village != null && village.isAfter(foe);
     }
 
     public static SocialLife of(Mob mob) {
