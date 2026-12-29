@@ -228,6 +228,10 @@ public final class Collective {
         float unity = FluctlightMath.clamp(0.5f + 0.5f * mean(bond), -1.0f, 1.0f);
         mind.beginObservationWindow();
         mind.markObserved(idMost, idLeast, -1, unity, suffering);
+        int self = mind.findSlot(idMost, idLeast);
+        if (self >= 0) {
+            mind.baselineLambda[self] = unity; // it drifts to where its members are
+        }
         // Undiluted, like the deficit of a beacon: its mood is how its members are
         mind.beaconDeficit = suffering;
         RewriteEvent event = FluctlightMath.step(mind, 0.0f, 0.0f, dt, 0, rng);

@@ -12,6 +12,7 @@ public final class Opportunity {
     int epoch;
     boolean open;
     long decideAt;
+    long window;
     long expiresAt;
 
     private long bestMost;
@@ -20,12 +21,13 @@ public final class Opportunity {
     long holderMost;
     long holderLeast;
 
-    void begin(CollectiveRole role, long subjectMost, long subjectLeast, int epoch, long decideAt, long expiresAt) {
+    void begin(CollectiveRole role, long subjectMost, long subjectLeast, int epoch, long openedAt, long decideAt, long expiresAt) {
         this.role = role;
         this.subjectMost = subjectMost;
         this.subjectLeast = subjectLeast;
         this.epoch = epoch;
         this.decideAt = decideAt;
+        window = Math.max(1L, decideAt - openedAt);
         this.expiresAt = expiresAt;
         open = true;
         bestMost = 0L;
@@ -77,17 +79,38 @@ public final class Opportunity {
         }
     }
 
-    /** Gives the duty to the best offer once everyone had time to answer. */
-    void settle(long now) {
+    void lapse(long now) {
         if (open && now >= expiresAt) {
             open = false;
             holderMost = 0L;
             holderLeast = 0L;
         }
-        if (open && !isTaken() && now >= decideAt && bestAptitude > Float.NEGATIVE_INFINITY) {
-            holderMost = bestMost;
-            holderLeast = bestLeast;
-            bestAptitude = Float.NEGATIVE_INFINITY;
-        }
+    }
+
+    /** Everyone had time to answer, and someone did. */
+    boolean isRipe(long now) {
+        return open && !isTaken() && now >= decideAt && bestAptitude > Float.NEGATIVE_INFINITY;
+    }
+
+    long bestMost() {
+        return bestMost;
+    }
+
+    long bestLeast() {
+        return bestLeast;
+    }
+
+    void award() {
+        holderMost = bestMost;
+        holderLeast = bestLeast;
+        bestAptitude = Float.NEGATIVE_INFINITY;
+    }
+
+    /** The best one is busy elsewhere: asks once more. */
+    void askAgain(long now) {
+        bestMost = 0L;
+        bestLeast = 0L;
+        bestAptitude = Float.NEGATIVE_INFINITY;
+        decideAt = now + window;
     }
 }

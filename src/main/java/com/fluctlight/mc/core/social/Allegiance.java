@@ -20,6 +20,7 @@ public final class Allegiance {
     public static final float ESTRANGED = -0.15f;
     private static final float GRIEF_HALF_LIFE = 10.0f;
     private static final float LOSS_HALF_LIFE = 30.0f;
+    private static final float MEMORY_HALF_LIFE = 120.0f;
 
     public long groupMost;
     public long groupLeast;
@@ -49,7 +50,7 @@ public final class Allegiance {
     /** The one this member believes to lead. */
     public long commanderMost;
     public long commanderLeast;
-    /** It knows that this commander is dead; what they meant to it is kept in {@link #lostLambda}. */
+    /** It knows that this commander is dead. What they meant to it stays in {@link #lostLambda}, and fades once someone else leads. */
     public boolean commanderLost;
     public float lostLambda;
 
@@ -116,7 +117,8 @@ public final class Allegiance {
         return hasCommander() && commanderMost == most && commanderLeast == least;
     }
 
-    private void forgetCommander() {
+    /** Nobody knows where they went. No grief: only nobody to follow. */
+    public void forgetCommander() {
         commanderMost = 0L;
         commanderLeast = 0L;
         commanderLost = false;
@@ -193,6 +195,9 @@ public final class Allegiance {
     public void fade(float dtSec) {
         grief = settle(grief, GRIEF_HALF_LIFE, dtSec);
         losses = settle(losses, LOSS_HALF_LIFE, dtSec);
+        if (!commanderLost) {
+            lostLambda = Math.signum(lostLambda) * settle(Math.abs(lostLambda), MEMORY_HALF_LIFE, dtSec);
+        }
     }
 
     private static float settle(float v, float halfLife, float dtSec) {

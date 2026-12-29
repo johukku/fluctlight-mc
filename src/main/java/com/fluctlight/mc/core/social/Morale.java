@@ -38,6 +38,9 @@ public final class Morale {
 
     public static final float ROUT_BELOW = 0.0f;
     public static final float RETURN_ABOVE = 0.12f;
+    /** What it is worth to stand among one's own again, away from the fight. */
+    private static final float RALLY = 0.20f;
+    private static final float STEADY = 0.05f;
     private static final float GRIEF_FLOOR = 0.40f;
     /** Losing someone who does not lead weighs less. */
     private static final float COMRADE_SHARE = 0.40f;
@@ -79,14 +82,15 @@ public final class Morale {
         if (scene.commanderNear) {
             r += 0.25f * Math.max(0.0f, scene.commanderLambda);
         }
-        return scene.atRally ? r + 0.20f : r - 0.30f * FluctlightMath.clamp01(scene.fleeingShare);
+        return scene.atRally ? r + RALLY : r - 0.30f * FluctlightMath.clamp01(scene.fleeingShare);
     }
 
     /** What the group's fate does to the bond, per second. Held together by fear alone, it wears out sooner. */
     static float pressure(FluctlightState s, Scene scene) {
         Allegiance a = s.allegiance;
         float devotion = a.commanderLost ? Math.max(0.0f, a.lostLambda) * a.grief : 0.0f;
-        float leader = a.commanderLost ? a.lostLambda : scene.commanderLambda;
+        // Someone new in front does not undo at once what the last one left behind
+        float leader = a.commanderLost ? a.lostLambda : Math.min(a.lostLambda, scene.commanderLambda);
         float dread = Math.max(0.0f, -leader) * scene.groupDeficit;
         return Math.max(0.0f, devotion + dread
                 + 0.60f * Math.max(0.0f, scene.groupDeficit - 0.40f)
@@ -132,7 +136,8 @@ public final class Morale {
             a.stance = MoraleStance.ROUTED;
             return Change.ROUTED;
         }
-        if (a.stance == MoraleStance.ROUTED && a.resolve > RETURN_ABOVE) {
+        // The rallying place itself must not be what holds them up: they are about to leave it
+        if (a.stance == MoraleStance.ROUTED && a.resolve > (scene.atRally ? RALLY + STEADY : RETURN_ABOVE)) {
             a.stance = MoraleStance.HOLDING;
             return Change.RALLIED;
         }

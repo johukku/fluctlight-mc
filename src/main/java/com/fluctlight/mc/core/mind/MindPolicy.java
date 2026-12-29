@@ -96,7 +96,7 @@ public final class MindPolicy {
                 || reactToWeapon(in, now, out)
                 || SocialPolicy.answersCall(in, self, now, out)
                 || followDrive(in, self, mem, now, out)
-                || SocialPolicy.livesWithOthers(in, now, out)) {
+                || SocialPolicy.livesWithOthers(in, mem, now, out)) {
             return;
         }
         if (self.bondReleased) {
@@ -224,11 +224,14 @@ public final class MindPolicy {
 
         float nerve = courage(self, in.hp, 0.0f);
         double d = in.distanceTo(threat);
+        if (in.social.tolerates && !in.threatOnSelf) {
+            return standByAlly(in, self, mem, now, out);
+        }
         boolean prey = in.threatIsPredator;
         if (nerve < (prey ? PREY_NERVE : 0.45f) && threat.visible()
                 && (d < (prey ? PREY_RADIUS : dangerRadius(self)) || (in.threatOnSelf && d < 12.0))) {
             retreat(in, self, mem, now, out, threat, MindReason.FEAR);
-            if (!in.threatOnSelf && !prey && out.intent == MindIntent.RETREAT) {
+            if (!in.threatOnSelf && out.intent == MindIntent.RETREAT) {
                 out.lane = PathLane.COMPANION; // uneasy, not in danger: rescues go first
             }
             return true;

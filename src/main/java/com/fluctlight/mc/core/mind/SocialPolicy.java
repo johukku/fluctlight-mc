@@ -77,7 +77,7 @@ final class SocialPolicy {
         return true;
     }
 
-    static boolean livesWithOthers(MindPercept in, long now, MindDecision out) {
+    static boolean livesWithOthers(MindPercept in, MindMemory mem, long now, MindDecision out) {
         SocialCue cue = in.social;
         switch (cue.act) {
             case KEEP_WATCH -> {
@@ -86,6 +86,9 @@ final class SocialPolicy {
                 return true;
             }
             case REGROUP, SHARE_KILL -> {
+                if (cue.act == SocialAct.REGROUP && cue.hasPlace && mem.waitingFor(cue.x, cue.y, cue.z, now)) {
+                    return false;
+                }
                 if (!cue.hasPlace || in.distanceTo(cue.x, cue.y, cue.z) <= cue.arrive) {
                     if (cue.act == SocialAct.REGROUP) {
                         return false;

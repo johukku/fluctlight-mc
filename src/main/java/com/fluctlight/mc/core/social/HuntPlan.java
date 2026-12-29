@@ -52,6 +52,11 @@ public final class HuntPlan {
         return p == Phase.ENCIRCLE || p == Phase.CLOSE;
     }
 
+    /** How long the current phase has lasted. */
+    public long age(long now) {
+        return now - since;
+    }
+
     /** Whether a new hunt could begin. */
     public boolean isIdle(long now) {
         return phase(now) == Phase.REST && now >= readyAt;

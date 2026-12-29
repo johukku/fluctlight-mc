@@ -21,6 +21,9 @@ public final class SocialCue {
     /** The place is a way out it remembers. */
     public boolean remembered;
 
+    /** It tried to get away from the hunter it sees, could not, and nothing happened: a fence, most likely. */
+    public boolean tolerates;
+
     /** A way out it remembers from the danger it knows of, for a flight of its own. */
     public boolean hasExit;
     public double exitX;
@@ -36,6 +39,7 @@ public final class SocialCue {
         quarryLeast = 0L;
         remembered = false;
         hasExit = false;
+        tolerates = false;
     }
 
     public SocialCue suggest(SocialAct act) {

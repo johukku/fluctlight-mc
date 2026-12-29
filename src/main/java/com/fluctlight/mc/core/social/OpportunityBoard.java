@@ -36,7 +36,7 @@ public final class OpportunityBoard {
             }
         }
         if (free != null) {
-            free.begin(role, subjectMost, subjectLeast, epoch, now + window, now + window + term);
+            free.begin(role, subjectMost, subjectLeast, epoch, now, now + window, now + window + term);
         }
         return free;
     }
@@ -46,7 +46,7 @@ public final class OpportunityBoard {
         settle(now);
         if (duty.open && duty.epoch == epoch && !duty.isTaken() && heldBy(most, least, now) == null) {
             duty.offer(most, least, aptitude);
-            duty.settle(now);
+            settle(now);
         }
     }
 
@@ -111,9 +111,24 @@ public final class OpportunityBoard {
         }
     }
 
+    /** Lets what is over lapse, and gives each ripe duty to its best offer, unless that one already has one. */
     private void settle(long now) {
         for (Opportunity o : slots) {
-            o.settle(now);
+            o.lapse(now);
+        }
+        for (Opportunity o : slots) {
+            if (!o.isRipe(now)) {
+                continue;
+            }
+            boolean busy = false;
+            for (Opportunity other : slots) {
+                busy |= other.isHeldBy(o.bestMost(), o.bestLeast());
+            }
+            if (busy) {
+                o.askAgain(now);
+            } else {
+                o.award();
+            }
         }
     }
 }
