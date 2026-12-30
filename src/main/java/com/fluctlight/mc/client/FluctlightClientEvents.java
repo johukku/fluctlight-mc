@@ -53,7 +53,7 @@ public final class FluctlightClientEvents {
                 boolean enabled = FluctlightClientState.toggleVision();
                 if (mc.player != null) {
                     mc.player.displayClientMessage(
-                            Component.translatable(enabled ? "message.fluctlight.vision_on" : "message.fluctlight.vision_off"),
+                            Component.translatable(enabled ? "message.flickermark.vision_on" : "message.flickermark.vision_off"),
                             true
                     );
                 }

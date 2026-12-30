@@ -964,17 +964,17 @@ public final class WolfCompanionDirector {
 
     private static String selectEpithetKey(FluctlightState s, boolean partedByRelease) {
         if (partedByRelease || s.bondReleased) {
-            return "epithet.fluctlight.walked_away";
+            return "epithet.flickermark.walked_away";
         }
         for (int i = 0; i < s.lifeRecordCount; i++) {
             if (s.lifeTypes[i] == FactType.RETURNED_TO_RESCUE.id()) {
-                return "epithet.fluctlight.shield_bearer";
+                return "epithet.flickermark.shield_bearer";
             }
         }
         if (s.temptedKeptNights > 0 || s.partnerLambda() >= 0.45f) {
-            return "epithet.fluctlight.stayed_to_end";
+            return "epithet.flickermark.stayed_to_end";
         }
-        return "epithet.fluctlight.wary_soul";
+        return "epithet.flickermark.wary_soul";
     }
 
     private static boolean hasImminentCreeperWithin3m(ServerLevel level, Wolf wolf) {

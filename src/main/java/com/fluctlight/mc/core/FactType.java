@@ -5,25 +5,25 @@ package com.fluctlight.mc.core;
  * and the Life Record chronicle.
  */
 public enum FactType {
-    NONE(0, "fact.fluctlight.none"),
-    HEALED_WOUND(1, "fact.fluctlight.healed_wound"),
-    RETURNED_TO_RESCUE(2, "fact.fluctlight.returned_rescue"),
-    LEFT_UNHEALED(3, "fact.fluctlight.left_unhealed"),
-    RESCUED_BY_PARTNER(4, "fact.fluctlight.rescued_by_partner"),
-    STRUCK_BY_PARTNER(5, "fact.fluctlight.struck_by_partner"),
-    WAITED_FOR_LAGGARD(6, "fact.fluctlight.waited_laggard"),
-    AVERTED_GAZE(7, "fact.fluctlight.averted_gaze"),
-    HESITATED_AT_NIGHT(8, "fact.fluctlight.hesitated_night"),
-    ENDURED_TEMPTATION(9, "fact.fluctlight.endured_temptation"),
-    RELEASED_BOND(10, "fact.fluctlight.released_bond"),
-    SAW_COMRADE_FALL(11, "fact.fluctlight.saw_comrade_fall"),
-    FOUND_WAY_OUT(12, "fact.fluctlight.found_way_out"),
-    SHIELDED_YOUNG(13, "fact.fluctlight.shielded_young"),
-    SWORE_VENGEANCE(14, "fact.fluctlight.swore_vengeance"),
-    LEFT_THE_GROUP(15, "fact.fluctlight.left_the_group"),
-    RALLIED(16, "fact.fluctlight.rallied"),
-    LENT_A_HAND(17, "fact.fluctlight.lent_a_hand"),
-    FOUGHT_SIDE_BY_SIDE(18, "fact.fluctlight.fought_side_by_side");
+    NONE(0, "fact.flickermark.none"),
+    HEALED_WOUND(1, "fact.flickermark.healed_wound"),
+    RETURNED_TO_RESCUE(2, "fact.flickermark.returned_rescue"),
+    LEFT_UNHEALED(3, "fact.flickermark.left_unhealed"),
+    RESCUED_BY_PARTNER(4, "fact.flickermark.rescued_by_partner"),
+    STRUCK_BY_PARTNER(5, "fact.flickermark.struck_by_partner"),
+    WAITED_FOR_LAGGARD(6, "fact.flickermark.waited_laggard"),
+    AVERTED_GAZE(7, "fact.flickermark.averted_gaze"),
+    HESITATED_AT_NIGHT(8, "fact.flickermark.hesitated_night"),
+    ENDURED_TEMPTATION(9, "fact.flickermark.endured_temptation"),
+    RELEASED_BOND(10, "fact.flickermark.released_bond"),
+    SAW_COMRADE_FALL(11, "fact.flickermark.saw_comrade_fall"),
+    FOUND_WAY_OUT(12, "fact.flickermark.found_way_out"),
+    SHIELDED_YOUNG(13, "fact.flickermark.shielded_young"),
+    SWORE_VENGEANCE(14, "fact.flickermark.swore_vengeance"),
+    LEFT_THE_GROUP(15, "fact.flickermark.left_the_group"),
+    RALLIED(16, "fact.flickermark.rallied"),
+    LENT_A_HAND(17, "fact.flickermark.lent_a_hand"),
+    FOUGHT_SIDE_BY_SIDE(18, "fact.flickermark.fought_side_by_side");
 
     private final byte id;
     private final String translationKey;

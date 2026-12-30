@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:block/cube_all",
   "textures": {
-    "all": "fluctlight:block/deprivation_beacon_off"
+    "all": "flickermark:block/anomaly_prism_lure"
   }
 }

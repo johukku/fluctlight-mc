@@ -1,7 +1,0 @@
-{
-  "variants": {
-    "power=0": { "model": "fluctlight:block/deprivation_beacon_off" },
-    "power=1": { "model": "fluctlight:block/deprivation_beacon" },
-    "power=2": { "model": "fluctlight:block/deprivation_beacon_high" }
-  }
-}

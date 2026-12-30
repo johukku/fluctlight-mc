@@ -75,7 +75,7 @@ public class LambdaInjectorItem extends Item {
                 Mode next = Mode.fromOrdinal(current.ordinal() + 1);
                 PLAYER_MODES.put(pid, next);
                 SELECTED_SUBJECT.remove(pid);
-                player.displayClientMessage(Component.translatable("message.fluctlight.injector_mode", next.label), true);
+                player.displayClientMessage(Component.translatable("message.flickermark.injector_mode", next.label), true);
                 level.playSound(null, player.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(),
                         SoundSource.PLAYERS, 0.5f, 1.4f);
             }
@@ -86,8 +86,8 @@ public class LambdaInjectorItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.injector.desc").withStyle(ChatFormatting.AQUA));
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.injector.use").withStyle(ChatFormatting.GRAY));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.injector.desc").withStyle(ChatFormatting.AQUA));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.injector.use").withStyle(ChatFormatting.GRAY));
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }
 
@@ -128,7 +128,7 @@ public class LambdaInjectorItem extends Item {
         UUID selId = SELECTED_SUBJECT.get(pid);
         if (selId == null) {
             SELECTED_SUBJECT.put(pid, mob.getUUID());
-            player.displayClientMessage(Component.translatable("message.fluctlight.injector_selected", mob.getName().getString()), true);
+            player.displayClientMessage(Component.translatable("message.flickermark.injector_selected", mob.getName().getString()), true);
             level.playSound(null, mob.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP,
                     SoundSource.PLAYERS, 0.5f, 1.4f);
             return;
@@ -137,7 +137,7 @@ public class LambdaInjectorItem extends Item {
         SELECTED_SUBJECT.remove(pid);
         Entity first = level.getEntity(selId);
         if (!(first instanceof Mob firstMob) || firstMob == mob) {
-            player.displayClientMessage(Component.translatable("message.fluctlight.injector_cleared"), true);
+            player.displayClientMessage(Component.translatable("message.flickermark.injector_cleared"), true);
             return;
         }
 

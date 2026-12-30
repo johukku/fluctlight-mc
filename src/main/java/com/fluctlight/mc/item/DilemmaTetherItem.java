@@ -42,7 +42,7 @@ public class DilemmaTetherItem extends Item {
         if (player.isShiftKeyDown()) {
             if (!level.isClientSide()) {
                 SELECTED_SUBJECT.remove(player.getUUID());
-                player.displayClientMessage(Component.translatable("message.fluctlight.injector_cleared"), true);
+                player.displayClientMessage(Component.translatable("message.flickermark.injector_cleared"), true);
                 level.playSound(null, player.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(),
                         SoundSource.PLAYERS, 0.5f, 1.1f);
             }
@@ -65,7 +65,7 @@ public class DilemmaTetherItem extends Item {
         if (selId == null) {
             SELECTED_SUBJECT.put(pid, mob.getUUID());
             player.displayClientMessage(
-                    Component.translatable("message.fluctlight.dilemma_selected", mob.getName().getString()),
+                    Component.translatable("message.flickermark.dilemma_selected", mob.getName().getString()),
                     true
             );
             level.playSound(null, mob.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP,
@@ -76,7 +76,7 @@ public class DilemmaTetherItem extends Item {
         SELECTED_SUBJECT.remove(pid);
         Entity first = level.getEntity(selId);
         if (!(first instanceof Mob firstMob) || firstMob == mob) {
-            player.displayClientMessage(Component.translatable("message.fluctlight.injector_cleared"), true);
+            player.displayClientMessage(Component.translatable("message.flickermark.injector_cleared"), true);
             return;
         }
 
@@ -89,8 +89,8 @@ public class DilemmaTetherItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.dilemma.desc").withStyle(ChatFormatting.GOLD));
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.dilemma.use").withStyle(ChatFormatting.GRAY));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.dilemma.desc").withStyle(ChatFormatting.GOLD));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.dilemma.use").withStyle(ChatFormatting.GRAY));
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }
 }

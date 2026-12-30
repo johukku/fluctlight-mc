@@ -156,7 +156,7 @@ public class AnomalyPrismBlockEntity extends BlockEntity {
             serverLevel.playSound(null, pos, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.BLOCKS, 0.45f, 1.6f);
             serverLevel.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.9f, 0.55f);
 
-            Component msg = Component.translatable("message.fluctlight.prism_shock", shockTargets.size());
+            Component msg = Component.translatable("message.flickermark.prism_shock", shockTargets.size());
             for (ServerPlayer sp : serverLevel.players()) {
                 if (sp.distanceToSqr(cx, cy, cz) <= 24.0 * 24.0) {
                     sp.displayClientMessage(msg, false);

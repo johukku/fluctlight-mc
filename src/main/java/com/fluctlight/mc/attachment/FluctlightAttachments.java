@@ -3,6 +3,7 @@ package com.fluctlight.mc.attachment;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.social.Allegiance;
+import com.fluctlight.mc.core.social.CivicBond;
 import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.core.social.CollectiveRole;
 import com.fluctlight.mc.core.social.EscapeMemory;
@@ -20,7 +21,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import java.util.function.Supplier;
 
 public final class FluctlightAttachments {
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, FluctlightMod.MOD_ID);
@@ -161,6 +162,9 @@ public final class FluctlightAttachments {
             if (schemaVersion >= 3) {
                 readSocial(s, tag.getCompound("social"));
             }
+            if (schemaVersion >= 4) {
+                readCivic(s.civic, tag.getCompound("civic"));
+            }
 
             s.sanitize();
             return s;
@@ -256,6 +260,29 @@ public final class FluctlightAttachments {
                 escapes.add(et);
             }
             tag.put("escapes", escapes);
+            return tag;
+        }
+
+        /** v0.7: home, patron and commission. Whoever is from an older save has none of them yet. */
+        private static void readCivic(CivicBond civic, CompoundTag tag) {
+            civic.setHome(tag.getLong("homeMost"), tag.getLong("homeLeast"));
+            civic.setPatron(tag.getString("patron"));
+            civic.assignCommission(tag.getLong("commission"), tag.getLong("commissionExpiry"));
+        }
+
+        private static CompoundTag writeCivic(CivicBond civic) {
+            CompoundTag tag = new CompoundTag();
+            if (civic.hasHome()) {
+                tag.putLong("homeMost", civic.homeSiteMost);
+                tag.putLong("homeLeast", civic.homeSiteLeast);
+            }
+            if (civic.hasPatron()) {
+                tag.putString("patron", civic.patronNation);
+            }
+            if (civic.commissionId != 0L) {
+                tag.putLong("commission", civic.commissionId);
+                tag.putLong("commissionExpiry", civic.commissionExpiry);
+            }
             return tag;
         }
 
@@ -375,6 +402,7 @@ public final class FluctlightAttachments {
             }
             tag.put("lifeRecords", records);
             tag.put("social", writeSocial(s));
+            tag.put("civic", writeCivic(s.civic));
 
             return tag;
         }

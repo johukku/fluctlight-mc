@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "fluctlight:item/lambda_injector"
+    "layer0": "flickermark:item/fluctlight_goggles"
   }
 }

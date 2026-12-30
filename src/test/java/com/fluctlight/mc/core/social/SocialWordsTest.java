@@ -14,7 +14,7 @@ class SocialWordsTest {
     @Test
     void everythingHasAName() throws IOException {
         for (String language : new String[]{"en_us", "ja_jp"}) {
-            String lang = Files.readString(Path.of("src/main/resources/assets/fluctlight/lang/" + language + ".json"));
+            String lang = Files.readString(Path.of("src/main/resources/assets/flickermark/lang/" + language + ".json"));
             for (CollectiveKind k : CollectiveKind.values()) {
                 assertNamed(lang, "kind", k);
             }
@@ -27,13 +27,13 @@ class SocialWordsTest {
                 assertEquals(s.ordinal(), s.id());
             }
             for (String key : new String[]{"group", "group_stance", "hunger"}) {
-                assertTrue(lang.contains("\"hud.fluctlight.social." + key + "\""), language + " " + key);
+                assertTrue(lang.contains("\"hud.flickermark.social." + key + "\""), language + " " + key);
             }
         }
     }
 
     private static void assertNamed(String lang, String what, Enum<?> value) {
-        String key = "\"hud.fluctlight.social." + what + "." + value.name().toLowerCase(Locale.ROOT) + "\"";
+        String key = "\"hud.flickermark.social." + what + "." + value.name().toLowerCase(Locale.ROOT) + "\"";
         assertTrue(lang.contains(key), key);
     }
 }

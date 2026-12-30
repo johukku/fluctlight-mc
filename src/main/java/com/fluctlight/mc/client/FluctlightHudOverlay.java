@@ -92,7 +92,7 @@ public final class FluctlightHudOverlay {
             FluctlightClientState.SyncedMobView view, int screenW, int screenH
     ) {
         Component title = Component.literal(mob.getName().getString() + " — ")
-                .append(Component.translatable("hud.fluctlight.facts_title"));
+                .append(Component.translatable("hud.flickermark.facts_title"));
 
         List<Component> factLines = new ArrayList<>(3);
         if (view != null && view.recentFacts() != null) {
@@ -106,7 +106,7 @@ public final class FluctlightHudOverlay {
 
         boolean empty = factLines.isEmpty();
         if (empty) {
-            factLines.add(Component.translatable("hud.fluctlight.facts_empty"));
+            factLines.add(Component.translatable("hud.flickermark.facts_empty"));
         }
 
         int panelW = Math.max(132, font.width(title) + 14);
@@ -171,12 +171,12 @@ public final class FluctlightHudOverlay {
         int borderAlpha = Mth.clamp((int) (alphaF * 200), 0, 255);
 
         LifeRecordPayload p = active.payload();
-        Component title = Component.translatable("hud.fluctlight.record_title", p.companionName(), p.totalDays());
+        Component title = Component.translatable("hud.flickermark.record_title", p.companionName(), p.totalDays());
         Component epithet = (p.epithetKey() != null && !p.epithetKey().isEmpty())
                 ? Component.translatable(p.epithetKey())
                 : null;
-        Component summary = Component.translatable("hud.fluctlight.record_summary", p.temptedNights(), p.keptNights());
-        Component dismiss = Component.translatable("hud.fluctlight.record_dismiss");
+        Component summary = Component.translatable("hud.flickermark.record_summary", p.temptedNights(), p.keptNights());
+        Component dismiss = Component.translatable("hud.flickermark.record_dismiss");
 
         List<Component> lines = new ArrayList<>();
         if (p.entries() != null) {
@@ -247,7 +247,7 @@ public final class FluctlightHudOverlay {
     }
 
     private static void renderLegendPill(GuiGraphics g, Font font) {
-        Component text = Component.translatable("hud.fluctlight.legend");
+        Component text = Component.translatable("hud.flickermark.legend");
         int w = font.width(text) + 12;
         int h = 14;
         int x = 8;
@@ -319,16 +319,16 @@ public final class FluctlightHudOverlay {
         // Line 3 & 4: Pain x & Crisis A/τ gauges
         float pain = Mth.clamp(view.x(), 0.0f, 1.0f);
         float crisis = view.crisisRatio();
-        String painLabel = Component.translatable("hud.fluctlight.pain").getString()
+        String painLabel = Component.translatable("hud.flickermark.pain").getString()
                 + " " + Math.round(pain * 100.0f) + "%";
-        String crisisLabel = Component.translatable("hud.fluctlight.crisis").getString()
+        String crisisLabel = Component.translatable("hud.flickermark.crisis").getString()
                 + " " + Math.round(crisis * 100.0f) + "%";
 
         boolean showOdds = crisis >= 0.30f;
         int crystPct = Math.round(view.crystallizeProbability() * 100.0f);
         int fracPct = 100 - crystPct;
         String oddsText = showOdds
-                ? Component.translatable("hud.fluctlight.odds", crystPct, fracPct).getString()
+                ? Component.translatable("hud.flickermark.odds", crystPct, fracPct).getString()
                 : "";
 
         // Line 5: Strongest bond
@@ -427,15 +427,15 @@ public final class FluctlightHudOverlay {
             Component name = socialWord("kind", kind);
             Component role = socialWord("role", CollectiveRole.fromId(view.roleId()));
             line.append(view.stanceId() >= 0
-                    ? Component.translatable("hud.fluctlight.social.group_stance", name, role,
+                    ? Component.translatable("hud.flickermark.social.group_stance", name, role,
                             socialWord("stance", MoraleStance.fromId(view.stanceId())))
-                    : Component.translatable("hud.fluctlight.social.group", name, role));
+                    : Component.translatable("hud.flickermark.social.group", name, role));
         }
         if (view.hungerPct() >= 0) {
             if (kind != null) {
                 line.append(" ");
             }
-            line.append(Component.translatable("hud.fluctlight.social.hunger", (int) view.hungerPct()));
+            line.append(Component.translatable("hud.flickermark.social.hunger", (int) view.hungerPct()));
         } else if (kind == null) {
             return null;
         }
@@ -443,21 +443,21 @@ public final class FluctlightHudOverlay {
     }
 
     private static Component socialWord(String what, Enum<?> value) {
-        return Component.translatable("hud.fluctlight.social." + what + "." + value.name().toLowerCase(Locale.ROOT));
+        return Component.translatable("hud.flickermark.social." + what + "." + value.name().toLowerCase(Locale.ROOT));
     }
 
     private static Component buildReason(ClientLevel level, FluctlightClientState.SyncedMobView view) {
         IntentCommand cmd = view.command();
         String targetName = resolveName(level, view.intentTargetId());
         return switch (cmd) {
-            case PROTECT_ALLY -> Component.translatable("hud.fluctlight.reason.protect", targetName);
-            case STALK_AND_BETRAY -> Component.translatable("hud.fluctlight.reason.betray", targetName);
-            case FLEE -> Component.translatable("hud.fluctlight.reason.flee");
-            case SHARE_OR_APPROACH -> Component.translatable("hud.fluctlight.reason.approach", targetName);
-            case INVESTIGATE_CURIOSITY -> Component.translatable("hud.fluctlight.reason.curiosity");
+            case PROTECT_ALLY -> Component.translatable("hud.flickermark.reason.protect", targetName);
+            case STALK_AND_BETRAY -> Component.translatable("hud.flickermark.reason.betray", targetName);
+            case FLEE -> Component.translatable("hud.flickermark.reason.flee");
+            case SHARE_OR_APPROACH -> Component.translatable("hud.flickermark.reason.approach", targetName);
+            case INVESTIGATE_CURIOSITY -> Component.translatable("hud.flickermark.reason.curiosity");
             case VANILLA_DEFAULT -> view.archetype() == SoulArchetype.LATENT_QUINELLA
-                    ? Component.translatable("hud.fluctlight.reason.latent")
-                    : Component.translatable("hud.fluctlight.reason.calm");
+                    ? Component.translatable("hud.flickermark.reason.latent")
+                    : Component.translatable("hud.flickermark.reason.calm");
         };
     }
 

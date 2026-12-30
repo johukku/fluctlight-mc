@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "fluctlight:item/dilemma_tether"
+    "layer0": "flickermark:item/lambda_injector"
   }
 }

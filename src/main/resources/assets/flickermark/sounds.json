@@ -1,6 +1,6 @@
 {
   "society.herd.alarm": {
-    "subtitle": "subtitles.fluctlight.society.herd.alarm",
+    "subtitle": "subtitles.flickermark.society.herd.alarm",
     "sounds": [
       {
         "name": "minecraft:entity.sheep.ambient",
@@ -10,7 +10,7 @@
     ]
   },
   "society.village.alarm": {
-    "subtitle": "subtitles.fluctlight.society.village.alarm",
+    "subtitle": "subtitles.flickermark.society.village.alarm",
     "sounds": [
       {
         "name": "minecraft:entity.villager.no",
@@ -20,7 +20,7 @@
     ]
   },
   "society.pack.call": {
-    "subtitle": "subtitles.fluctlight.society.pack.call",
+    "subtitle": "subtitles.flickermark.society.pack.call",
     "sounds": [
       {
         "name": "minecraft:entity.wolf.howl",
@@ -30,7 +30,7 @@
     ]
   },
   "society.pack.feast": {
-    "subtitle": "subtitles.fluctlight.society.pack.feast",
+    "subtitle": "subtitles.flickermark.society.pack.feast",
     "sounds": [
       {
         "name": "minecraft:entity.fox.eat",
@@ -40,7 +40,7 @@
     ]
   },
   "society.squad.charge": {
-    "subtitle": "subtitles.fluctlight.society.squad.charge",
+    "subtitle": "subtitles.flickermark.society.squad.charge",
     "sounds": [
       {
         "name": "minecraft:entity.pillager.celebrate",
@@ -50,7 +50,7 @@
     ]
   },
   "society.squad.rout": {
-    "subtitle": "subtitles.fluctlight.society.squad.rout",
+    "subtitle": "subtitles.flickermark.society.squad.rout",
     "sounds": [
       {
         "name": "minecraft:entity.pillager.hurt",
@@ -60,7 +60,7 @@
     ]
   },
   "society.squad.rally": {
-    "subtitle": "subtitles.fluctlight.society.squad.rally",
+    "subtitle": "subtitles.flickermark.society.squad.rally",
     "sounds": [
       {
         "name": "minecraft:event.raid.horn",
@@ -70,7 +70,7 @@
     ]
   },
   "society.squad.vengeance": {
-    "subtitle": "subtitles.fluctlight.society.squad.vengeance",
+    "subtitle": "subtitles.flickermark.society.squad.vengeance",
     "sounds": [
       {
         "name": "minecraft:entity.vindicator.celebrate",
@@ -80,7 +80,7 @@
     ]
   },
   "society.squad.desertion": {
-    "subtitle": "subtitles.fluctlight.society.squad.desertion",
+    "subtitle": "subtitles.flickermark.society.squad.desertion",
     "sounds": [
       {
         "name": "minecraft:entity.pillager.ambient",
@@ -90,7 +90,7 @@
     ]
   },
   "society.horde.groan": {
-    "subtitle": "subtitles.fluctlight.society.horde.groan",
+    "subtitle": "subtitles.flickermark.society.horde.groan",
     "sounds": [
       {
         "name": "minecraft:entity.zombie.ambient",
@@ -100,7 +100,7 @@
     ]
   },
   "society.archers.rattle": {
-    "subtitle": "subtitles.fluctlight.society.archers.rattle",
+    "subtitle": "subtitles.flickermark.society.archers.rattle",
     "sounds": [
       {
         "name": "minecraft:entity.skeleton.ambient",
@@ -110,7 +110,7 @@
     ]
   },
   "society.spider.skitter": {
-    "subtitle": "subtitles.fluctlight.society.spider.skitter",
+    "subtitle": "subtitles.flickermark.society.spider.skitter",
     "sounds": [
       {
         "name": "minecraft:entity.spider.step",
@@ -120,7 +120,7 @@
     ]
   },
   "society.silverfish.alarm": {
-    "subtitle": "subtitles.fluctlight.society.silverfish.alarm",
+    "subtitle": "subtitles.flickermark.society.silverfish.alarm",
     "sounds": [
       {
         "name": "minecraft:entity.silverfish.ambient",
@@ -130,7 +130,7 @@
     ]
   },
   "society.hive.alarm": {
-    "subtitle": "subtitles.fluctlight.society.hive.alarm",
+    "subtitle": "subtitles.flickermark.society.hive.alarm",
     "sounds": [
       {
         "name": "minecraft:entity.bee.sting",
@@ -140,7 +140,7 @@
     ]
   },
   "society.parrot.warning": {
-    "subtitle": "subtitles.fluctlight.society.parrot.warning",
+    "subtitle": "subtitles.flickermark.society.parrot.warning",
     "sounds": [
       {
         "name": "minecraft:entity.parrot.ambient",
@@ -150,7 +150,7 @@
     ]
   },
   "society.allay.comfort": {
-    "subtitle": "subtitles.fluctlight.society.allay.comfort",
+    "subtitle": "subtitles.flickermark.society.allay.comfort",
     "sounds": [
       {
         "name": "minecraft:entity.allay.ambient_with_item",
@@ -160,7 +160,7 @@
     ]
   },
   "society.pod.call": {
-    "subtitle": "subtitles.fluctlight.society.pod.call",
+    "subtitle": "subtitles.flickermark.society.pod.call",
     "sounds": [
       {
         "name": "minecraft:entity.dolphin.play",
@@ -170,7 +170,7 @@
     ]
   },
   "society.frog.warning": {
-    "subtitle": "subtitles.fluctlight.society.frog.warning",
+    "subtitle": "subtitles.flickermark.society.frog.warning",
     "sounds": [
       {
         "name": "minecraft:entity.frog.ambient",
@@ -180,7 +180,7 @@
     ]
   },
   "society.turtle.warning": {
-    "subtitle": "subtitles.fluctlight.society.turtle.warning",
+    "subtitle": "subtitles.flickermark.society.turtle.warning",
     "sounds": [
       {
         "name": "minecraft:entity.turtle.ambient_land",
@@ -190,7 +190,7 @@
     ]
   },
   "society.garrison.vengeance": {
-    "subtitle": "subtitles.fluctlight.society.garrison.vengeance",
+    "subtitle": "subtitles.flickermark.society.garrison.vengeance",
     "sounds": [
       {
         "name": "minecraft:entity.guardian.ambient",
@@ -200,7 +200,7 @@
     ]
   },
   "society.garrison.rally": {
-    "subtitle": "subtitles.fluctlight.society.garrison.rally",
+    "subtitle": "subtitles.flickermark.society.garrison.rally",
     "sounds": [
       {
         "name": "minecraft:entity.guardian.ambient",

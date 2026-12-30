@@ -5,7 +5,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import java.util.Arrays;
 
 /**
- * Server config ({@code <world>/serverconfig/fluctlight-server.toml}).
+ * Server config: {@code config/flickermark-server.toml}, or {@code <world>/serverconfig/flickermark-server.toml} for one
+ * world. {@link LegacyNames#adoptServerConfig} takes over a {@code fluctlight-server.toml} from before v0.7.
  */
 public final class FluctlightConfig {
     /** Who decides for ground animals, pets and villagers. */
@@ -24,10 +25,13 @@ public final class FluctlightConfig {
         OFF,
         /** A captain and those around them; a horde, a line of archers, a swarm. */
         SKIRMISH,
-        /** Reserved for larger formations of later versions; behaves like skirmish. */
+        /**
+         * A world that wants battles of 30 against 30 up to 60 against 60. Those formations come with v0.7c;
+         * until then this is the same as skirmish.
+         */
         CAMPAIGN;
 
-        static WarScale of(String name) {
+        public static WarScale of(String name) {
             return switch (name) {
                 case "off" -> OFF;
                 case "campaign" -> CAMPAIGN;
@@ -70,7 +74,8 @@ public final class FluctlightConfig {
             .comment("How large the conflicts between groups may become.",
                     "off: no squads, pillagers fight as in vanilla.",
                     "skirmish: a captain and the pillagers around them hold together, rout, rally or avenge (default).",
-                    "campaign: reserved for larger formations of later versions; the same as skirmish for now.")
+                    "campaign: for worlds that want battles of 30 to 60 on each side, best in singleplayer.",
+                    "Those battles are still to come; for now it is the same as skirmish.")
             // Not List.of: a config file from before v0.6 has no such entry, and List.of throws when asked for null
             .defineInList("warScale", "skirmish", Arrays.asList("off", "skirmish", "campaign"));
 

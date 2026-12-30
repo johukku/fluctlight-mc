@@ -9,7 +9,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
  * The voices of groups as sound events of our own. In this jar each one only points to a vanilla sound
- * ({@code assets/fluctlight/sounds.json}); a separate audio pack replaces those entries and needs no code.
+ * ({@code assets/flickermark/sounds.json}); a separate audio pack replaces those entries and needs no code.
  */
 public final class ModSounds {
     public static final DeferredRegister<SoundEvent> SOUNDS =

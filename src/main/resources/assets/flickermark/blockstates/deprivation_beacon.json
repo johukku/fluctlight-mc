@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "power=0": { "model": "flickermark:block/deprivation_beacon_off" },
+    "power=1": { "model": "flickermark:block/deprivation_beacon" },
+    "power=2": { "model": "flickermark:block/deprivation_beacon_high" }
+  }
+}

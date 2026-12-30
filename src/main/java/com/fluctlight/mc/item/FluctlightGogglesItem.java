@@ -36,7 +36,7 @@ public class FluctlightGogglesItem extends Item implements Equipable {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.goggles.desc").withStyle(ChatFormatting.AQUA));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.goggles.desc").withStyle(ChatFormatting.AQUA));
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }
 }
