@@ -11,6 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -84,7 +85,7 @@ public final class TierZeroGestureHooks {
      * Runs lightweight Tier-0 reactions for an LOD0 mob. Never invokes Navigation#moveTo.
      */
     public static void tickMob(ServerLevel level, Mob mob, FluctlightState s, long gameTime) {
-        if (!s.initialized || !s.temperamentInitialized || mob.isNoAi() || mob.isSleeping()) {
+        if (!s.initialized || !s.temperamentInitialized || mob.isNoAi() || mob.isSleeping() || mob instanceof Warden) {
             return;
         }
         GestureState current = s.gesture();
@@ -118,7 +119,7 @@ public final class TierZeroGestureHooks {
 
         // 1. Weapon draw reaction within 8.0m (cooldown 80 ticks)
         if (gameTime >= data.getLong(NBT_WEAPON_CD)) {
-            ServerPlayer drawnPlayer = findNearbyWeaponDrawer(level, mob, gameTime);
+            ServerPlayer drawnPlayer = findNearbyWeaponDrawer(level, mob, WEAPON_REACT_RADIUS_SQ, gameTime);
             if (drawnPlayer != null && !cortex.inBodilyDanger()
                     && ServerTickBudgets.hasLineOfSightBudgeted(mob, drawnPlayer, false) == Sight.VISIBLE) {
                 applyWeaponReaction(mob, cortex, governed, s, drawnPlayer, data, gameTime);
@@ -249,9 +250,14 @@ public final class TierZeroGestureHooks {
         return horizontal.lengthSqr() > 1e-4 ? horizontal.normalize() : new Vec3(1.0, 0.0, 0.0);
     }
 
-    private static ServerPlayer findNearbyWeaponDrawer(ServerLevel level, Mob mob, long gameTime) {
+    /** Who has just drawn a weapon this close to it, or null. Whether it saw that is another matter. */
+    public static ServerPlayer whoDrew(ServerLevel level, Mob mob, double radius, long gameTime) {
+        return findNearbyWeaponDrawer(level, mob, radius * radius, gameTime);
+    }
+
+    private static ServerPlayer findNearbyWeaponDrawer(ServerLevel level, Mob mob, double radiusSq, long gameTime) {
         ServerPlayer best = null;
-        double bestDist = WEAPON_REACT_RADIUS_SQ;
+        double bestDist = radiusSq;
         for (ServerPlayer player : level.players()) {
             if (player.isSpectator() || !player.isAlive()) {
                 continue;

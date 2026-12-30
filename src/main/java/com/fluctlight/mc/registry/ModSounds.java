@@ -28,6 +28,14 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> ARCHER_RATTLE = voice("society.archers.rattle");
     public static final DeferredHolder<SoundEvent, SoundEvent> SPIDER_SKITTER = voice("society.spider.skitter");
     public static final DeferredHolder<SoundEvent, SoundEvent> SILVERFISH_ALARM = voice("society.silverfish.alarm");
+    public static final DeferredHolder<SoundEvent, SoundEvent> HIVE_ALARM = voice("society.hive.alarm");
+    public static final DeferredHolder<SoundEvent, SoundEvent> PARROT_WARNING = voice("society.parrot.warning");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ALLAY_COMFORT = voice("society.allay.comfort");
+    public static final DeferredHolder<SoundEvent, SoundEvent> POD_CALL = voice("society.pod.call");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FROG_WARNING = voice("society.frog.warning");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TURTLE_WARNING = voice("society.turtle.warning");
+    public static final DeferredHolder<SoundEvent, SoundEvent> GARRISON_VENGEANCE = voice("society.garrison.vengeance");
+    public static final DeferredHolder<SoundEvent, SoundEvent> GARRISON_RALLY = voice("society.garrison.rally");
 
     private ModSounds() {
     }

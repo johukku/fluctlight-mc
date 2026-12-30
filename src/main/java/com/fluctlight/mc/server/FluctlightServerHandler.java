@@ -15,6 +15,7 @@ import com.fluctlight.mc.network.FluctlightSyncPayload;
 import com.fluctlight.mc.network.RewriteEffectPayload;
 import com.fluctlight.mc.entity.TossedItem;
 import com.fluctlight.mc.society.Ecology;
+import com.fluctlight.mc.society.MonsterConduct;
 import com.fluctlight.mc.society.VillageToss;
 import com.fluctlight.mc.society.PackHunt;
 import com.fluctlight.mc.society.SlimeConduct;
@@ -47,6 +48,7 @@ import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
@@ -89,6 +91,9 @@ public final class FluctlightServerHandler {
     private static final double LOD1_SQ = 48.0 * 48.0;
     private static final double LOD2_SQ = 96.0 * 96.0;
     private static final float SPAWN_TEMPERAMENT_SIGMA = 0.16f;
+
+    /** Neither injector nor anchor nor grief gets anywhere with a warden. */
+    private static final float WARDEN_UNMOVED = 0.95f;
 
     private static final long HEARTBEAT_TICKS = 40L;
     private static final long COMMAND_LEASE_TICKS = 100L;
@@ -133,6 +138,7 @@ public final class FluctlightServerHandler {
             }
         }
         s.initialized = true;
+        s.unmoved = mob instanceof Warden ? WARDEN_UNMOVED : 0.0f;
         // A tether trial lives in server memory only; a mob that comes back from disk is not in one
         s.trialDeficit = 0.0f;
         // Cast slots live in server memory only too: re-claimed within 10 ticks if there is room
@@ -257,6 +263,15 @@ public final class FluctlightServerHandler {
                 && hunter.level() instanceof ServerLevel level
                 && PackHunt.refuses(level, hunter, event.getNewAboutToBeSetTarget(), Cortex.of(hunter).governs(), level.getGameTime())) {
             event.setCanceled(true);
+        }
+        if (!event.isCanceled() && event.getEntity() instanceof Mob mob && event.getNewAboutToBeSetTarget() != null
+                && mob.level() instanceof ServerLevel level) {
+            LivingEntity chosen = MonsterConduct.choose(mob, event.getNewAboutToBeSetTarget(), level.getGameTime());
+            if (chosen == null) {
+                event.setCanceled(true);
+            } else if (chosen != event.getNewAboutToBeSetTarget()) {
+                event.setNewAboutToBeSetTarget(chosen);
+            }
         }
     }
 
@@ -829,7 +844,7 @@ public final class FluctlightServerHandler {
                 recentFacts,
                 s.allegiance.belongs() ? s.allegiance.kind.id() : (byte) -1,
                 s.allegiance.belongs() ? (byte) s.allegiance.role.ordinal() : (byte) -1,
-                s.allegiance.belongs() && s.allegiance.kind == CollectiveKind.SQUAD
+                s.allegiance.belongs() && (s.allegiance.kind == CollectiveKind.SQUAD || s.allegiance.kind == CollectiveKind.GARRISON)
                         ? (byte) s.allegiance.stance.ordinal() : (byte) -1,
                 Ecology.isWildHunter(mob) ? (byte) Math.round(s.hunger * 100.0f) : (byte) -1
         );

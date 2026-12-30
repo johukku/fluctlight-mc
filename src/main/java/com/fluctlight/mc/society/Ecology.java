@@ -52,6 +52,12 @@ public final class Ecology {
     public static final TagKey<EntityType<?>> HORDE_MEMBERS = tag("horde_members");
     public static final TagKey<EntityType<?>> ARCHER_SQUAD = tag("archer_squad");
     public static final TagKey<EntityType<?>> AMBUSH_HUNTERS = tag("ambush_hunters");
+    /** Those who are led by wings and fins of their own, see {@link WildConduct}. */
+    public static final TagKey<EntityType<?>> SKY_FLIERS = tag("sky_fliers");
+    public static final TagKey<EntityType<?>> WATER_SCHOOL = tag("water_school");
+    public static final TagKey<EntityType<?>> WATER_CEPHALOPODS = tag("water_cephalopods");
+    public static final TagKey<EntityType<?>> WATER_GUARDIANS = tag("water_guardians");
+    public static final TagKey<EntityType<?>> AQUATIC_HUNTERS = tag("aquatic_hunters");
 
     /** Larger than this, and it is a landscape, not a pasture. */
     private static final int PASTURE = 1024;
@@ -134,6 +140,18 @@ public final class Ecology {
         EntityType<?> b = other.getType();
         return (a.is(HORDE_MEMBERS) && b.is(HORDE_MEMBERS) || a.is(ARCHER_SQUAD) && b.is(ARCHER_SQUAD))
                 && FluctlightConfig.warScale() != WarScale.OFF;
+    }
+
+    /** Whether those of this kind go for hatchlings of turtles. */
+    static boolean isHatchlingHunter(Entity e) {
+        EntityType<?> type = e.getType();
+        return type == EntityType.ZOMBIE || type == EntityType.HUSK || type == EntityType.DROWNED
+                || type == EntityType.FOX || type == EntityType.WOLF && !(e instanceof TamableAnimal pet && pet.isTame());
+    }
+
+    /** Whether this one is an enemy of all who live in the water. */
+    static boolean isSeaMonster(Entity e) {
+        return e.getType() == EntityType.DROWNED || e.getType().is(WATER_GUARDIANS);
     }
 
     static boolean isTerritorial(Mob mob) {

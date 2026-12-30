@@ -33,7 +33,15 @@ enum SocialVoice {
     ARCHER_RATTLE(ModSounds.ARCHER_RATTLE, 1.0f, ParticleTypes.WHITE_SMOKE, 4),
     /** Hardly more than a breath. What gives cave spiders away is that all of them move at once. */
     SPIDER_SKITTER(ModSounds.SPIDER_SKITTER, 0.25f, null, 0),
-    SILVERFISH_ALARM(ModSounds.SILVERFISH_ALARM, 0.8f, ParticleTypes.INFESTED, 5);
+    SILVERFISH_ALARM(ModSounds.SILVERFISH_ALARM, 0.8f, ParticleTypes.INFESTED, 5),
+    HIVE_ALARM(ModSounds.HIVE_ALARM, 1.0f, ParticleTypes.ANGRY_VILLAGER, 2),
+    PARROT_WARNING(ModSounds.PARROT_WARNING, 1.2f, ParticleTypes.NOTE, 2),
+    ALLAY_COMFORT(ModSounds.ALLAY_COMFORT, 0.6f, ParticleTypes.NOTE, 1),
+    POD_CALL(ModSounds.POD_CALL, 1.0f, ParticleTypes.HAPPY_VILLAGER, 4),
+    FROG_WARNING(ModSounds.FROG_WARNING, 1.0f, ParticleTypes.NOTE, 1),
+    TURTLE_WARNING(ModSounds.TURTLE_WARNING, 1.0f, ParticleTypes.NOTE, 1),
+    GARRISON_VENGEANCE(ModSounds.GARRISON_VENGEANCE, 1.4f, ParticleTypes.ANGRY_VILLAGER, 3),
+    GARRISON_RALLY(ModSounds.GARRISON_RALLY, 1.0f, ParticleTypes.BUBBLE, 6);
 
     private final Supplier<SoundEvent> sound;
     private final float volume;

@@ -17,11 +17,15 @@ class SpeciesTemperamentTest {
     private static final List<String> ILLAGERS = List.of("pillager", "vindicator", "evoker", "witch", "ravager", "vex", "illusioner");
     private static final List<String> NIGHT = List.of("zombie", "husk", "drowned", "skeleton", "stray", "bogged", "spider",
             "cave_spider", "slime", "silverfish", "breeze", "creeper", "enderman");
+    private static final List<String> SKY = List.of("bee", "parrot", "bat", "allay", "phantom");
+    private static final List<String> SEA = List.of("cod", "salmon", "tropical_fish", "pufferfish", "squid", "glow_squid", "dolphin",
+            "axolotl", "turtle", "frog", "tadpole");
+    private static final List<String> DEEP = List.of("guardian", "elder_guardian", "warden");
 
     @Test
     void everySpeciesHasACharacterOfItsOwn() {
         Set<List<Float>> seen = new HashSet<>();
-        List<String> species = Stream.of(LAND_ANIMALS, VILLAGE, ILLAGERS, NIGHT).flatMap(List::stream).toList();
+        List<String> species = Stream.of(LAND_ANIMALS, VILLAGE, ILLAGERS, NIGHT, SKY, SEA, DEEP).flatMap(List::stream).toList();
         for (String name : species) {
             SpeciesTemperament t = SpeciesTemperament.of(name);
             assertNotNull(t, name);
@@ -31,6 +35,7 @@ class SpeciesTemperamentTest {
             }
             assertTrue(seen.add(List.of(t.boldness(), t.warmth(), t.curiosity(), t.will())), name + " is like another");
         }
+        assertEquals(67, species.size());
         assertEquals(species.size(), SpeciesTemperament.all().size());
         assertNull(SpeciesTemperament.of("ghast"));
     }
@@ -83,6 +88,38 @@ class SpeciesTemperamentTest {
         expect("breeze", 0.76f, 0.18f, 0.90f, 0.75f);
         expect("creeper", 0.35f, 0.45f, 0.70f, 0.35f);
         expect("enderman", 0.50f, 0.30f, 0.90f, 0.70f);
+    }
+
+    @Test
+    void theSkyTheSeaAndTheDeepAreAsTheSpecificationSays() {
+        expect("bee", 0.62f, 0.72f, 0.56f, 0.78f);
+        expect("parrot", 0.36f, 0.76f, 0.92f, 0.42f);
+        expect("bat", 0.08f, 0.28f, 0.40f, 0.20f);
+        expect("allay", 0.30f, 0.92f, 0.88f, 0.64f);
+        expect("phantom", 0.74f, 0.08f, 0.44f, 0.58f);
+        expect("cod", 0.14f, 0.46f, 0.30f, 0.24f);
+        expect("salmon", 0.22f, 0.48f, 0.36f, 0.44f);
+        expect("tropical_fish", 0.18f, 0.52f, 0.62f, 0.26f);
+        expect("pufferfish", 0.48f, 0.24f, 0.32f, 0.52f);
+        expect("squid", 0.16f, 0.34f, 0.38f, 0.28f);
+        expect("glow_squid", 0.20f, 0.44f, 0.74f, 0.34f);
+        expect("dolphin", 0.66f, 0.86f, 0.94f, 0.74f);
+        expect("axolotl", 0.58f, 0.78f, 0.72f, 0.66f);
+        expect("turtle", 0.28f, 0.64f, 0.34f, 0.86f);
+        expect("frog", 0.42f, 0.46f, 0.66f, 0.48f);
+        expect("tadpole", 0.10f, 0.40f, 0.34f, 0.16f);
+        expect("guardian", 0.80f, 0.14f, 0.34f, 0.78f);
+        expect("elder_guardian", 0.88f, 0.12f, 0.40f, 0.96f);
+        expect("warden", 0.98f, 0.04f, 0.30f, 0.99f);
+    }
+
+    @Test
+    void nobodyIsBolderOrColderThanTheWardenAndNobodyShyerThanTheBat() {
+        for (SpeciesTemperament t : SpeciesTemperament.all()) {
+            assertTrue(t.boldness() <= SpeciesTemperament.of("warden").boldness(), t.species());
+            assertTrue(t.warmth() >= SpeciesTemperament.of("warden").warmth(), t.species());
+            assertTrue(t.boldness() >= SpeciesTemperament.of("bat").boldness(), t.species());
+        }
     }
 
     @Test

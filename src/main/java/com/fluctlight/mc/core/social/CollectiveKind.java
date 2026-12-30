@@ -10,7 +10,9 @@ public enum CollectiveKind {
     PACK(1, 16.0, 8, 1, 40L),
     SQUAD(2, 16.0, 12, 2, 40L),
     SETTLEMENT(3, 48.0, 64, 3, 200L),
-    LEGION(4, 64.0, 24, 2, 200L);
+    LEGION(4, 64.0, 24, 2, 200L),
+    /** Those who hold a monument, around the elder who founded it. */
+    GARRISON(5, 24.0, 16, 2, 40L);
 
     private final byte id;
     private final double joinRadius;

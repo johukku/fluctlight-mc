@@ -44,6 +44,7 @@
 
   "entity.fluctlight.tossed_item": "投げた品",
   "fact.fluctlight.lent_a_hand": "%d日目: %sに手を貸した",
+  "fact.fluctlight.fought_side_by_side": "%d日目: %sと肩を並べて戦った",
   "fact.fluctlight.none": "特記事項なし",
   "fact.fluctlight.healed_wound": "%d日目: 傷を手当てしてもらった (%s)",
   "fact.fluctlight.returned_rescue": "%d日目: %sを庇いに引き返し、傷を負った",
@@ -87,6 +88,7 @@
   "hud.fluctlight.social.kind.squad": "小隊",
   "hud.fluctlight.social.kind.settlement": "集落",
   "hud.fluctlight.social.kind.legion": "軍団",
+  "hud.fluctlight.social.kind.garrison": "守備隊",
   "hud.fluctlight.social.role.leader": "隊長",
   "hud.fluctlight.social.role.sentinel": "見張り",
   "hud.fluctlight.social.role.vanguard": "追い立て",
@@ -116,5 +118,13 @@
   "subtitles.fluctlight.society.horde.groan": "ゾンビがうめいて仲間を呼ぶ",
   "subtitles.fluctlight.society.archers.rattle": "スケルトンが骨を鳴らして仲間に知らせる",
   "subtitles.fluctlight.society.spider.skitter": "何かがカサカサと這う",
-  "subtitles.fluctlight.society.silverfish.alarm": "シルバーフィッシュが巣を騒がせる"
+  "subtitles.fluctlight.society.silverfish.alarm": "シルバーフィッシュが巣を騒がせる",
+  "subtitles.fluctlight.society.hive.alarm": "ハチが巣の仲間を呼ぶ",
+  "subtitles.fluctlight.society.parrot.warning": "オウムが鋭く鳴いて知らせる",
+  "subtitles.fluctlight.society.allay.comfort": "アレイがやさしく口ずさむ",
+  "subtitles.fluctlight.society.pod.call": "イルカがうれしそうに仲間を呼ぶ",
+  "subtitles.fluctlight.society.frog.warning": "カエルが低く鳴いて知らせる",
+  "subtitles.fluctlight.society.turtle.warning": "カメが仲間に危険を知らせる",
+  "subtitles.fluctlight.society.garrison.vengeance": "ガーディアンが怒りに燃える",
+  "subtitles.fluctlight.society.garrison.rally": "ガーディアンが立て直す"
 }
