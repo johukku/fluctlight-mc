@@ -22,7 +22,8 @@ public enum FactType {
     SWORE_VENGEANCE(14, "fact.fluctlight.swore_vengeance"),
     LEFT_THE_GROUP(15, "fact.fluctlight.left_the_group"),
     RALLIED(16, "fact.fluctlight.rallied"),
-    LENT_A_HAND(17, "fact.fluctlight.lent_a_hand");
+    LENT_A_HAND(17, "fact.fluctlight.lent_a_hand"),
+    FOUGHT_SIDE_BY_SIDE(18, "fact.fluctlight.fought_side_by_side");
 
     private final byte id;
     private final String translationKey;
@@ -59,6 +60,7 @@ public enum FactType {
             case 15 -> LEFT_THE_GROUP;
             case 16 -> RALLIED;
             case 17 -> LENT_A_HAND;
+            case 18 -> FOUGHT_SIDE_BY_SIDE;
             default -> NONE;
         };
     }

@@ -142,6 +142,8 @@ public final class FluctlightState {
     public final EscapeMemory escapes = new EscapeMemory();
     /** 0 = full. Only grows in hunters. */
     public float hunger = 0.30f;
+    /** How little anyone else can do to this heart: 0 like everyone, 1 not at all. Belongs to the species, not saved. */
+    public float unmoved;
     /** Runtime-only: how strongly its own heart wants what it is doing. A call of the group must outweigh this. */
     public float intentScore = 0.38f;
 
@@ -440,7 +442,7 @@ public final class FluctlightState {
         if (slot < 0) {
             return 0.0f;
         }
-        float clamped = FluctlightMath.clamp(newLambda, -1.0f, 1.0f);
+        float clamped = FluctlightMath.clamp(newLambda, -1.0f, 1.0f) * (1.0f - unmoved);
         lambda[slot] = clamped;
         lambdaEval[slot] = clamped;
         xOtherPrev[slot] = xOtherCurr[slot];

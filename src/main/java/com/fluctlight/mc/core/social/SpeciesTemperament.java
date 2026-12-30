@@ -73,6 +73,28 @@ public record SpeciesTemperament(String species, float boldness, float warmth, f
         add("breeze", 0.76f, 0.18f, 0.90f, 0.75f);
         add("creeper", 0.35f, 0.45f, 0.70f, 0.35f);
         add("enderman", 0.50f, 0.30f, 0.90f, 0.70f);
+        // Those of the sky
+        add("bee", 0.62f, 0.72f, 0.56f, 0.78f);
+        add("parrot", 0.36f, 0.76f, 0.92f, 0.42f);
+        add("bat", 0.08f, 0.28f, 0.40f, 0.20f);
+        add("allay", 0.30f, 0.92f, 0.88f, 0.64f);
+        add("phantom", 0.74f, 0.08f, 0.44f, 0.58f);
+        // Those of the water, and those at home on both sides of it
+        add("cod", 0.14f, 0.46f, 0.30f, 0.24f);
+        add("salmon", 0.22f, 0.48f, 0.36f, 0.44f);
+        add("tropical_fish", 0.18f, 0.52f, 0.62f, 0.26f);
+        add("pufferfish", 0.48f, 0.24f, 0.32f, 0.52f);
+        add("squid", 0.16f, 0.34f, 0.38f, 0.28f);
+        add("glow_squid", 0.20f, 0.44f, 0.74f, 0.34f);
+        add("dolphin", 0.66f, 0.86f, 0.94f, 0.74f);
+        add("axolotl", 0.58f, 0.78f, 0.72f, 0.66f);
+        add("turtle", 0.28f, 0.64f, 0.34f, 0.86f);
+        add("frog", 0.42f, 0.46f, 0.66f, 0.48f);
+        add("tadpole", 0.10f, 0.40f, 0.34f, 0.16f);
+        // The monument, and what sleeps below everything
+        add("guardian", 0.80f, 0.14f, 0.34f, 0.78f);
+        add("elder_guardian", 0.88f, 0.12f, 0.40f, 0.96f);
+        add("warden", 0.98f, 0.04f, 0.30f, 0.99f);
     }
 
     private static void add(String species, float boldness, float warmth, float curiosity, float will) {

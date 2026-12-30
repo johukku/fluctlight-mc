@@ -226,8 +226,7 @@ public final class FluctlightMath {
             float traceDelta = frozen
                     ? 0.0f
                     : (ETA * posDelta * s.eTrace[k] + ETA * negDelta * s.harmTrace[k]);
-            float dL = traceDelta
-                    + ETA_DIRECT * s.directCredit[k]
+            float dL = (traceDelta + ETA_DIRECT * s.directCredit[k]) * (1.0f - s.unmoved)
                     - GAMMA_LAMBDA * dtSec * (s.lambda[k] - s.baselineLambda[k]);
             s.lambda[k] = clamp(s.lambda[k] + dL, -1.0f, 1.0f);
             s.directCredit[k] = 0.0f;
@@ -297,6 +296,7 @@ public final class FluctlightMath {
                 ? maxPain * (0.5f + 0.5f * s.x) + 0.35f * s.x
                 : 0.0f;
 
+        pressure *= 1.0f - s.unmoved;
         s.crisisAcc = clamp(s.crisisAcc * rho + Math.max(0.0f, pressure - U_BASE) * effectiveDt,
                 0.0f, 2.0f * s.rewriteThreshold);
 
