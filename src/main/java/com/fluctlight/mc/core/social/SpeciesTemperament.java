@@ -56,6 +56,23 @@ public record SpeciesTemperament(String species, float boldness, float warmth, f
         add("ravager", 0.92f, 0.12f, 0.14f, 0.88f);
         add("vex", 0.78f, 0.10f, 0.48f, 0.32f);
         add("illusioner", 0.56f, 0.22f, 0.64f, 0.78f);
+        // Those who come with the night. The horde
+        add("zombie", 0.72f, 0.10f, 0.20f, 0.42f);
+        add("husk", 0.80f, 0.08f, 0.18f, 0.68f);
+        add("drowned", 0.68f, 0.12f, 0.30f, 0.56f);
+        // The archers
+        add("skeleton", 0.58f, 0.14f, 0.36f, 0.60f);
+        add("stray", 0.54f, 0.10f, 0.42f, 0.72f);
+        add("bogged", 0.50f, 0.12f, 0.46f, 0.64f);
+        // Those who lie in wait
+        add("spider", 0.66f, 0.12f, 0.54f, 0.52f);
+        add("cave_spider", 0.74f, 0.10f, 0.58f, 0.48f);
+        // And each in its own way
+        add("slime", 0.60f, 0.38f, 0.72f, 0.26f);
+        add("silverfish", 0.44f, 0.18f, 0.48f, 0.34f);
+        add("breeze", 0.76f, 0.18f, 0.90f, 0.75f);
+        add("creeper", 0.35f, 0.45f, 0.70f, 0.35f);
+        add("enderman", 0.50f, 0.30f, 0.90f, 0.70f);
     }
 
     private static void add(String species, float boldness, float warmth, float curiosity, float will) {

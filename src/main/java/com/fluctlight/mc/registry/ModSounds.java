@@ -24,6 +24,10 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> SQUAD_RALLY = voice("society.squad.rally");
     public static final DeferredHolder<SoundEvent, SoundEvent> SQUAD_VENGEANCE = voice("society.squad.vengeance");
     public static final DeferredHolder<SoundEvent, SoundEvent> SQUAD_DESERTION = voice("society.squad.desertion");
+    public static final DeferredHolder<SoundEvent, SoundEvent> HORDE_GROAN = voice("society.horde.groan");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ARCHER_RATTLE = voice("society.archers.rattle");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPIDER_SKITTER = voice("society.spider.skitter");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SILVERFISH_ALARM = voice("society.silverfish.alarm");
 
     private ModSounds() {
     }

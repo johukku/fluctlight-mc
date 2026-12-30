@@ -11,6 +11,7 @@
     "MobBrainMixin",
     "PanicGoalAccessor",
     "RandomStrollGoalAccessor",
+    "SlimeMoveControlAccessor",
     "TamableAnimalMixin",
     "WallClimberNavigationAccessor",
     "WrappedGoalMixin"

@@ -30,7 +30,11 @@ public final class BrainIntentHooks {
     /** Every mob, every tick: first what its mind wants, then what its body still has to finish. */
     public static void afterBrain(ServerLevel level, Mob mob) {
         drive(level, mob);
-        Cortex.of(mob).finish(level, level.getGameTime());
+        Cortex cortex = Cortex.of(mob);
+        if (cortex.society().conduct() != null && !cortex.mustYieldBody(IntentCommand.VANILLA_DEFAULT)) {
+            cortex.society().conduct().afterGoals(level, level.getGameTime());
+        }
+        cortex.finish(level, level.getGameTime());
     }
 
     private static void drive(ServerLevel level, Mob mob) {

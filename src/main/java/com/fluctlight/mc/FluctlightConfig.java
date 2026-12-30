@@ -20,9 +20,9 @@ public final class FluctlightConfig {
 
     /** How large the conflicts between groups may become. */
     public enum WarScale {
-        /** Pillagers fight each for themselves, as in vanilla. */
+        /** Pillagers and the monsters of the night fight each for themselves, as in vanilla. */
         OFF,
-        /** A captain and those around them. */
+        /** A captain and those around them; a horde, a line of archers, a swarm. */
         SKIRMISH,
         /** Reserved for larger formations of later versions; behaves like skirmish. */
         CAMPAIGN;

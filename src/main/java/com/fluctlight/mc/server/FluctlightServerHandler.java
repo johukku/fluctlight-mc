@@ -17,6 +17,7 @@ import com.fluctlight.mc.entity.TossedItem;
 import com.fluctlight.mc.society.Ecology;
 import com.fluctlight.mc.society.VillageToss;
 import com.fluctlight.mc.society.PackHunt;
+import com.fluctlight.mc.society.SlimeConduct;
 import com.fluctlight.mc.society.SocietyDirector;
 import com.fluctlight.mc.society.VexBond;
 import com.fluctlight.mc.society.VillagerEcho;
@@ -61,6 +62,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
+import net.neoforged.neoforge.event.entity.living.MobSplitEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -173,6 +175,14 @@ public final class FluctlightServerHandler {
         // Baldwin inheritance: inherit ONLY 4-axis temperament (never acquired memories/lambda/wounds)
         FluctlightState.inheritTemperament(sa, sb, sc, rng);
         sc.initialized = true;
+    }
+
+    /** What is left of a slime remembers who did that. */
+    @SubscribeEvent
+    public void onSplit(MobSplitEvent event) {
+        if (event.getParent().level() instanceof ServerLevel level) {
+            SlimeConduct.onSplit(level, event.getParent(), event.getChildren(), level.getGameTime());
+        }
     }
 
     @SubscribeEvent

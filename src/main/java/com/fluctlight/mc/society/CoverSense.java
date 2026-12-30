@@ -23,6 +23,7 @@ public final class CoverSense {
     private static final double[] REACH = {0.0, 5.0, 4.0, 4.0, 3.5, 3.5};
 
     private final Mob mob;
+    private final GroundScore.Taste taste;
 
     // The place it knows
     private boolean found;
@@ -48,7 +49,13 @@ public final class CoverSense {
     private double bestZ;
 
     CoverSense(Mob mob) {
+        this(mob, GroundScore.Taste.HIDE);
+    }
+
+    /** @param taste {@code HIDE} or {@code CREEP_AWAY}: of the places out of sight, which it likes best */
+    CoverSense(Mob mob, GroundScore.Taste taste) {
         this.mob = mob;
+        this.taste = taste;
     }
 
     /**
@@ -109,7 +116,7 @@ public final class CoverSense {
                         new Vec3(px, floor + mob.getEyeHeight(), pz), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob))
                         .getType() != HitResult.Type.MISS;
                 BlockPos at = BlockPos.containing(px, floor + 0.01, pz);
-                float score = GroundScore.score(GroundScore.Taste.HIDE, covered, Ecology.isGap(level, at),
+                float score = GroundScore.score(taste, covered, Ecology.isGap(level, at),
                         floor - originY, level.getMaxLocalRawBrightness(at), REACH[next]);
                 if (covered && (!better || score > best)) {
                     better = true;

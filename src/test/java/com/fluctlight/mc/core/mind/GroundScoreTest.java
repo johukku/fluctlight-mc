@@ -21,6 +21,13 @@ class GroundScoreTest {
     }
 
     @Test
+    void whatLivesInTheDarkCreepsBackIntoIt() {
+        assertTrue(GroundScore.score(Taste.CREEP_AWAY, true, false, 0, 0, 4) > GroundScore.score(Taste.CREEP_AWAY, true, false, 0, 14, 4));
+        assertTrue(GroundScore.score(Taste.CREEP_AWAY, true, true, 0, 7, 4) > GroundScore.score(Taste.CREEP_AWAY, true, false, 0, 7, 4));
+        assertTrue(GroundScore.score(Taste.CREEP_AWAY, true, false, 0, 15, 4) > GroundScore.score(Taste.CREEP_AWAY, false, true, 0, 0, 4));
+    }
+
+    @Test
     void ofTwoEqualPlacesTheNearerOne() {
         for (Taste t : Taste.values()) {
             assertTrue(GroundScore.score(t, true, true, 2, 7, 2) > GroundScore.score(t, true, true, 2, 7, 9), t.name());

@@ -17,6 +17,7 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.core.mind.Waypoint;
+import com.fluctlight.mc.society.MonsterConduct;
 import com.fluctlight.mc.society.SquadConduct;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -111,8 +112,10 @@ public class FluctlightOverrideGoal extends Goal {
         if (mob instanceof Wolf wolf && WolfCompanionDirector.needsGoalControl(level, wolf, s, gameTime)) {
             return true;
         }
-        // Asked first, because it keeps its own memory of the enemy
-        return cortex.society().squad().wants(level, s, gameTime) | hasActionableIntent(s, gameTime);
+        // Asked first, because both keep their own memory of the enemy
+        MonsterConduct conduct = cortex.society().conduct();
+        return cortex.society().squad().wants(level, s, gameTime) | (conduct != null && conduct.wants(level, s, gameTime))
+                | hasActionableIntent(s, gameTime);
     }
 
     /** What its heart wants more than anything its squad may expect of it. */
@@ -126,6 +129,10 @@ public class FluctlightOverrideGoal extends Goal {
     private boolean hasActionableIntent(FluctlightState s, long gameTime) {
         IntentCommand cmd = s.command();
         if (cmd == IntentCommand.VANILLA_DEFAULT || s.isCommandExpired(gameTime)) {
+            return false;
+        }
+        MonsterConduct conduct = Cortex.of(mob).society().conduct();
+        if (conduct != null && !isOwnConcern(cmd) && conduct.isBusy(s)) {
             return false;
         }
         if (mob instanceof TamableAnimal pet && pet.isTame()) {
@@ -209,6 +216,11 @@ public class FluctlightOverrideGoal extends Goal {
         SquadConduct squad = Cortex.of(mob).society().squad();
         if (!(actionable && isOwnConcern(s.command())) && squad.wants(level, s, gameTime)) {
             squad.perform(level, s, gameTime);
+            return;
+        }
+        MonsterConduct conduct = Cortex.of(mob).society().conduct();
+        if (conduct != null && (!(actionable && isOwnConcern(s.command())) || conduct.outweighs(s)) && conduct.wants(level, s, gameTime)) {
+            conduct.perform(level, s, gameTime);
             return;
         }
         if (!actionable) {

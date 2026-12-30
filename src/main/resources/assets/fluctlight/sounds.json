@@ -88,5 +88,45 @@
         "pitch": 0.75
       }
     ]
+  },
+  "society.horde.groan": {
+    "subtitle": "subtitles.fluctlight.society.horde.groan",
+    "sounds": [
+      {
+        "name": "minecraft:entity.zombie.ambient",
+        "type": "event",
+        "pitch": 0.6
+      }
+    ]
+  },
+  "society.archers.rattle": {
+    "subtitle": "subtitles.fluctlight.society.archers.rattle",
+    "sounds": [
+      {
+        "name": "minecraft:entity.skeleton.ambient",
+        "type": "event",
+        "pitch": 1.35
+      }
+    ]
+  },
+  "society.spider.skitter": {
+    "subtitle": "subtitles.fluctlight.society.spider.skitter",
+    "sounds": [
+      {
+        "name": "minecraft:entity.spider.step",
+        "type": "event",
+        "pitch": 1.7
+      }
+    ]
+  },
+  "society.silverfish.alarm": {
+    "subtitle": "subtitles.fluctlight.society.silverfish.alarm",
+    "sounds": [
+      {
+        "name": "minecraft:entity.silverfish.ambient",
+        "type": "event",
+        "pitch": 1.5
+      }
+    ]
   }
 }

@@ -880,7 +880,7 @@ public final class Cortex {
     }
 
     /** Looks there after a moment. Only the head: a sound is no reason to go anywhere. */
-    void hearken(double x, double y, double z, boolean footstep, boolean alarming, long now) {
+    public void hearken(double x, double y, double z, boolean footstep, boolean alarming, long now) {
         hearkenAt = now + (footstep ? FOOTSTEP_PAUSE : HEARKEN_PAUSE);
         long from = now + ReactionDelay.ticks(mob.getUUID().getLeastSignificantBits(), now, alertness(state(), now));
         body.notice(x, y, z, from, from + GLANCE, alarming ? GazeEase.Urgency.CRISIS : GazeEase.Urgency.CALL);

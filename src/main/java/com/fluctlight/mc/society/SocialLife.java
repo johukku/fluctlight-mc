@@ -1,5 +1,6 @@
 package com.fluctlight.mc.society;
 
+import com.fluctlight.mc.FluctlightConfig;
 import com.fluctlight.mc.ai.body.Cortex;
 import com.fluctlight.mc.core.FactType;
 import com.fluctlight.mc.core.FluctlightState;
@@ -70,6 +71,8 @@ public final class SocialLife {
     private final VillagerEcho echo;
     private VillageLife village;
     private VillageToss toss;
+    private MonsterConduct conduct;
+    private boolean conductKnown;
     private HerdStyle style;
     private final EscapeTracker flight = new EscapeTracker();
     private final HerdTactics.Spot spot = new HerdTactics.Spot();
@@ -155,6 +158,15 @@ public final class SocialLife {
 
     KinGuard kin() {
         return kin;
+    }
+
+    /** How a monster of the night fights in its own way; null for everyone else, and where there is to be no war. */
+    public MonsterConduct conduct() {
+        if (!conductKnown) {
+            conductKnown = true;
+            conduct = MonsterConduct.of(mob);
+        }
+        return conduct == null || FluctlightConfig.warScale() == FluctlightConfig.WarScale.OFF ? null : conduct;
     }
 
     public VillageToss toss() {
@@ -422,6 +434,9 @@ public final class SocialLife {
     /** A call. It means nothing yet: only one who sees the others run has reason to run. */
     void hear(Observation what, Mob caller, long now) {
         if (!known.accept(what, now)) {
+            return;
+        }
+        if (conduct() != null && conduct().hear((ServerLevel) mob.level(), what, caller, now)) {
             return;
         }
         switch (what.kind) {
