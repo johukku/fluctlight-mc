@@ -68,7 +68,7 @@ public class AnomalyPrismBlock extends BaseEntityBlock {
                 case 1 -> "LURE (Curiosity)";
                 default -> "DISSONANCE (Trap)";
             };
-            player.displayClientMessage(Component.translatable("message.fluctlight.prism_mode", label), true);
+            player.displayClientMessage(Component.translatable("message.flickermark.prism_mode", label), true);
             level.playSound(null, pos,
                     next == 0 ? SoundEvents.AMETHYST_BLOCK_BREAK : SoundEvents.AMETHYST_BLOCK_CHIME,
                     SoundSource.BLOCKS, 0.7f, next == 2 ? 0.65f : 1.25f);
@@ -98,7 +98,7 @@ public class AnomalyPrismBlock extends BaseEntityBlock {
 
     @Override
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.prism.desc").withStyle(ChatFormatting.LIGHT_PURPLE));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.prism.desc").withStyle(ChatFormatting.LIGHT_PURPLE));
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }
 }

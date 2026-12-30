@@ -42,7 +42,7 @@ public final class HerdGameTests {
     /** By then every mind has been looked at once, and the curiosity about the newcomers has worn off a little. */
     private static final long SETTLED = 60L;
     private static final String ATTACHMENTS = "neoforge:attachments";
-    private static final String FLUCTLIGHT = "fluctlight:fluctlight_state";
+    private static final String FLUCTLIGHT = "flickermark:fluctlight_state";
 
     private HerdGameTests() {
     }

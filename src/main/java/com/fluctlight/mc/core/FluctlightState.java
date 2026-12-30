@@ -1,6 +1,7 @@
 package com.fluctlight.mc.core;
 
 import com.fluctlight.mc.core.social.Allegiance;
+import com.fluctlight.mc.core.social.CivicBond;
 import com.fluctlight.mc.core.social.EscapeMemory;
 
 import java.util.Arrays;
@@ -138,6 +139,8 @@ public final class FluctlightState {
 
     // The ninth link: the group this one belongs to, and what it lived through with it
     public final Allegiance allegiance = new Allegiance();
+    /** Home, patron and commission. No group it joins or leaves touches them. */
+    public final CivicBond civic = new CivicBond();
     /** Ways out that saved it. Personal: never inherited. */
     public final EscapeMemory escapes = new EscapeMemory();
     /** 0 = full. Only grows in hunters. */
@@ -745,6 +748,7 @@ public final class FluctlightState {
         partnerAbuseAcc = FluctlightMath.safeClamp(partnerAbuseAcc, 0.0f, 10.0f, 0.0f);
         hunger = FluctlightMath.safeClamp(hunger, 0.0f, 1.0f, 0.30f);
         allegiance.sanitize();
+        civic.sanitize();
 
         if (fractureCount < 0) fractureCount = 0;
         if (stigmaLevel < 0) stigmaLevel = 0;

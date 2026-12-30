@@ -1,4 +1,4 @@
-# Project: Fluctlight (`fluctlight-mc`)
+# Flickermark — 揺灯辺境記 (`fluctlight-mc`)
 
 > 「自分で思いやりを捨てられる存在が、それでも思いやりを保つか。」  
 > Self-rewriting empathy, homeostasis, curiosity, and mental interference for **all mobs** in Minecraft.
@@ -7,12 +7,12 @@
 
 ## 概要 / Overview
 
-**Project: Fluctlight** は、人工生命研究 `fluctlight-lab` の理論（恒常性欠乏 `x`・好奇心 `c`・共感結合 `λ ∈ [-1, +1]`・一手固定報酬・三因子学習・自己書き換え）を **外部LLM APIゼロ・純ローカル20 TPS** で Minecraft の全 Mob に組み込む NeoForge Mod です。
+**Flickermark**（旧称 Project: Fluctlight）は、人工生命研究 `fluctlight-lab` の理論（恒常性欠乏 `x`・好奇心 `c`・共感結合 `λ ∈ [-1, +1]`・一手固定報酬・三因子学習・自己書き換え）を **外部LLM APIゼロ・純ローカル20 TPS** で Minecraft の全 Mob に組み込む NeoForge Mod です。
 
 - **Minecraft**: `1.21.1`
 - **Loader**: `NeoForge 21.1.176`
 - **Java**: `21`
-- **Mod ID**: `fluctlight` (`0.1.0` / 機能マイルストーン: `v0.5`)
+- **Mod ID**: `flickermark` (`0.7.0`)。v0.6.5 までの `fluctlight` のワールドとサーバー設定は、そのまま引き継ぐ
 
 ## 実装済み機能 (v0.2)
 
@@ -50,7 +50,7 @@
 - **所有者へのワープ**: 絆のあるペットだけの保険（24m 以上で見えない、または 32m 以上）。離別した個体は、`cortexMode` に関係なくワープも追従もしない。
 - **所有権**: 自分が出した経路・`WALK_TARGET`・攻撃対象だけを参照で覚えて片付ける。フラグを宣言しない他 Mod の Goal を持つ個体は、体の持ち主が分からないので v0.3 の方式に戻す。
 
-サーバー設定 `serverconfig/fluctlight-server.toml`:
+サーバー設定 `config/flickermark-server.toml`（ワールドごとに変えるときは `<world>/serverconfig/` に置く）:
 
 | 項目 | 値 | 既定 |
 |---|---|---|

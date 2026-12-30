@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "mode=0": { "model": "flickermark:block/anomaly_prism_off" },
+    "mode=1": { "model": "flickermark:block/anomaly_prism_lure" },
+    "mode=2": { "model": "flickermark:block/anomaly_prism_dissonance" }
+  }
+}

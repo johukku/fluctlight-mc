@@ -14,15 +14,26 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
 @Mod(FluctlightMod.MOD_ID)
 public class FluctlightMod {
-    public static final String MOD_ID = "fluctlight";
+    public static final String MOD_ID = "flickermark";
+    /** The name up to v0.6.5, still found in worlds and configs of that time. */
+    public static final String LEGACY_MOD_ID = "fluctlight";
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public FluctlightMod(IEventBus modEventBus, ModContainer modContainer) {
+        LegacyNames.alias(FluctlightAttachments.ATTACHMENT_TYPES);
+        LegacyNames.alias(ModBlocks.BLOCKS);
+        LegacyNames.alias(ModBlockEntities.BLOCK_ENTITIES);
+        LegacyNames.alias(ModEntities.ENTITY_TYPES);
+        LegacyNames.alias(ModItems.ITEMS);
+        LegacyNames.alias(ModCreativeTabs.CREATIVE_MODE_TABS);
+        LegacyNames.alias(ModSounds.SOUNDS);
+
         FluctlightAttachments.ATTACHMENT_TYPES.register(modEventBus);
         ModBlocks.BLOCKS.register(modEventBus);
         ModBlockEntities.BLOCK_ENTITIES.register(modEventBus);
@@ -31,10 +42,11 @@ public class FluctlightMod {
         ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
         ModSounds.SOUNDS.register(modEventBus);
 
+        LegacyNames.adoptServerConfig(FMLPaths.CONFIGDIR.get());
         modContainer.registerConfig(ModConfig.Type.SERVER, FluctlightConfig.SPEC);
         modEventBus.addListener(FluctlightNetworking::registerPayloads);
         NeoForge.EVENT_BUS.register(new FluctlightServerHandler());
 
-        LOGGER.info("Project: Fluctlight initialized.");
+        LOGGER.info("Flickermark initialized.");
     }
 }

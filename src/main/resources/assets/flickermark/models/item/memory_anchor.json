@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "fluctlight:item/gnawed_bone"
+    "layer0": "flickermark:item/memory_anchor"
   }
 }

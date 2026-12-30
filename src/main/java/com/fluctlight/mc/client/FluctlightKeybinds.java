@@ -6,10 +6,10 @@ import org.lwjgl.glfw.GLFW;
 
 public final class FluctlightKeybinds {
     public static final KeyMapping TOGGLE_VISION = new KeyMapping(
-            "key.fluctlight.toggle_vision",
+            "key.flickermark.toggle_vision",
             InputConstants.Type.KEYSYM,
             GLFW.GLFW_KEY_V,
-            "key.categories.fluctlight"
+            "key.categories.flickermark"
     );
 
     private FluctlightKeybinds() {

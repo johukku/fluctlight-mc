@@ -377,15 +377,15 @@ public final class FluctlightClientState {
             String newL = String.format("%+.2f", p.newLambda());
 
             Component bannerMsg = p.crystallized()
-                    ? Component.translatable("hud.fluctlight.banner.crystallize",
+                    ? Component.translatable("hud.flickermark.banner.crystallize",
                             p.stigmaLevel(), sourceName, targetName, oldL, newL)
-                    : Component.translatable("hud.fluctlight.banner.fracture",
+                    : Component.translatable("hud.flickermark.banner.fracture",
                             sourceName, targetName, oldL, newL);
 
             activeBanner = new ActiveBanner(bannerMsg, p.crystallized(), gameTime);
 
             if (mc.player != null) {
-                Component logLine = Component.literal("[Fluctlight] ")
+                Component logLine = Component.literal("[Flickermark] ")
                         .withStyle(p.crystallized() ? ChatFormatting.GOLD : ChatFormatting.DARK_RED)
                         .append(bannerMsg.copy().withStyle(p.crystallized() ? ChatFormatting.YELLOW : ChatFormatting.RED));
                 mc.player.displayClientMessage(logLine, false);
@@ -404,7 +404,7 @@ public final class FluctlightClientState {
         if (mc.player != null) {
             ChatFormatting accent = p.partedByRelease() ? ChatFormatting.GRAY : ChatFormatting.GOLD;
             mc.player.displayClientMessage(
-                    Component.translatable("hud.fluctlight.record_title", p.companionName(), p.totalDays())
+                    Component.translatable("hud.flickermark.record_title", p.companionName(), p.totalDays())
                             .withStyle(accent),
                     false
             );
@@ -428,7 +428,7 @@ public final class FluctlightClientState {
                 }
             }
             mc.player.displayClientMessage(
-                    Component.translatable("hud.fluctlight.record_summary", p.temptedNights(), p.keptNights())
+                    Component.translatable("hud.flickermark.record_summary", p.temptedNights(), p.keptNights())
                             .withStyle(ChatFormatting.DARK_GRAY),
                     false
             );

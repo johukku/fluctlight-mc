@@ -94,7 +94,7 @@ public final class GimmickServerEvents {
         double mz = (a.getZ() + b.getZ()) * 0.5;
         level.playSound(null, mx, my, mz, SoundEvents.RESPAWN_ANCHOR_CHARGE, SoundSource.PLAYERS, 0.8f, 1.2f);
         notifyNearby(level, mx, my, mz,
-                Component.translatable("message.fluctlight.dilemma_started",
+                Component.translatable("message.flickermark.dilemma_started",
                         a.getName().getString(), b.getName().getString()));
     }
 
@@ -244,7 +244,7 @@ public final class GimmickServerEvents {
         level.playSound(null, mx, my, mz, SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, 1.0f, 0.55f);
         level.playSound(null, mx, my, mz, SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.7f, 0.8f);
         notifyNearby(level, mx, my, mz,
-                Component.translatable("message.fluctlight.dilemma_failed",
+                Component.translatable("message.flickermark.dilemma_failed",
                         betrayer.getName().getString(), victim.getName().getString()));
     }
 
@@ -261,7 +261,7 @@ public final class GimmickServerEvents {
         level.playSound(null, mx, my, mz, SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 0.45f, 1.4f);
         level.playSound(null, mx, my, mz, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9f, 1.3f);
         notifyNearby(level, mx, my, mz,
-                Component.translatable("message.fluctlight.dilemma_passed",
+                Component.translatable("message.flickermark.dilemma_passed",
                         a.getName().getString(), b.getName().getString()));
     }
 
@@ -353,7 +353,7 @@ public final class GimmickServerEvents {
                 );
                 player.inventoryMenu.broadcastChanges();
                 player.displayClientMessage(
-                        Component.translatable("message.fluctlight.anchor_captured", mob.getName().getString()),
+                        Component.translatable("message.flickermark.anchor_captured", mob.getName().getString()),
                         true
                 );
                 level.playSound(null, player.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE,

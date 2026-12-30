@@ -17,7 +17,7 @@ public final class ModCreativeTabs {
      */
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> FLUCTLIGHT_TAB =
             CREATIVE_MODE_TABS.register("fluctlight_tab", () -> CreativeModeTab.builder()
-                    .title(Component.translatable("itemGroup.fluctlight"))
+                    .title(Component.translatable("itemGroup.flickermark"))
                     .icon(() -> new ItemStack(ModItems.FLUCTLIGHT_GOGGLES.get()))
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.FLUCTLIGHT_GOGGLES.get());
@@ -31,7 +31,7 @@ public final class ModCreativeTabs {
      */
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> FLUCTLIGHT_LAB_TAB =
             CREATIVE_MODE_TABS.register("fluctlight_lab_tab", () -> CreativeModeTab.builder()
-                    .title(Component.translatable("itemGroup.fluctlight.lab"))
+                    .title(Component.translatable("itemGroup.flickermark.lab"))
                     .icon(() -> new ItemStack(ModItems.LAMBDA_INJECTOR.get()))
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.LAMBDA_INJECTOR.get());

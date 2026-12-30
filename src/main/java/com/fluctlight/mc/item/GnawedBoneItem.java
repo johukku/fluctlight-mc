@@ -18,7 +18,7 @@ public class GnawedBoneItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.gnawed_bone.desc")
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.gnawed_bone.desc")
                 .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }

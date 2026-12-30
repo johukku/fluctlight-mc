@@ -58,7 +58,7 @@ public class MemoryAnchorItem extends Item {
                 clearShard(stack);
                 player.setItemInHand(hand, stack);
                 player.inventoryMenu.broadcastChanges();
-                player.displayClientMessage(Component.translatable("message.fluctlight.anchor_cleared"), true);
+                player.displayClientMessage(Component.translatable("message.flickermark.anchor_cleared"), true);
                 level.playSound(null, player.blockPosition(), SoundEvents.AMETHYST_BLOCK_BREAK,
                         SoundSource.PLAYERS, 0.6f, 1.3f);
             }
@@ -138,7 +138,7 @@ public class MemoryAnchorItem extends Item {
             player.inventoryMenu.broadcastChanges();
             String kindLabel = cryst ? "Stigma" : "Trauma";
             player.displayClientMessage(
-                    Component.translatable("message.fluctlight.anchor_extracted", mobName, kindLabel),
+                    Component.translatable("message.flickermark.anchor_extracted", mobName, kindLabel),
                     true
             );
             level.playSound(null, mob.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
@@ -169,7 +169,7 @@ public class MemoryAnchorItem extends Item {
             player.inventoryMenu.broadcastChanges();
             String kindLabel = cryst ? "Stigma" : "Trauma";
             player.displayClientMessage(
-                    Component.translatable("message.fluctlight.anchor_extracted", mobName, kindLabel),
+                    Component.translatable("message.flickermark.anchor_extracted", mobName, kindLabel),
                     true
             );
             level.playSound(null, mob.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
@@ -232,7 +232,7 @@ public class MemoryAnchorItem extends Item {
         FluctlightServerHandler.sendSync(level, mob, state);
 
         player.displayClientMessage(
-                Component.translatable("message.fluctlight.anchor_transplanted",
+                Component.translatable("message.flickermark.anchor_transplanted",
                         sourceName, mob.getName().getString(), String.format("%+.2f", applied)),
                 true
         );
@@ -297,8 +297,8 @@ public class MemoryAnchorItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.anchor.desc").withStyle(ChatFormatting.AQUA));
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.anchor.use").withStyle(ChatFormatting.GRAY));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.anchor.desc").withStyle(ChatFormatting.AQUA));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.anchor.use").withStyle(ChatFormatting.GRAY));
         if (hasShard(stack)) {
             CompoundTag tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
             boolean cryst = tag.getBoolean(KEY_CRYSTALLIZED);
@@ -307,13 +307,13 @@ public class MemoryAnchorItem extends Item {
             float storedL = tag.getFloat(KEY_STORED_LAMBDA);
             String stateText = cryst ? "★ STIGMA" : "⚡ TRAUMA";
             tooltipComponents.add(Component.translatable(
-                    "tooltip.fluctlight.anchor.imprinted",
+                    "tooltip.flickermark.anchor.imprinted",
                     source.isEmpty() ? "?" : source,
                     stateText + (target.isEmpty() ? "" : " vs " + target),
                     String.format("%+.2f", storedL)
             ).withStyle(cryst ? ChatFormatting.GOLD : ChatFormatting.RED));
         } else {
-            tooltipComponents.add(Component.translatable("tooltip.fluctlight.anchor.empty").withStyle(ChatFormatting.DARK_GRAY));
+            tooltipComponents.add(Component.translatable("tooltip.flickermark.anchor.empty").withStyle(ChatFormatting.DARK_GRAY));
         }
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }

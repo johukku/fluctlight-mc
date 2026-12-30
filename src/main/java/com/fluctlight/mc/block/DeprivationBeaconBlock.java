@@ -65,7 +65,7 @@ public class DeprivationBeaconBlock extends BaseEntityBlock {
                 case 1 -> "LOW (0.5)";
                 default -> "HIGH (1.0)";
             };
-            player.displayClientMessage(Component.translatable("message.fluctlight.beacon_mode", label), true);
+            player.displayClientMessage(Component.translatable("message.flickermark.beacon_mode", label), true);
             level.playSound(null, pos, next == 0 ? SoundEvents.BEACON_DEACTIVATE : SoundEvents.BEACON_POWER_SELECT,
                     SoundSource.BLOCKS, 0.7f, next == 2 ? 0.7f : 1.0f);
         }
@@ -94,7 +94,7 @@ public class DeprivationBeaconBlock extends BaseEntityBlock {
 
     @Override
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        tooltipComponents.add(Component.translatable("tooltip.fluctlight.beacon.desc").withStyle(ChatFormatting.GOLD));
+        tooltipComponents.add(Component.translatable("tooltip.flickermark.beacon.desc").withStyle(ChatFormatting.GOLD));
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }
 
