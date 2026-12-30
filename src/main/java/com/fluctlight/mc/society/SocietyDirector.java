@@ -31,7 +31,6 @@ import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -75,6 +74,7 @@ public final class SocietyDirector {
     private final List<Call> calls = new ArrayList<>();
     private final List<LivingEntity> buffer = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
     private final List<Collective> order = new ArrayList<>();
+    private final List<Muster> musters = new ArrayList<>();
     private final Morale.Scene scene = new Morale.Scene();
     private final Random rng = new Random();
     private SpatialMobGrid grid;
@@ -258,6 +258,9 @@ public final class SocietyDirector {
         if (life.echo() != null) {
             life.echo().lookAround(this, around, now);
         }
+        if (life.conduct() != null) {
+            life.conduct().lookAround(around, now);
+        }
     }
 
     /** Whether the people and golems of a village are led by their own minds. Otherwise nobody would answer a cry. */
@@ -328,6 +331,20 @@ public final class SocietyDirector {
         if (change != Morale.Change.NONE) {
             squad.onChange(this, level, s, change, now);
         }
+    }
+
+    /** Those of a kind who are after the same one, as far as there is room for one more. */
+    Muster muster(Muster.Kind kind, LivingEntity quarry, Mob mob, long now) {
+        musters.removeIf(m -> m.isOver(now));
+        for (int i = 0; i < musters.size(); i++) {
+            Muster m = musters.get(i);
+            if (m.isFor(kind, quarry) && m.hasRoomFor(mob)) {
+                return m;
+            }
+        }
+        Muster founded = new Muster(kind, quarry, now);
+        musters.add(founded);
+        return founded;
     }
 
     // ---- What is seen ---------------------------------------------------------------------------------
@@ -429,6 +446,9 @@ public final class SocietyDirector {
                 && VillageLife.isMenace(foe)) {
             alarmVillage(victim, foe, now);
         }
+        if (attacker != victim && life(victim).conduct() != null) {
+            life(victim).conduct().hurt(level, attacker, now);
+        }
     }
 
     /** One of a village was hurt: it cries out, and the guardians who see it happen need no other word. */
@@ -497,6 +517,12 @@ public final class SocietyDirector {
                 earshot, VILLAGERS_LISTENING, now, Ecology::isOfVillage);
     }
 
+    /** A call that only those understand who are told so, whether or not they belong together. */
+    void callAmong(Mob caller, Observation known, SocialVoice voice, double earshot, int receivers, long now,
+                   Predicate<Mob> understands) {
+        call(caller, known, voice, earshot, receivers, now, understands);
+    }
+
     private void call(Mob caller, Observation known, SocialVoice voice, double earshot, int receivers, long now,
                       Predicate<Mob> understands) {
         voice.utter(caller);
@@ -542,12 +568,13 @@ public final class SocietyDirector {
             }
         }
         int delivered = 0;
-        for (Iterator<Call> it = calls.iterator(); it.hasNext() && delivered < DELIVERIES_PER_TICK; ) {
-            Call c = it.next();
+        for (int i = 0; i < calls.size() && delivered < DELIVERIES_PER_TICK; ) {
+            Call c = calls.get(i);
             if (now < c.dueAt) {
+                i++;
                 continue;
             }
-            it.remove();
+            calls.remove(i); // whoever passes it on at once adds to the end
             delivered++;
             if (c.receiver.isAlive() && c.receiver.level() == level) {
                 life(c.receiver).hear(c.what, c.caller, now);

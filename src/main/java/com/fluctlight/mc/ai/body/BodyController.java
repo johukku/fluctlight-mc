@@ -247,6 +247,12 @@ public final class BodyController {
         mob.getLookControl().setLookAt(x, y, z, speed, pitch);
     }
 
+    /** Looks there without a word to the Brain, which has its own opinion of where the eyes belong. */
+    public void gaze(double x, double y, double z, GazeEase.Urgency urgency) {
+        lookedAt = mob.level().getGameTime();
+        turnHead(x, y, z, urgency.cap, 40.0f);
+    }
+
     /** The head goes there for a moment, whatever the mind is busy with: a sound, a movement. Never the feet. */
     void notice(double x, double y, double z, long from, long until, GazeEase.Urgency urgency) {
         noticeX = x;
@@ -611,7 +617,7 @@ public final class BodyController {
 
     // ---- Teeth ----------------------------------------------------------------------------------------
 
-    /** Makes someone the vanilla attack target. The only place where Fluctlight sets one. */
+    /** Makes someone the vanilla attack target, for as long as this controller has the body. */
     public void engage(LivingEntity victim) {
         if (attackTarget() == victim) {
             return; // already so, perhaps by vanilla's own choice: then it is not ours to take back
@@ -622,6 +628,15 @@ public final class BodyController {
             mob.setTarget(victim);
         }
         ownAttackTarget = attackTarget() == victim ? victim.getUUID() : null;
+    }
+
+    /**
+     * Makes someone its target of its own accord, as if it had found them itself: vanilla may take over that fight at
+     * any time. Besides {@link #engage} the only place where Fluctlight sets a target.
+     */
+    public boolean join(LivingEntity victim) {
+        mob.setTarget(victim);
+        return mob.getTarget() == victim;
     }
 
     /** Takes back a target set by {@link #engage}, unless it attacked this animal: then it is self-defence. */

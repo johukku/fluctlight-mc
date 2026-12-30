@@ -12,6 +12,7 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.core.mind.Waypoint;
 import com.fluctlight.mc.core.social.CollectiveKind;
+import com.fluctlight.mc.core.social.HerdTactics;
 import com.fluctlight.mc.mixin.AbstractSkeletonInvoker;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import com.fluctlight.mc.society.Ecology;
@@ -19,6 +20,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.SnowGolem;
@@ -93,10 +95,12 @@ public final class CombatActuator {
         }
     }
 
-    private enum Step { NONE, CLEAR_LANE, BACK_OFF, CIRCLE }
+    private enum Step { NONE, CLEAR_LANE, BACK_OFF, CIRCLE, POST }
 
     private static final int FULL_DRAW = 20;
     private static final int DEFAULT_INTERVAL = 40;
+    /** A trident is raised for this long before it flies. */
+    private static final long TRIDENT_RAISED = 12L;
     private static final double TOO_CLOSE = 4.0;
     /** Four hearts of snow keep a little more room, and do not wait before the next step back. */
     private static final double TOO_CLOSE_FOR_SNOW = 6.0;
@@ -144,6 +148,8 @@ public final class CombatActuator {
     private long nextCircleAt;
     private long nextBackOffAt;
     private boolean inUnison;
+    private int shots;
+    private int hits;
 
     private boolean flanking;
     private int flankSide;
@@ -173,24 +179,11 @@ public final class CombatActuator {
      * @return BLOCKED only if there is no way to them; waiting, aiming and stepping aside are RUNNING
      */
     public MindActionResult attack(LivingEntity foe, Vec3 at, double speed, PathLane lane, Purpose purpose, long now) {
-        if (!foe.isAlive() || !(mob.level() instanceof ServerLevel level)) {
-            standDown();
-            return MindActionResult.TARGET_LOST;
+        MindActionResult other = face(foe, at, purpose, now);
+        if (other != null) {
+            return other;
         }
-        if (foe.getUUID().equals(truceWith) && now < truceUntil) {
-            standDown();
-            body.halt();
-            return MindActionResult.RUNNING;
-        }
-        if (!foe.getUUID().equals(foeId)) {
-            standDown();
-            foeId = foe.getUUID();
-            engagedAt = now;
-            sightAt = 0L;
-        }
-        this.purpose = purpose;
-        attackedAt = now;
-        body.lookAt(at.x, at.y + foe.getEyeHeight(), at.z, 30.0f, 30.0f);
+        ServerLevel level = (ServerLevel) mob.level();
         Kit kit = Kit.of(mob, body);
         if (isDistracted(now)) {
             if (kit == Kit.MELEE) {
@@ -208,6 +201,123 @@ public final class CombatActuator {
         boolean givesUp = kit == Kit.POTION && heldSince >= 0L && now - heldSince >= HOLD_PATIENCE && !isInSquad();
         return kit == Kit.MELEE || givesUp ? brawl(level, foe, at, speed, lane, now)
                 : shoot(level, kit, foe, at, speed, lane, now);
+    }
+
+    /** Turns to someone it is going to fight. Returns what else there is to say if there will be no fight now. */
+    private MindActionResult face(LivingEntity foe, Vec3 at, Purpose purpose, long now) {
+        if (!foe.isAlive() || !(mob.level() instanceof ServerLevel)) {
+            standDown();
+            return MindActionResult.TARGET_LOST;
+        }
+        if (foe.getUUID().equals(truceWith) && now < truceUntil) {
+            standDown();
+            body.halt();
+            return MindActionResult.RUNNING;
+        }
+        if (!foe.getUUID().equals(foeId)) {
+            standDown();
+            foeId = foe.getUUID();
+            engagedAt = now;
+            sightAt = 0L;
+        }
+        this.purpose = purpose;
+        attackedAt = now;
+        body.lookAt(at.x, at.y + foe.getEyeHeight(), at.z, 30.0f, 30.0f);
+        return null;
+    }
+
+    /**
+     * Fights hand to hand for one tick, by a way that someone else has thought of: those who come together have shared
+     * out the sides among them already.
+     *
+     * @param way where to go next, or null for straight at them
+     * @return BLOCKED if there is no such way, SUCCEEDED once it is as near to its end as walking gets it
+     */
+    public MindActionResult press(LivingEntity foe, Vec3 at, HerdTactics.Spot way, double speed, PathLane lane, Purpose purpose, long now) {
+        MindActionResult other = face(foe, at, purpose, now);
+        if (other != null) {
+            return other;
+        }
+        step = Step.NONE;
+        flanking = false;
+        takeStance();
+        if (body.strike(foe, now)) { // also breaks off a blow while it is distracted
+            credit();
+        }
+        if (way == null || isDistracted(now)) {
+            return body.closeIn(foe, at, speed, lane, now);
+        }
+        MindActionResult walk = body.walkTo(way.x, at.y, way.z, speed, 0.7, lane, now);
+        return walk == MindActionResult.BUDGET_WAIT ? MindActionResult.RUNNING : walk;
+    }
+
+    /**
+     * Goes on striking for one tick and moves sideways around the other meanwhile, face to face: the last steps of
+     * those who make room for each other.
+     */
+    public void pressAround(LivingEntity foe, Vec3 at, HerdTactics.Spot place, double speed, PathLane lane, Purpose purpose, long now) {
+        if (face(foe, at, purpose, now) != null) {
+            return;
+        }
+        step = Step.NONE;
+        flanking = false;
+        takeStance();
+        if (body.strike(foe, now)) {
+            credit();
+        }
+        if (isDistracted(now) || !ServerTickBudgets.tryConsumeFloorChecks(2)
+                || body.sidle(place.x, place.z, foe, speed, now) == MindActionResult.BLOCKED) {
+            body.closeIn(foe, at, speed, lane, now);
+        }
+    }
+
+    /** Stands there for one tick and shows what it is about to do. */
+    public void threaten(LivingEntity foe, Vec3 at, long now) {
+        if (face(foe, at, Purpose.NONE, now) == null) {
+            takeStance();
+            body.halt();
+        }
+    }
+
+    private void takeStance() {
+        if (!inStance) {
+            inStance = true;
+            mob.setAggressive(true); // nobody sees it coming otherwise
+        }
+    }
+
+    /**
+     * Goes to a place nearby, sideways or backwards if need be, and goes on shooting meanwhile. A friend in the line of
+     * fire and an enemy at arm's length come first.
+     *
+     * @return false if it does not go there
+     */
+    public boolean stepTo(ServerLevel level, double x, double z, LivingEntity foe, long now) {
+        if (foeId == null || step == Step.CLEAR_LANE || step == Step.BACK_OFF) {
+            return false;
+        }
+        waypoint.x = x;
+        waypoint.z = z;
+        if (!beginStep(level, Step.POST, 0, foe, now)) {
+            return false;
+        }
+        nextCircleAt = now + 50L;
+        return true;
+    }
+
+    /** How many arrows it has let fly in its life, for whoever wants to know whether that was another one. */
+    public int shotsFired() {
+        return shots;
+    }
+
+    /** How many of its shots have hurt the one they were meant for. */
+    public int hitsLanded() {
+        return hits;
+    }
+
+    /** Whether the pause after the last shot is still on. */
+    public boolean isReloading(long now) {
+        return now < cooldownUntil;
     }
 
     /** Neither strikes nor shoots until then. */
@@ -309,6 +419,7 @@ public final class CombatActuator {
     /** An arrow, a potion... of this animal really hurt someone. */
     public void onProjectileHit(LivingEntity victim, long now) {
         if (victim.getUUID().equals(foeId) && now - attackedAt <= 100L) {
+            hits++;
             credit();
         }
     }
@@ -427,6 +538,7 @@ public final class CombatActuator {
                     mob.stopUsingItem();
                     raised = false;
                     ((RangedAttackMob) mob).performRangedAttack(foe, power);
+                    shots++;
                     cooldownUntil = now + bowInterval(level);
                 }
             }
@@ -438,14 +550,34 @@ public final class CombatActuator {
                 }
             }
             case THROWN -> {
+                if (mob instanceof Drowned && !isTridentRaised(now)) {
+                    return;
+                }
                 if (now >= cooldownUntil && isClearNow(level, kit, foe, now)) {
                     ((RangedAttackMob) mob).performRangedAttack(foe, (float) Math.max(0.1, Math.min(1.0, distance / kit.range)));
+                    shots++;
                     cooldownUntil = now + (mob instanceof SnowGolem ? 20L : DEFAULT_INTERVAL);
+                    if (mob instanceof Drowned) {
+                        lower(); // the arm goes down with the throw
+                    }
                 }
             }
             case MELEE, SPELL -> {
             }
         }
+    }
+
+    /** Raises it in time for the next throw, so that it is ready no later than it would be without that. */
+    private boolean isTridentRaised(long now) {
+        if (!raised) {
+            if (now >= cooldownUntil - TRIDENT_RAISED) {
+                aimUntil = now + TRIDENT_RAISED;
+                mob.startUsingItem(InteractionHand.MAIN_HAND);
+                raise();
+            }
+            return false;
+        }
+        return now >= aimUntil;
     }
 
     private void operateCrossbow(ServerLevel level, LivingEntity foe, long now) {
@@ -614,6 +746,7 @@ public final class CombatActuator {
         return s.getLambda(most, least) > TacticalMind.SPARED_LAMBDA
                 || (e instanceof Mob mate && s.allegiance.sharesGroupWith(Cortex.of(mate).state().allegiance))
                 || Ecology.isWardOf(mob, e)
+                || Ecology.fightsBeside(mob, e)
                 || (s.command() == IntentCommand.PROTECT_ALLY && s.targetUuidMost == most && s.targetUuidLeast == least)
                 || (mob.getControlledVehicle() instanceof Mob mount
                         && Cortex.of(mount).state().getLambda(most, least) >= DyadPolicy.GUARDED);

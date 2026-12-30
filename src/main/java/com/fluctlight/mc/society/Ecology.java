@@ -48,6 +48,10 @@ public final class Ecology {
     /** Not a group: whoever of these is near answers a cry. */
     public static final TagKey<EntityType<?>> VILLAGE_FOLK = tag("village_folk");
     public static final TagKey<EntityType<?>> VILLAGE_GUARDIANS = tag("village_guardians");
+    /** No groups either: whoever of these is near when one of them finds someone, see {@link MonsterConduct}. */
+    public static final TagKey<EntityType<?>> HORDE_MEMBERS = tag("horde_members");
+    public static final TagKey<EntityType<?>> ARCHER_SQUAD = tag("archer_squad");
+    public static final TagKey<EntityType<?>> AMBUSH_HUNTERS = tag("ambush_hunters");
 
     /** Larger than this, and it is a landscape, not a pasture. */
     private static final int PASTURE = 1024;
@@ -122,6 +126,14 @@ public final class Ecology {
     /** Whether those two belong to the same village as far as the one who guards it is concerned. */
     public static boolean isWardOf(Entity guardian, Entity other) {
         return guardian.getType().is(VILLAGE_GUARDIANS) && isOfVillage(other);
+    }
+
+    /** Whether those two are of the same horde or the same line of archers. A skeleton owes nothing to a zombie. */
+    public static boolean fightsBeside(Entity one, Entity other) {
+        EntityType<?> a = one.getType();
+        EntityType<?> b = other.getType();
+        return (a.is(HORDE_MEMBERS) && b.is(HORDE_MEMBERS) || a.is(ARCHER_SQUAD) && b.is(ARCHER_SQUAD))
+                && FluctlightConfig.warScale() != WarScale.OFF;
     }
 
     static boolean isTerritorial(Mob mob) {

@@ -28,7 +28,12 @@ enum SocialVoice {
     SQUAD_ROUT(ModSounds.SQUAD_ROUT, 1.0f, ParticleTypes.CLOUD, 4),
     SQUAD_RALLY(ModSounds.SQUAD_RALLY, 1.6f, ParticleTypes.HAPPY_VILLAGER, 5),
     SQUAD_VENGEANCE(ModSounds.SQUAD_VENGEANCE, 1.2f, ParticleTypes.ANGRY_VILLAGER, 3),
-    SQUAD_DESERTION(ModSounds.SQUAD_DESERTION, 1.0f, ParticleTypes.SMOKE, 6);
+    SQUAD_DESERTION(ModSounds.SQUAD_DESERTION, 1.0f, ParticleTypes.SMOKE, 6),
+    HORDE_GROAN(ModSounds.HORDE_GROAN, 1.3f, ParticleTypes.SNEEZE, 6),
+    ARCHER_RATTLE(ModSounds.ARCHER_RATTLE, 1.0f, ParticleTypes.WHITE_SMOKE, 4),
+    /** Hardly more than a breath. What gives cave spiders away is that all of them move at once. */
+    SPIDER_SKITTER(ModSounds.SPIDER_SKITTER, 0.25f, null, 0),
+    SILVERFISH_ALARM(ModSounds.SILVERFISH_ALARM, 0.8f, ParticleTypes.INFESTED, 5);
 
     private final Supplier<SoundEvent> sound;
     private final float volume;
@@ -54,6 +59,8 @@ enum SocialVoice {
             mob.playSound(raider.getCelebrateSound(), volume, pitch); // each kind shouts in its own voice
         } else if ((this == SQUAD_ROUT || this == SQUAD_DESERTION) && mob.getType() != EntityType.PILLAGER) {
             mob.playAmbientSound();
+        } else if (this == HORDE_GROAN && mob.getType() != EntityType.ZOMBIE || this == ARCHER_RATTLE && mob.getType() != EntityType.SKELETON) {
+            mob.playAmbientSound(); // a husk is hoarse, a drowned gurgles
         } else {
             mob.playSound(sound.get(), volume, pitch);
         }
