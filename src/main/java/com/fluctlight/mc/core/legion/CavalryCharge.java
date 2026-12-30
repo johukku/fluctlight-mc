@@ -1,0 +1,289 @@
+package com.fluctlight.mc.core.legion;
+
+/**
+ * One charge with the lance, from the line to the line: form up, lower the visor, trot, gallop, strike, ride through,
+ * form up again. The lance takes one man and is gone; the others are only thrown down; nobody stops in the crowd. A
+ * halberd that stands in front ends it there and then.
+ *
+ * Holds the clock and the rules. Where the horse goes and who is hit is found out elsewhere.
+ */
+public final class CavalryCharge {
+    public enum Stage { IDLE, FORM, VISOR, TROT, GALLOP, IMPACT, BREAKTHROUGH, REFORM, HALTED }
+
+    /** What becomes of someone the horse reaches. */
+    public enum Contact { NONE, IMPALE, KNOCK_DOWN, HALTED }
+
+    public static final long FORM_MAX = 60L;
+    /** A second and a half between the visors and the first step: everyone can see what is coming. */
+    public static final long VISOR_TICKS = 30L;
+    public static final long TROT_TICKS = 20L;
+    /** From the trot to full speed. */
+    public static final long GALLOP_RAMP = 40L;
+    public static final long GALLOP_MAX = 140L;
+    public static final long IMPACT_TICKS = 6L;
+    public static final long BREAKTHROUGH_MAX = 80L;
+    public static final long REFORM_TICKS = 200L;
+    public static final long HALTED_TICKS = 60L;
+    public static final int MAX_CHARGES = 3;
+
+    /** Blocks per tick: 12.4 in a second. */
+    public static final double TOP_SPEED = 0.62;
+    public static final double TROT_SPEED = 0.24;
+    /** Slower than this a lance only pushes. */
+    public static final double PIERCING_SPEED = 0.36;
+    public static final double TURN_AT_TOP = 3.0;
+    public static final double TURN_AT_REST = 14.0;
+    public static final double CLEAR_DISTANCE = 20.0;
+    public static final double KNOCK_RADIUS = 2.2;
+    public static final float LANCE_DAMAGE = 18.0f;
+
+    public static final double BRACE_RANGE = 12.0;
+    public static final long BRACE_SET = 8L;
+    public static final double BRACE_HALF_ANGLE = 25.0;
+
+    private static final long NEVER = Long.MIN_VALUE / 2;
+
+    private Stage stage = Stage.IDLE;
+    private long stageAt;
+    private long gallopAt;
+    private long shatteredAt = NEVER;
+    private boolean lanceSpent;
+    private boolean pierced;
+    private int charges;
+
+    /**
+     * Starts to form up, unless a charge is under way, the lance is gone, or the horse has had enough. It counts as a
+     * charge only once the horse sets off: standing in line tires nobody.
+     */
+    public boolean begin(long now) {
+        if (stage != Stage.IDLE || lanceSpent || charges >= MAX_CHARGES) {
+            return false;
+        }
+        pierced = false;
+        enter(Stage.FORM, now);
+        return true;
+    }
+
+    /**
+     * Lets time pass. Call it once per tick.
+     *
+     * @param inLine       whether those to the left and right are ready
+     * @param laneOpen     whether the ground ahead can be ridden on
+     * @param foesAhead    whether anyone to strike is still ahead
+     * @param fromFoes     distance to the nearest enemy, for the way out
+     */
+    public Stage step(long now, boolean inLine, boolean laneOpen, boolean foesAhead, double fromFoes) {
+        long age = now - stageAt;
+        switch (stage) {
+            case FORM -> {
+                if (inLine || age >= FORM_MAX) {
+                    enter(Stage.VISOR, now);
+                }
+            }
+            case VISOR -> {
+                if (age >= VISOR_TICKS && laneOpen) {
+                    charges++;
+                    enter(Stage.TROT, now);
+                } else if (age >= VISOR_TICKS) {
+                    enter(Stage.REFORM, now);
+                }
+            }
+            case TROT -> {
+                if (!laneOpen) {
+                    enter(Stage.REFORM, now);
+                } else if (age >= TROT_TICKS) {
+                    enter(Stage.GALLOP, now);
+                }
+            }
+            case GALLOP -> {
+                if (!laneOpen) {
+                    enter(Stage.REFORM, now);
+                } else if (!foesAhead || age >= GALLOP_MAX) {
+                    enter(Stage.BREAKTHROUGH, now);
+                }
+            }
+            case IMPACT -> {
+                if (age >= IMPACT_TICKS) {
+                    enter(Stage.BREAKTHROUGH, now);
+                }
+            }
+            case BREAKTHROUGH -> {
+                if (!laneOpen || fromFoes >= CLEAR_DISTANCE || age >= BREAKTHROUGH_MAX) {
+                    enter(Stage.REFORM, now);
+                }
+            }
+            case HALTED -> {
+                if (age >= HALTED_TICKS) {
+                    enter(Stage.REFORM, now);
+                }
+            }
+            case REFORM -> {
+                if (age >= REFORM_TICKS) {
+                    if (charges < MAX_CHARGES) {
+                        lanceSpent = false; // someone hands up a new one
+                    } else {
+                        spendLance(now); // the horse is done: from here on it is the sword
+                    }
+                    enter(Stage.IDLE, now);
+                }
+            }
+            case IDLE -> {
+                // Came back from a saved world, or lost its horse, with a broken shaft in hand.
+                if (lanceSpent && charges < MAX_CHARGES) {
+                    enter(Stage.REFORM, now);
+                }
+            }
+        }
+        return stage;
+    }
+
+    /**
+     * The horse reaches someone.
+     *
+     * @param speed  how fast it really is, in blocks per tick
+     * @param braced whether that one has a halberd standing against it, see {@link #isBracedAgainst}
+     */
+    public Contact meet(long now, double speed, boolean braced) {
+        if (stage != Stage.TROT && stage != Stage.GALLOP && stage != Stage.IMPACT && stage != Stage.BREAKTHROUGH) {
+            return Contact.NONE;
+        }
+        if (braced) {
+            halt(now);
+            return Contact.HALTED;
+        }
+        if (!(speed >= PIERCING_SPEED)) {
+            return Contact.NONE;
+        }
+        if (!pierced && !lanceSpent) {
+            pierced = true;
+            spendLance(now);
+            enter(Stage.IMPACT, now);
+            return Contact.IMPALE;
+        }
+        return Contact.KNOCK_DOWN;
+    }
+
+    /** Horse and rider stand. The lance is no good after that either. A second halberd does not make it any longer. */
+    public void halt(long now) {
+        if (stage != Stage.HALTED) {
+            spendLance(now);
+            enter(Stage.HALTED, now);
+        }
+    }
+
+    /** Thinks better of it: the lance goes up, and that is all. */
+    public void breakOff(long now) {
+        if (stage != Stage.IDLE && stage != Stage.REFORM) {
+            enter(Stage.REFORM, now);
+        }
+    }
+
+    /** Lost the horse, or the war is over. The next horse is a fresh one; a broken lance stays broken until the next reforming. */
+    public void reset() {
+        stage = Stage.IDLE;
+        pierced = false;
+        charges = 0;
+    }
+
+    private void spendLance(long now) {
+        if (!lanceSpent) {
+            lanceSpent = true;
+            shatteredAt = now;
+        }
+    }
+
+    private void enter(Stage next, long now) {
+        if (next == Stage.GALLOP || next == Stage.IMPACT && stage == Stage.TROT) {
+            gallopAt = now;
+        }
+        stage = next;
+        stageAt = now;
+    }
+
+    public Stage stage() {
+        return stage;
+    }
+
+    public long stageAge(long now) {
+        return now - stageAt;
+    }
+
+    public boolean isLanceSpent() {
+        return lanceSpent;
+    }
+
+    /** For one that was spent when the world was saved. */
+    public void setLanceSpent(boolean spent) {
+        lanceSpent = spent;
+    }
+
+    public int chargesRidden() {
+        return charges;
+    }
+
+    /** For a horse that was already tired when the world was saved. */
+    public void setChargesRidden(int ridden) {
+        charges = Math.max(0, Math.min(MAX_CHARGES, ridden));
+    }
+
+    /** Whether this horse will never charge again, however many lances there are. */
+    public boolean isSpent() {
+        return charges >= MAX_CHARGES;
+    }
+
+    /** Whether the hand is on its way from the broken shaft to the sword. */
+    public boolean isDrawing(long now) {
+        return now - shatteredAt < WeaponBeat.SWORD_DRAW.duration();
+    }
+
+    /** From the visor until it is through on the other side. */
+    public boolean isCommitted() {
+        return switch (stage) {
+            case VISOR, TROT, GALLOP, IMPACT, BREAKTHROUGH, HALTED -> true;
+            case IDLE, FORM, REFORM -> false;
+        };
+    }
+
+    /** How fast the horse should be by now, in blocks per tick. Whoever strikes early goes on gathering speed; nothing leaps. */
+    public double paceWanted(long now) {
+        long age = stageAge(now);
+        return switch (stage) {
+            case TROT -> TROT_SPEED * Math.min(1.0, (age + 1.0) / TROT_TICKS);
+            case GALLOP, IMPACT, BREAKTHROUGH ->
+                    TROT_SPEED + (TOP_SPEED - TROT_SPEED) * smooth((double) (now - gallopAt) / GALLOP_RAMP);
+            case REFORM -> TROT_SPEED;
+            case IDLE, FORM, VISOR, HALTED -> 0.0;
+        };
+    }
+
+    /** Degrees per tick a horse can turn at this speed. */
+    public static double turnRate(double speed) {
+        double share = speed > 0.0 ? Math.min(1.0, speed / TOP_SPEED) : 0.0;
+        return TURN_AT_REST + (TURN_AT_TOP - TURN_AT_REST) * share;
+    }
+
+    /** What the lance does at this speed. Only the speed counts. */
+    public static float lanceDamage(double speed) {
+        return speed >= PIERCING_SPEED ? (float) (LANCE_DAMAGE * Math.min(1.0, speed / TOP_SPEED)) : 0.0f;
+    }
+
+    /**
+     * Whether a halberd that stands stops someone who comes from there.
+     *
+     * @param facingX where the halberdier faces, any length
+     * @param toX     from the halberdier to the horse
+     */
+    public static boolean isBracedAgainst(boolean set, double facingX, double facingZ, double toX, double toZ) {
+        double f = Math.sqrt(facingX * facingX + facingZ * facingZ);
+        double t = Math.sqrt(toX * toX + toZ * toZ);
+        if (!set || f < 1e-6 || t < 1e-6) {
+            return false;
+        }
+        return (facingX * toX + facingZ * toZ) / (f * t) >= Math.cos(Math.toRadians(BRACE_HALF_ANGLE)) - 1e-9;
+    }
+
+    private static double smooth(double t) {
+        double c = Math.max(0.0, Math.min(1.0, t));
+        return c * c * (3.0 - 2.0 * c);
+    }
+}

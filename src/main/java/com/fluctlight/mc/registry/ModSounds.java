@@ -37,6 +37,27 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> GARRISON_VENGEANCE = voice("society.garrison.vengeance");
     public static final DeferredHolder<SoundEvent, SoundEvent> GARRISON_RALLY = voice("society.garrison.rally");
 
+    // ---- The armies ----
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_HORN = voice("legion.horn");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_VISOR_CLOSE = voice("legion.visor_close");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_VISOR_OPEN = voice("legion.visor_open");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_LANCE_SHATTER = voice("legion.lance_shatter");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_SWORD_DRAW = voice("legion.sword_draw");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_LANCE_COUCH = voice("legion.lance_couch");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_SHIELD_TAP = voice("legion.shield_tap");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_SHIELD_OPEN = voice("legion.shield_open");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_BRACE = voice("legion.brace");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_CLEAVE_WINDUP = voice("legion.cleave_windup");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_CLEAVE = voice("legion.cleave");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_VOLLEY = voice("legion.volley");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_CRANK = voice("legion.crank");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_BELL = voice("legion.bell");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_MARCH = voice("legion.march");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_HOOF = voice("legion.hoof");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_WARHORSE_SNORT = voice("legion.warhorse_snort");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_WARHORSE_REAR = voice("legion.warhorse_rear");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_KNEEL = voice("legion.kneel");
+
     private ModSounds() {
     }
 

@@ -13,7 +13,7 @@ public final class ModCreativeTabs {
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, FluctlightMod.MOD_ID);
 
     /**
-     * Survival-friendly tools and keepsakes.
+     * Survival-friendly tools and keepsakes, and the two armies with their arms.
      */
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> FLUCTLIGHT_TAB =
             CREATIVE_MODE_TABS.register("fluctlight_tab", () -> CreativeModeTab.builder()
@@ -23,6 +23,21 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.FLUCTLIGHT_GOGGLES.get());
                         output.accept(ModItems.MEMORY_ANCHOR.get());
                         output.accept(ModItems.GNAWED_BONE.get());
+                        output.accept(ModItems.LAMPBEARER_LANCE.get());
+                        output.accept(ModItems.LAMPBEARER_LONGSWORD.get());
+                        output.accept(ModItems.VIGIL_SHIELD.get());
+                        output.accept(ModItems.IRONGATE_HALBERD.get());
+                        output.accept(ModItems.OBSIDIAN_CLEAVER.get());
+                        output.accept(ModItems.OBSIDIAN_SHIELD.get());
+                        output.accept(ModItems.SILENT_CROSSBOW.get());
+                        output.accept(ModItems.LAMPBEARER_LANCER_SPAWN_EGG.get());
+                        output.accept(ModItems.WHITE_WARHORSE_SPAWN_EGG.get());
+                        output.accept(ModItems.VIGIL_SHIELD_SPAWN_EGG.get());
+                        output.accept(ModItems.BELL_ARCHER_SPAWN_EGG.get());
+                        output.accept(ModItems.OBSIDIAN_VANGUARD_SPAWN_EGG.get());
+                        output.accept(ModItems.IRONGATE_HALBERDIER_SPAWN_EGG.get());
+                        output.accept(ModItems.OBSIDIAN_CLEAVER_SPAWN_EGG.get());
+                        output.accept(ModItems.SILENT_VOLLEY_SPAWN_EGG.get());
                     })
                     .build());
 

@@ -12,6 +12,7 @@ import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.core.social.HerdTactics;
 import com.fluctlight.mc.core.social.Observation;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -65,6 +66,9 @@ public abstract class MonsterConduct {
 
     /** The conduct of this one's kind, or null if it has none. */
     static MonsterConduct of(Mob mob) {
+        if (mob instanceof RetainerEntity soldier) {
+            return new LegionConduct(soldier);
+        }
         EntityType<?> type = mob.getType();
         if (type.is(Ecology.HORDE_MEMBERS)) {
             return new HordeConduct(mob);
@@ -241,7 +245,12 @@ public abstract class MonsterConduct {
     private LivingEntity quarry(FluctlightState s) {
         LivingEntity target = mob.getTarget();
         return target != null && target.isAlive() && target.level() == mob.level() && mob.canAttack(target)
-                && lambda(s, target) <= TacticalMind.SPARED_LAMBDA ? target : null;
+                && !spares(s, target) ? target : null;
+    }
+
+    /** Whether it leaves this one alone, although something in it chose them as a target. */
+    protected boolean spares(FluctlightState s, LivingEntity target) {
+        return lambda(s, target) > TacticalMind.SPARED_LAMBDA;
     }
 
     protected static float lambda(FluctlightState s, LivingEntity who) {

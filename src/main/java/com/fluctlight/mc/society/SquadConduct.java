@@ -546,7 +546,13 @@ public final class SquadConduct {
 
     private LivingEntity resolve(ServerLevel level, Sighting who, long within, long now) {
         return who.knownWithin(now, within) && level.getEntity(new UUID(who.most, who.least)) instanceof LivingEntity e
-                && e.isAlive() && mob.canAttack(e) ? e : null;
+                && e.isAlive() && mob.canAttack(e) && mayFight(e) ? e : null;
+    }
+
+    /** A soldier asks the treaties again and again: when peace is made, the fight is over. */
+    private boolean mayFight(LivingEntity e) {
+        LegionConduct soldier = LegionConduct.of(mob);
+        return soldier == null || soldier.isFoe(e);
     }
 
     private boolean hasStrayed(long now) {

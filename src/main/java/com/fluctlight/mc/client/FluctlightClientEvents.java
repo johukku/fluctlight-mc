@@ -1,6 +1,8 @@
 package com.fluctlight.mc.client;
 
 import com.fluctlight.mc.FluctlightMod;
+import com.fluctlight.mc.client.legion.BattleLights;
+import com.fluctlight.mc.client.legion.LegionClientSetup;
 import com.fluctlight.mc.core.GestureState;
 import com.fluctlight.mc.registry.ModEntities;
 import net.minecraft.client.Minecraft;
@@ -12,6 +14,7 @@ import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
@@ -33,6 +36,17 @@ public final class FluctlightClientEvents {
         @SubscribeEvent
         public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
             event.registerEntityRenderer(ModEntities.TOSSED_ITEM.get(), ThrownItemRenderer::new);
+            LegionClientSetup.registerRenderers(event);
+        }
+
+        @SubscribeEvent
+        public static void onRegisterLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
+            LegionClientSetup.registerLayers(event);
+        }
+
+        @SubscribeEvent
+        public static void onClientSetup(FMLClientSetupEvent event) {
+            event.enqueueWork(LegionClientSetup::registerItemProperties);
         }
 
         @SubscribeEvent
@@ -82,6 +96,9 @@ public final class FluctlightClientEvents {
 
             // Subtle ambient gesture cues (diegetic, low-noise)
             renderAmbientGestureCues(mc, level, gameTime);
+
+            // Lamps, embers, splinters and dust of the armies
+            BattleLights.tick(mc, level, gameTime);
 
             // Periodic cleanup of unloaded/dead synced mob views (supports differential sync)
             if ((gameTime & 31L) == 0L) {
@@ -166,6 +183,7 @@ public final class FluctlightClientEvents {
         @SubscribeEvent
         public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
             FluctlightClientState.clear();
+            BattleLights.clear();
         }
     }
 }

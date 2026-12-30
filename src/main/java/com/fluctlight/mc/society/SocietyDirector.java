@@ -96,10 +96,12 @@ public final class SocietyDirector {
 
     public static void clearLevel(ResourceKey<Level> dimension) {
         WORLDS.remove(dimension);
+        LegionField.clearLevel(dimension);
     }
 
     public static void clearAll() {
         WORLDS.clear();
+        LegionField.clearAll();
     }
 
     static FluctlightState heart(Mob mob) {
@@ -161,6 +163,7 @@ public final class SocietyDirector {
         Collective neighbor = null;
         boolean loner = false;
         boolean banner = false;
+        boolean turncoat = false;
         life.beginCompany();
         float suffering = 0.0f;
         int company = 0;
@@ -170,6 +173,10 @@ public final class SocietyDirector {
                 continue;
             }
             FluctlightState os = heart(o);
+            if (!RealmTreaties.serveTogether(mob, o)) {
+                turncoat |= a.role != CollectiveRole.LEADER && a.belongs() && os.allegiance.sharesGroupWith(a);
+                continue;
+            }
             if (own != null && os.allegiance.sharesGroupWith(a)) {
                 company++;
                 suffering += os.x;
@@ -198,6 +205,10 @@ public final class SocietyDirector {
         life.endCompany(now);
         if (own != null && kind != CollectiveKind.SQUAD && !own.isGathering(now) && life.hasLostTheOthers(now)) {
             other = neighbor; // was led away, or lost its way: at home where it lives now
+        }
+        if (turncoat && own != null) {
+            leave(mob, s); // serves someone else now
+            return;
         }
         if (own != null && own.isBroken()) {
             leave(mob, s);
@@ -317,6 +328,9 @@ public final class SocietyDirector {
 
     /** Follows someone into the group they lead, if there is room. */
     boolean enlist(Mob mob, FluctlightState s, Mob leader, float regard, long now) {
+        if (!RealmTreaties.serveTogether(mob, leader)) {
+            return false;
+        }
         Allegiance theirs = heart(leader).allegiance;
         Collective group = theirs.belongs() ? revive(theirs, now) : null;
         UUID own = mob.getUUID();

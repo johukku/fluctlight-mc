@@ -838,6 +838,12 @@ public final class BodyController {
         return true;
     }
 
+    /** Has lost its footing: a blow that was coming does not come, and until then there is no other. */
+    public void stagger(long until) {
+        combat.distract(until);
+        rhythm.cancel(mob.level().getGameTime());
+    }
+
     public boolean isDazed(long now) {
         return dazed && now < dazedUntil;
     }

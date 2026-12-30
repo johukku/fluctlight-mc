@@ -9,6 +9,7 @@ import com.fluctlight.mc.registry.ModEntities;
 import com.fluctlight.mc.registry.ModItems;
 import com.fluctlight.mc.registry.ModSounds;
 import com.fluctlight.mc.server.FluctlightServerHandler;
+import com.fluctlight.mc.society.RealmTreaties;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -16,6 +17,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.slf4j.Logger;
 
 @Mod(FluctlightMod.MOD_ID)
@@ -45,7 +47,10 @@ public class FluctlightMod {
         LegacyNames.adoptServerConfig(FMLPaths.CONFIGDIR.get());
         modContainer.registerConfig(ModConfig.Type.SERVER, FluctlightConfig.SPEC);
         modEventBus.addListener(FluctlightNetworking::registerPayloads);
+        modEventBus.addListener(ModEntities::createAttributes);
         NeoForge.EVENT_BUS.register(new FluctlightServerHandler());
+        // The next world opened in the same session begins with treaties of its own
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> RealmTreaties.ledger().reset());
 
         LOGGER.info("Flickermark initialized.");
     }

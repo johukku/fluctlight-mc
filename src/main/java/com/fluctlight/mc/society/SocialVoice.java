@@ -1,5 +1,7 @@
 package com.fluctlight.mc.society;
 
+import com.fluctlight.mc.core.legion.NationId;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.fluctlight.mc.registry.ModSounds;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -55,9 +57,28 @@ enum SocialVoice {
         this.count = count;
     }
 
+    /** White has a horn and a bell, black only its step. */
+    private void utterAsSoldier(RetainerEntity soldier, float pitch) {
+        boolean white = soldier.nation() != NationId.ORDVARG;
+        switch (this) {
+            case SQUAD_CHARGE, SQUAD_RALLY, SQUAD_VENGEANCE ->
+                    soldier.playSound((white ? ModSounds.LEGION_HORN : ModSounds.LEGION_MARCH).get(), volume, pitch);
+            case SQUAD_ROUT, SQUAD_DESERTION -> {
+                if (white) {
+                    soldier.playSound(ModSounds.LEGION_BELL.get(), volume, pitch);
+                } else {
+                    soldier.playAmbientSound();
+                }
+            }
+            default -> soldier.playAmbientSound();
+        }
+    }
+
     void utter(Mob mob) {
         float pitch = (mob.isBaby() ? 1.4f : 1.0f) + (mob.getRandom().nextFloat() - 0.5f) * 0.15f;
-        if (this == HERD_ALARM && mob.getType() != EntityType.SHEEP || this == PACK_CALL && mob.getType() != EntityType.WOLF) {
+        if (mob instanceof RetainerEntity soldier) {
+            utterAsSoldier(soldier, pitch);
+        } else if (this == HERD_ALARM && mob.getType() != EntityType.SHEEP || this == PACK_CALL && mob.getType() != EntityType.WOLF) {
             mob.playAmbientSound(); // hens do not bleat, and foxes do not howl
         } else if (this == PACK_FEAST && mob.getType() != EntityType.WOLF) {
             mob.playSound(SoundEvents.GENERIC_EAT, volume, pitch);
