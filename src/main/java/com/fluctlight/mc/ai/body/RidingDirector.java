@@ -8,6 +8,9 @@ import com.fluctlight.mc.core.mind.DyadPercept;
 import com.fluctlight.mc.core.mind.DyadPolicy;
 import com.fluctlight.mc.core.mind.PathLane;
 import com.fluctlight.mc.core.mind.TacticalMind;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
+import com.fluctlight.mc.entity.legion.WarhorseEntity;
+import com.fluctlight.mc.society.LegionConduct;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -54,12 +57,15 @@ public final class RidingDirector {
         verify(Ravager.class, Pillager.class);
         verify(Ravager.class, Vindicator.class);
         verify(Ravager.class, Evoker.class);
+        verify(WarhorseEntity.class, RetainerEntity.class);
     }
 
     private final Mob rider;
     private final DyadPolicy policy = new DyadPolicy();
     private final DyadPercept percept = new DyadPercept();
     private DyadAct act = DyadAct.LEAVE;
+    /** What the two hearts settled on, before a drill has its say. */
+    private DyadAct settled = DyadAct.LEAVE;
     private long thinkAt;
     private Mob mount;
     private LivingEntity riderFoe;
@@ -127,7 +133,7 @@ public final class RidingDirector {
     /** The one below strikes whatever its rider fights as soon as that is close, if it has nothing against it. */
     public void joinIn(LivingEntity foe, long now) {
         Mob below = mountOf(rider);
-        if (below != null && lambda(Cortex.of(below).state(), foe) <= TacticalMind.SPARED_LAMBDA
+        if (below != null && !(below instanceof WarhorseEntity) && lambda(Cortex.of(below).state(), foe) <= TacticalMind.SPARED_LAMBDA
                 && !Cortex.of(below).mustYieldBody(IntentCommand.VANILLA_DEFAULT)) {
             BodyController.of(below).strike(foe, now);
         }
@@ -153,18 +159,25 @@ public final class RidingDirector {
             thinkAt = 0L;
         }
         if (mount == null) {
-            act = DyadAct.LEAVE;
+            act = settled = DyadAct.LEAVE;
             return act;
         }
+        LegionConduct soldier = LegionConduct.of(rider);
         if (now >= thinkAt) {
             thinkAt = now + THINK;
-            perceive(level, now);
-            act = policy.decide(percept, now);
+            perceive(level, soldier, now);
+            act = settled = policy.decide(percept, now);
+        }
+        if (soldier != null) {
+            act = soldier.together(settled, percept.outOfControl, now);
+            if (act.fights() && !soldier.isCharging() && !soldier.isFoe(act == DyadAct.FIGHT_FOR_MOUNT ? mountFoe : riderFoe)) {
+                act = DyadAct.LEAVE; // fallen, or peace was made
+            }
         }
         return act;
     }
 
-    private void perceive(ServerLevel level, long now) {
+    private void perceive(ServerLevel level, LegionConduct soldier, long now) {
         FluctlightState rs = Cortex.of(rider).state();
         FluctlightState ms = Cortex.of(mount).state();
         percept.clear();
@@ -178,6 +191,8 @@ public final class RidingDirector {
         percept.riderFoeIsVanilla = riderFoe == null;
         if (riderFoe == null && rider.getTarget() != null && rider.getTarget().isAlive() && rider.getTarget() != mountFoe) {
             riderFoe = rider.getTarget();
+            // Whom a soldier fights is its own affair: the horse is asked, and not left to do as vanilla would
+            percept.riderFoeIsVanilla = soldier == null || !soldier.meansIt(riderFoe, now);
         }
         percept.riderHasFoe = riderFoe != null;
         percept.mountHasFoe = mountFoe != null;
@@ -205,6 +220,11 @@ public final class RidingDirector {
         if (mount == null) {
             return;
         }
+        LegionConduct soldier = act.fights() ? LegionConduct.of(rider) : null;
+        if (soldier != null) {
+            ride(level, soldier, act == DyadAct.FIGHT_FOR_MOUNT ? mountFoe : riderFoe, now);
+            return;
+        }
         switch (act) {
             case FIGHT_FOR_RIDER -> fight(riderFoe, Cortex.of(rider), now);
             case FIGHT_FOR_MOUNT -> fight(mountFoe, Cortex.of(mount), now);
@@ -213,6 +233,24 @@ public final class RidingDirector {
             case BUCK_OFF -> buckOff(level, now);
             case LEAVE -> {
             }
+        }
+    }
+
+    /** A lancer. Once the visor is down the pair rides on to the other side, whether the enemy is still there or not. */
+    private void ride(ServerLevel level, LegionConduct soldier, LivingEntity foe, long now) {
+        BodyController body = BodyController.of(rider);
+        if (soldier.isFoe(foe)) {
+            body.engage(foe);
+            boolean guards = act == DyadAct.FIGHT_FOR_RIDER && Cortex.of(rider).foeAtHeart(level, now) == foe
+                    && Cortex.of(rider).state().command() == IntentCommand.PROTECT_ALLY;
+            body.combat().attack(foe, foe.position(), 1.1, PathLane.COMPANION,
+                    guards ? CombatActuator.Purpose.GUARD : CombatActuator.Purpose.NONE, now);
+        } else if (soldier.isCharging()) {
+            soldier.rideOn(level, now);
+        } else {
+            thinkAt = 0L;
+            body.combat().standDown();
+            body.halt();
         }
     }
 

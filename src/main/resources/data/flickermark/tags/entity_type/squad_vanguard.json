@@ -1,6 +1,9 @@
 {
   "values": [
     "minecraft:vindicator",
-    "minecraft:ravager"
+    "minecraft:ravager",
+    "flickermark:obsidian_vanguard",
+    "flickermark:vigil_shield",
+    "flickermark:irongate_halberdier"
   ]
 }

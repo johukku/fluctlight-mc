@@ -1,5 +1,7 @@
 package com.fluctlight.mc.ai.body;
 
+import com.fluctlight.mc.entity.legion.RetainerEntity;
+import com.fluctlight.mc.entity.legion.WarhorseEntity;
 import com.fluctlight.mc.mixin.FollowOwnerGoalAccessor;
 import com.fluctlight.mc.mixin.PanicGoalAccessor;
 import com.fluctlight.mc.mixin.RandomStrollGoalAccessor;
@@ -51,11 +53,13 @@ final class BodyTraits {
     /**
      * Walking animals, pets, golems and villagers. Enemies keep the v0.3 interruptions (their combat is
      * tuned vanilla gameplay); flying, swimming, climbing and lava-walking bodies are left alone, as is any
-     * species with its own navigation.
+     * species with its own navigation. Soldiers and their horses fight by a drill of their own.
      */
     static boolean supports(Mob mob) {
         return mob instanceof PathfinderMob
                 && !(mob instanceof Enemy)
+                && !(mob instanceof RetainerEntity)
+                && !(mob instanceof WarhorseEntity)
                 && !(mob instanceof FlyingAnimal)
                 && !(mob instanceof FlyingMob)
                 && !(mob instanceof WaterAnimal)

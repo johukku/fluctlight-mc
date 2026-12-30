@@ -1,0 +1,8 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {"particle": "flickermark:item/vigil_shield_in_hand"},
+  "base": {"parent": "flickermark:item/vigil_shield_in_hand"},
+  "perspectives": {"gui": {"parent": "minecraft:item/generated", "textures": {"layer0": "flickermark:item/vigil_shield"}}},
+  "overrides": [{"predicate": {"minecraft:blocking": 1.0}, "model": "flickermark:item/vigil_shield_blocking"}]
+}

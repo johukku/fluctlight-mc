@@ -13,9 +13,12 @@ import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.core.mind.Waypoint;
 import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.core.social.HerdTactics;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.fluctlight.mc.mixin.AbstractSkeletonInvoker;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import com.fluctlight.mc.society.Ecology;
+import com.fluctlight.mc.society.LegionConduct;
+import com.fluctlight.mc.society.RealmTreaties;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -184,6 +187,10 @@ public final class CombatActuator {
             return other;
         }
         ServerLevel level = (ServerLevel) mob.level();
+        LegionConduct soldier = LegionConduct.of(mob);
+        if (soldier != null) {
+            return soldier.lead(level, foe, at, speed, purpose, now); // has a drill of its own
+        }
         Kit kit = Kit.of(mob, body);
         if (isDistracted(now)) {
             if (kit == Kit.MELEE) {
@@ -322,7 +329,7 @@ public final class CombatActuator {
 
     /** Neither strikes nor shoots until then. */
     void distract(long until) {
-        distractedUntil = until;
+        distractedUntil = Math.max(distractedUntil, until);
     }
 
     public boolean isDistracted(long now) {
@@ -738,6 +745,11 @@ public final class CombatActuator {
         };
     }
 
+    /** Whether no shot of its own may endanger this one. */
+    public boolean spares(LivingEntity e) {
+        return isSpared(e);
+    }
+
     /** Friends, the one to protect, the village of a golem, and those whom the animal below the shooter holds dear. */
     private boolean isSpared(LivingEntity e) {
         FluctlightState s = Cortex.of(mob).state();
@@ -747,6 +759,7 @@ public final class CombatActuator {
                 || (e instanceof Mob mate && s.allegiance.sharesGroupWith(Cortex.of(mate).state().allegiance))
                 || Ecology.isWardOf(mob, e)
                 || Ecology.fightsBeside(mob, e)
+                || mob instanceof RetainerEntity && RealmTreaties.isSpared(mob, e)
                 || (s.command() == IntentCommand.PROTECT_ALLY && s.targetUuidMost == most && s.targetUuidLeast == least)
                 || (mob.getControlledVehicle() instanceof Mob mount
                         && Cortex.of(mount).state().getLambda(most, least) >= DyadPolicy.GUARDED);

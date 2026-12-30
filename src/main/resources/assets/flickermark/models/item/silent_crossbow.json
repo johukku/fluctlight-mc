@@ -1,0 +1,14 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {"particle": "flickermark:item/silent_crossbow_in_hand"},
+  "base": {"parent": "flickermark:item/silent_crossbow_in_hand"},
+  "perspectives": {"gui": {"parent": "minecraft:item/generated", "textures": {"layer0": "flickermark:item/silent_crossbow"}}},
+  "overrides": [
+    {"predicate": {"minecraft:pulling": 1.0}, "model": "flickermark:item/silent_crossbow_pulling_0"},
+    {"predicate": {"minecraft:pulling": 1.0, "minecraft:pull": 0.58}, "model": "flickermark:item/silent_crossbow_pulling_1"},
+    {"predicate": {"minecraft:pulling": 1.0, "minecraft:pull": 1.0}, "model": "flickermark:item/silent_crossbow_pulling_2"},
+    {"predicate": {"minecraft:charged": 1.0}, "model": "flickermark:item/silent_crossbow_arrow"},
+    {"predicate": {"minecraft:charged": 1.0, "minecraft:firework": 1.0}, "model": "flickermark:item/silent_crossbow_firework"}
+  ]
+}

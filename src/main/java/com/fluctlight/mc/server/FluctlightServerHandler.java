@@ -14,6 +14,12 @@ import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.network.FluctlightSyncPayload;
 import com.fluctlight.mc.network.RewriteEffectPayload;
 import com.fluctlight.mc.entity.TossedItem;
+import com.fluctlight.mc.core.legion.NationId;
+import com.fluctlight.mc.core.legion.TreatyLedger;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
+import com.fluctlight.mc.entity.legion.WarhorseEntity;
+import com.fluctlight.mc.society.LegionConduct;
+import com.fluctlight.mc.society.RealmTreaties;
 import com.fluctlight.mc.society.Ecology;
 import com.fluctlight.mc.society.MonsterConduct;
 import com.fluctlight.mc.society.VillageToss;
@@ -692,6 +698,17 @@ public final class FluctlightServerHandler {
             mWarm = species.warmth();
             mCur = species.curiosity();
             mWill = species.will();
+        } else if (mob instanceof RetainerEntity soldier) {
+            boolean black = soldier.nation() == NationId.ORDVARG;
+            mBold = black ? 0.70f : 0.65f;
+            mWarm = black ? 0.35f : 0.60f;
+            mCur = black ? 0.15f : 0.20f;
+            mWill = black ? 0.70f : 0.65f;
+        } else if (mob instanceof WarhorseEntity) {
+            mBold = 0.60f;
+            mWarm = 0.60f;
+            mCur = 0.20f;
+            mWill = 0.60f;
         } else if (mob instanceof AbstractVillager) {
             mBold = 0.30f;
             mWarm = 0.50f;
@@ -860,15 +877,27 @@ public final class FluctlightServerHandler {
         }
         if (best <= LOD0_SQ) return 0;
         if (best <= LOD1_SQ) return 1;
+        if (LegionConduct.isInBattle(level, mob, best, level.getGameTime())) {
+            return best <= LOD2_SQ ? 1 : 2; // a battle on the horizon does not stand still
+        }
         if (best <= LOD2_SQ) return 2;
         return 3;
     }
 
     public static float baselineLambda(Mob self, LivingEntity other) {
+        if (isOfRealm(self) && isOfRealm(other)) {
+            NationId own = RealmTreaties.nationOf(self);
+            NationId theirs = RealmTreaties.nationOf(other);
+            return own == theirs ? 0.20f : RealmTreaties.ledger().between(own, theirs) == TreatyLedger.Stance.WAR ? -0.20f : 0.0f;
+        }
         if (self.getType() == other.getType()) {
             return 0.20f;
         }
         return 0.0f;
+    }
+
+    private static boolean isOfRealm(LivingEntity e) {
+        return e instanceof RetainerEntity || e instanceof WarhorseEntity;
     }
 
     private static float estimateOtherDeficit(LivingEntity other) {

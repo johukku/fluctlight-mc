@@ -1,0 +1,74 @@
+package com.fluctlight.mc.society;
+
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * What the soldiers of one world have in common: where a battle is going on, who is charging, and the line of each
+ * squad. Everyone enters themselves; nothing here searches the world, and nothing is saved.
+ */
+final class LegionField {
+    private static final Map<ResourceKey<Level>, LegionField> WORLDS = new HashMap<>();
+
+    private final ServerLevel level;
+    private final BattleLease battles = new BattleLease();
+    private final List<LegionConduct> chargers = new ArrayList<>();
+    private final Map<UUID, LegionLine> lines = new HashMap<>();
+    private long sweepAt;
+
+    private LegionField(ServerLevel level) {
+        this.level = level;
+    }
+
+    static LegionField of(ServerLevel level) {
+        LegionField field = WORLDS.get(level.dimension());
+        if (field == null || field.level != level) {
+            field = new LegionField(level);
+            WORLDS.put(level.dimension(), field);
+        }
+        return field;
+    }
+
+    static void clearLevel(ResourceKey<Level> dimension) {
+        WORLDS.remove(dimension);
+    }
+
+    static void clearAll() {
+        WORLDS.clear();
+    }
+
+    BattleLease battles() {
+        return battles;
+    }
+
+    /** From now on others hear the hooves. */
+    void rideOut(LegionConduct rider) {
+        if (!chargers.contains(rider)) {
+            chargers.add(rider);
+        }
+    }
+
+    /** Those in the middle of a charge. A handful at most: whoever stands in their way looks through it every tick. */
+    List<LegionConduct> chargers() {
+        if (!chargers.isEmpty()) {
+            chargers.removeIf(c -> !c.isCharging());
+        }
+        return chargers;
+    }
+
+    /** The line of the squad with this id. */
+    LegionLine lineOf(long most, long least, long now) {
+        if (now >= sweepAt) {
+            sweepAt = now + 200L;
+            lines.values().removeIf(line -> line.isDeserted(now));
+        }
+        return lines.computeIfAbsent(new UUID(most, least), id -> new LegionLine(now));
+    }
+}
