@@ -73,6 +73,7 @@ public final class SocietyDirector {
     private final List<Glance> glances = new ArrayList<>();
     private final List<Call> calls = new ArrayList<>();
     private final List<LivingEntity> buffer = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+    private final List<LivingEntity> afar = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
     private final List<Collective> order = new ArrayList<>();
     private final List<Muster> musters = new ArrayList<>();
     private final Morale.Scene scene = new Morale.Scene();
@@ -259,7 +260,13 @@ public final class SocietyDirector {
             life.echo().lookAround(this, around, now);
         }
         if (life.conduct() != null) {
-            life.conduct().lookAround(around, now);
+            double reach = life.conduct().reach();
+            if (reach > WITNESS_RADIUS && grid != null) {
+                grid.queryNearby(mob, reach, afar);
+                life.conduct().lookAround(afar, now);
+            } else {
+                life.conduct().lookAround(around, now);
+            }
         }
     }
 
@@ -295,6 +302,53 @@ public final class SocietyDirector {
     private Collective join(Mob mob, FluctlightState s, Collective group, long now) {
         s.allegiance.join(group.idMost, group.idLeast, group.kind, mob.isBaby() ? Allegiance.BORN_INTO : Allegiance.NEWCOMER);
         return group;
+    }
+
+    /** Founds a group of a kind that does not form by itself, and leads it from now on. */
+    Collective found(Mob mob, FluctlightState s, CollectiveKind kind, long now) {
+        leave(mob, s);
+        UUID id = new UUID(rng.nextLong(), rng.nextLong());
+        Collective founded = new Collective(id.getMostSignificantBits(), id.getLeastSignificantBits(), kind);
+        groups.put(id, founded);
+        join(mob, s, founded, now);
+        keep(mob, s, true, now);
+        return founded;
+    }
+
+    /** Follows someone into the group they lead, if there is room. */
+    boolean enlist(Mob mob, FluctlightState s, Mob leader, float regard, long now) {
+        Allegiance theirs = heart(leader).allegiance;
+        Collective group = theirs.belongs() ? revive(theirs, now) : null;
+        UUID own = mob.getUUID();
+        if (group == null || group.isBroken() || group.isFull() && !group.contains(own.getMostSignificantBits(), own.getLeastSignificantBits())) {
+            return false;
+        }
+        if (!s.allegiance.sharesGroupWith(theirs)) {
+            leave(mob, s);
+            join(mob, s, group, now);
+        }
+        UUID id = leader.getUUID();
+        s.allegiance.follow(id.getMostSignificantBits(), id.getLeastSignificantBits());
+        if (s.findSlot(id.getMostSignificantBits(), id.getLeastSignificantBits()) < 0
+                || Math.abs(s.getLambda(id.getMostSignificantBits(), id.getLeastSignificantBits())) < Math.abs(regard)) {
+            s.forceSetLambda(id.getMostSignificantBits(), id.getLeastSignificantBits(), regard, regard);
+        }
+        keep(mob, s, false, now);
+        return true;
+    }
+
+    /** A member of a founded group says that it is still there. */
+    void keep(Mob mob, FluctlightState s, boolean leads, long now) {
+        Collective group = revive(s.allegiance, now);
+        UUID id = mob.getUUID();
+        if (!group.report(id.getMostSignificantBits(), id.getLeastSignificantBits(), s, !mob.isBaby(), now)) {
+            leave(mob, s);
+            return;
+        }
+        if (leads && !group.isLeader(id.getMostSignificantBits(), id.getLeastSignificantBits())) {
+            group.setLeader(id.getMostSignificantBits(), id.getLeastSignificantBits());
+        }
+        s.allegiance.role = leads ? CollectiveRole.LEADER : CollectiveRole.FOLLOWER;
     }
 
     void leave(Mob mob, FluctlightState s) {
@@ -356,6 +410,15 @@ public final class SocietyDirector {
         }
     }
 
+    /** Who is within this distance, the nearest first. */
+    List<LivingEntity> around(LivingEntity who, double radius) {
+        List<LivingEntity> near = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
+        if (grid != null) {
+            grid.queryNearby(who, radius, near);
+        }
+        return near;
+    }
+
     /** Members of the same group within this distance, the nearest first. */
     void forMates(Mob mob, double radius, int max, Consumer<Mob> action) {
         if (grid == null) {
@@ -380,7 +443,8 @@ public final class SocietyDirector {
         UUID id = dead.getUUID();
         Allegiance theirs = dead instanceof Mob m ? heart(m).allegiance : null;
         List<LivingEntity> near = new ArrayList<>(SpatialMobGrid.MAX_CANDIDATES);
-        grid.queryNearby(dead, WITNESS_RADIUS, near);
+        MonsterConduct own = dead instanceof Mob m ? life(m).conduct() : null;
+        grid.queryNearby(dead, own != null ? Math.max(WITNESS_RADIUS, own.reach()) : WITNESS_RADIUS, near);
         for (int i = 0; i < near.size(); i++) {
             if (!(near.get(i) instanceof Mob witness) || witness == dead || witness == killer) {
                 continue;
@@ -388,7 +452,8 @@ public final class SocietyDirector {
             FluctlightState s = heart(witness);
             boolean comrade = theirs != null && s.allegiance.belongs() && s.allegiance.sharesGroupWith(theirs);
             boolean dear = s.getLambda(id.getMostSignificantBits(), id.getLeastSignificantBits()) >= DEAR;
-            if (comrade || dear) {
+            boolean kin = own != null && life(witness).conduct() != null && life(witness).conduct().mourns((Mob) dead);
+            if (comrade || dear || kin) {
                 glance(witness, dead, now + DEATH_VISIBLE, () -> life(witness).sawDeath(this, dead, killer, level.getGameTime()));
             }
         }

@@ -10,8 +10,12 @@
     "NearestAttackableTargetGoalAccessor",
     "MobBrainMixin",
     "PanicGoalAccessor",
+    "PhantomAccessor",
+    "PhantomStrategyAccessor",
+    "PufferfishAccessor",
     "RandomStrollGoalAccessor",
     "SlimeMoveControlAccessor",
+    "SquidInvoker",
     "TamableAnimalMixin",
     "WallClimberNavigationAccessor",
     "WrappedGoalMixin"

@@ -17,6 +17,7 @@ import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.Sighting;
 import com.fluctlight.mc.core.mind.TacticalMind;
 import com.fluctlight.mc.core.mind.Waypoint;
+import com.fluctlight.mc.society.DreadSense;
 import com.fluctlight.mc.society.MonsterConduct;
 import com.fluctlight.mc.society.SquadConduct;
 import net.minecraft.server.level.ServerLevel;
@@ -26,7 +27,10 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ambient.AmbientCreature;
+import net.minecraft.world.entity.animal.Squid;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Phantom;
 import net.minecraft.world.entity.monster.SpellcasterIllager;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.phys.Vec3;
@@ -71,8 +75,8 @@ public class FluctlightOverrideGoal extends Goal {
             return false;
         }
         FluctlightState s = mob.getData(FluctlightAttachments.FLUCTLIGHT);
-        if (!s.initialized || mob instanceof Vex) {
-            return false; // a vex has no legs to lead; whom it goes for is chosen elsewhere (VexBond)
+        if (!s.initialized || mob instanceof Vex || mob instanceof Phantom || mob instanceof AmbientCreature || mob instanceof Squid) {
+            return false; // no legs to lead, and no path to follow: see VexBond and WildConduct
         }
         // One writer per body: the cortex, or the Brain, or this goal. Reflexes always belong to vanilla.
         Cortex cortex = Cortex.of(mob);
@@ -114,7 +118,7 @@ public class FluctlightOverrideGoal extends Goal {
         }
         // Asked first, because both keep their own memory of the enemy
         MonsterConduct conduct = cortex.society().conduct();
-        return cortex.society().squad().wants(level, s, gameTime) | (conduct != null && conduct.wants(level, s, gameTime))
+        return cortex.society().dread().makesRoom(gameTime) | cortex.society().squad().wants(level, s, gameTime) | (conduct != null && conduct.wants(level, s, gameTime))
                 | hasActionableIntent(s, gameTime);
     }
 
@@ -132,7 +136,7 @@ public class FluctlightOverrideGoal extends Goal {
             return false;
         }
         MonsterConduct conduct = Cortex.of(mob).society().conduct();
-        if (conduct != null && !isOwnConcern(cmd) && conduct.isBusy(s)) {
+        if (conduct != null && (conduct.isSteering(gameTime) || !isOwnConcern(cmd) && conduct.isBusy(s))) {
             return false;
         }
         if (mob instanceof TamableAnimal pet && pet.isTame()) {
@@ -212,6 +216,11 @@ public class FluctlightOverrideGoal extends Goal {
             return;
         }
 
+        DreadSense dread = Cortex.of(mob).society().dread();
+        if (dread.makesRoom(gameTime)) {
+            dread.step(gameTime);
+            return;
+        }
         boolean actionable = hasActionableIntent(s, gameTime);
         SquadConduct squad = Cortex.of(mob).society().squad();
         if (!(actionable && isOwnConcern(s.command())) && squad.wants(level, s, gameTime)) {

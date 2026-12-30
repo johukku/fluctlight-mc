@@ -44,6 +44,7 @@
 
   "entity.fluctlight.tossed_item": "Tossed Item",
   "fact.fluctlight.lent_a_hand": "Day %d: Lent %s a hand",
+  "fact.fluctlight.fought_side_by_side": "Day %d: Fought side by side with %s",
   "fact.fluctlight.none": "No notable memory",
   "fact.fluctlight.healed_wound": "Day %d: Tended wounds (%s)",
   "fact.fluctlight.returned_rescue": "Day %d: Turned back to shield %s and got hurt",
@@ -87,6 +88,7 @@
   "hud.fluctlight.social.kind.squad": "Squad",
   "hud.fluctlight.social.kind.settlement": "Settlement",
   "hud.fluctlight.social.kind.legion": "Legion",
+  "hud.fluctlight.social.kind.garrison": "Garrison",
   "hud.fluctlight.social.role.leader": "Leader",
   "hud.fluctlight.social.role.sentinel": "Sentinel",
   "hud.fluctlight.social.role.vanguard": "Vanguard",
@@ -116,5 +118,13 @@
   "subtitles.fluctlight.society.horde.groan": "Zombie groans to the others",
   "subtitles.fluctlight.society.archers.rattle": "Skeleton rattles to the others",
   "subtitles.fluctlight.society.spider.skitter": "Something skitters",
-  "subtitles.fluctlight.society.silverfish.alarm": "Silverfish raises the nest"
+  "subtitles.fluctlight.society.silverfish.alarm": "Silverfish raises the nest",
+  "subtitles.fluctlight.society.hive.alarm": "Bee calls the hive",
+  "subtitles.fluctlight.society.parrot.warning": "Parrot chirps a warning",
+  "subtitles.fluctlight.society.allay.comfort": "Allay hums softly",
+  "subtitles.fluctlight.society.pod.call": "Dolphin calls the pod",
+  "subtitles.fluctlight.society.frog.warning": "Frog croaks a warning",
+  "subtitles.fluctlight.society.turtle.warning": "Turtle warns the others",
+  "subtitles.fluctlight.society.garrison.vengeance": "Guardian burns with fury",
+  "subtitles.fluctlight.society.garrison.rally": "Guardian regroups"
 }

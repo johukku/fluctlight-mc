@@ -14,6 +14,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.Vec3;
 
@@ -31,8 +32,12 @@ public final class BrainIntentHooks {
     public static void afterBrain(ServerLevel level, Mob mob) {
         drive(level, mob);
         Cortex cortex = Cortex.of(mob);
-        if (cortex.society().conduct() != null && !cortex.mustYieldBody(IntentCommand.VANILLA_DEFAULT)) {
-            cortex.society().conduct().afterGoals(level, level.getGameTime());
+        if (cortex.society().conduct() != null) {
+            if (cortex.mustYieldBody(IntentCommand.VANILLA_DEFAULT)) {
+                cortex.society().conduct().whileHeld(level, level.getGameTime());
+            } else {
+                cortex.society().conduct().afterGoals(level, level.getGameTime());
+            }
         }
         cortex.finish(level, level.getGameTime());
     }
@@ -46,8 +51,8 @@ public final class BrainIntentHooks {
         MobEmergenceHooks.ensureEnderManProfileAndTruce(mob, s);
 
         Cortex cortex = Cortex.of(mob);
-        if (!cortex.body().isBrainDriven()) {
-            return;
+        if (!cortex.body().isBrainDriven() || mob instanceof Warden) {
+            return; // not one word to the Brain of a warden, whatever its heart may say
         }
         long now = level.getGameTime();
         if (cortex.governs()) {
@@ -55,6 +60,13 @@ public final class BrainIntentHooks {
             return;
         }
         IntentCommand cmd = s.command();
+        if (!cortex.mustYieldBody(IntentCommand.VANILLA_DEFAULT) && cortex.society().dread().makesRoom(now)) {
+            cortex.society().dread().step(now);
+            return;
+        }
+        if (cortex.society().conduct() != null && cortex.society().conduct().isSteering(now)) {
+            return; // it has something of its own to do
+        }
         if (cmd == IntentCommand.VANILLA_DEFAULT || s.isCommandExpired(now) || cortex.mustYieldBody(cmd)) {
             // Nothing to say, or trade, work, restocking, sleep, danger...: only our own memories are cleared
             cortex.body().release();

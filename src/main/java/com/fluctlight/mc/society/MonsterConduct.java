@@ -81,7 +81,12 @@ public abstract class MonsterConduct {
         if (type == EntityType.SILVERFISH) {
             return new SilverfishConduct(mob);
         }
-        return mob instanceof Breeze breeze ? new BreezeConduct(breeze) : null;
+        if (mob instanceof Breeze breeze) {
+            return new BreezeConduct(breeze);
+        }
+        MonsterConduct wild = SkyConduct.of(mob);
+        wild = wild != null ? wild : AquaticConduct.of(mob);
+        return wild != null ? wild : MonumentAndDeepConduct.of(mob);
     }
 
     // ---- What each kind has to say --------------------------------------------------------------------
@@ -122,6 +127,55 @@ public abstract class MonsterConduct {
     public void afterGoals(ServerLevel level, long now) {
     }
 
+    /** Head only, instead of {@link #afterGoals}: something else has its body, an order to sit for example. */
+    public void whileHeld(ServerLevel level, long now) {
+    }
+
+    /** Whether it is an affair of war, and stays away where there is to be none. */
+    protected boolean isWarlike() {
+        return true;
+    }
+
+    /** Whether its legs are led from here when it is after someone or has heard something. */
+    protected boolean leadsLegs() {
+        return true;
+    }
+
+    /** One whose legs are not led from here: whether vanilla's own goals keep away from the body for now. */
+    protected boolean claimsBody(ServerLevel level, long now) {
+        return false;
+    }
+
+    /** Whether it is busy with something of its own right now that no passing mood of its heart interrupts. */
+    public boolean isSteering(long now) {
+        return false;
+    }
+
+    /** How far it looks around. More than usual costs a search of its own. */
+    protected double reach() {
+        return 16.0;
+    }
+
+    /** Whether it would take notice of the death of this one, whatever they were to each other. */
+    protected boolean mourns(Mob dead) {
+        return false;
+    }
+
+    /** It saw one of its own die. */
+    protected void sawFall(ServerLevel level, LivingEntity dead, LivingEntity killer, boolean commander, long now) {
+    }
+
+    /** Whom it goes for when something in it wants to go for this one: that one, another, or null for nobody. */
+    protected LivingEntity chooses(LivingEntity wanted, long now) {
+        return wanted;
+    }
+
+    /** Asked before any mob gets a target, whoever chose it. */
+    public static LivingEntity choose(Mob mob, LivingEntity wanted, long now) {
+        MonsterConduct conduct = SocietyDirector.life(mob).conduct();
+        return conduct == null ? wanted : conduct.chooses(wanted, now);
+    }
+
     /** Whether nothing makes it turn back once it is after someone. */
     protected boolean isRelentless() {
         return false;
@@ -131,6 +185,9 @@ public abstract class MonsterConduct {
 
     /** Whether this body has something to do that vanilla would do differently. Asked in every pass. */
     public final boolean wants(ServerLevel level, FluctlightState s, long now) {
+        if (!leadsLegs()) {
+            return !mob.isPassenger() && claimsBody(level, now);
+        }
         if (mob.isPassenger() || mob.isVehicle()) {
             return false; // two on one pair of legs are the business of RidingDirector
         }
@@ -242,9 +299,13 @@ public abstract class MonsterConduct {
             }
             notice(other);
         }
+        endNotice(now);
     }
 
     protected void beginNotice() {
+    }
+
+    protected void endNotice(long now) {
     }
 
     // ---- Together -------------------------------------------------------------------------------------
@@ -298,7 +359,7 @@ public abstract class MonsterConduct {
             return false;
         }
         onCall(level, what, caller, now);
-        if (mob.getTarget() == null && !mob.isPassenger()) {
+        if (leadsLegs() && mob.getTarget() == null && !mob.isPassenger()) {
             Cortex.of(mob).hearken(caller.getX(), caller.getEyeY(), caller.getZ(), false, true, now);
             heard = what;
             heardFrom = caller;

@@ -71,6 +71,7 @@ public final class SocialLife {
     private final VillagerEcho echo;
     private VillageLife village;
     private VillageToss toss;
+    private final DreadSense dread;
     private MonsterConduct conduct;
     private boolean conductKnown;
     private HerdStyle style;
@@ -144,6 +145,7 @@ public final class SocialLife {
         pack = new PackHunt(mob);
         squad = new SquadConduct(mob);
         kin = new KinGuard(mob);
+        dread = new DreadSense(mob);
         vex = mob instanceof Vex v ? new VexBond(v) : null;
         echo = mob instanceof ZombieVillager z ? new VillagerEcho(z) : null;
     }
@@ -160,13 +162,21 @@ public final class SocialLife {
         return kin;
     }
 
-    /** How a monster of the night fights in its own way; null for everyone else, and where there is to be no war. */
+    /**
+     * How one of a kind with ways of its own goes about it; null for everyone else, and for those who only wage war
+     * where there is to be none.
+     */
     public MonsterConduct conduct() {
         if (!conductKnown) {
             conductKnown = true;
             conduct = MonsterConduct.of(mob);
         }
-        return conduct == null || FluctlightConfig.warScale() == FluctlightConfig.WarScale.OFF ? null : conduct;
+        return conduct == null || conduct.isWarlike() && FluctlightConfig.warScale() == FluctlightConfig.WarScale.OFF ? null : conduct;
+    }
+
+    /** What a warden near it does to it. */
+    public DreadSense dread() {
+        return dread;
     }
 
     public VillageToss toss() {
@@ -486,6 +496,9 @@ public final class SocialLife {
         }
         if (vex != null) {
             vex.sawDeath(director, s, dead, killer, now);
+        }
+        if (conduct() != null) {
+            conduct().sawFall((ServerLevel) mob.level(), dead, killer, commander, now);
         }
     }
 

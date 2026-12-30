@@ -128,5 +128,85 @@
         "pitch": 1.5
       }
     ]
+  },
+  "society.hive.alarm": {
+    "subtitle": "subtitles.fluctlight.society.hive.alarm",
+    "sounds": [
+      {
+        "name": "minecraft:entity.bee.sting",
+        "type": "event",
+        "pitch": 0.8
+      }
+    ]
+  },
+  "society.parrot.warning": {
+    "subtitle": "subtitles.fluctlight.society.parrot.warning",
+    "sounds": [
+      {
+        "name": "minecraft:entity.parrot.ambient",
+        "type": "event",
+        "pitch": 1.5
+      }
+    ]
+  },
+  "society.allay.comfort": {
+    "subtitle": "subtitles.fluctlight.society.allay.comfort",
+    "sounds": [
+      {
+        "name": "minecraft:entity.allay.ambient_with_item",
+        "type": "event",
+        "pitch": 1.2
+      }
+    ]
+  },
+  "society.pod.call": {
+    "subtitle": "subtitles.fluctlight.society.pod.call",
+    "sounds": [
+      {
+        "name": "minecraft:entity.dolphin.play",
+        "type": "event",
+        "pitch": 1.1
+      }
+    ]
+  },
+  "society.frog.warning": {
+    "subtitle": "subtitles.fluctlight.society.frog.warning",
+    "sounds": [
+      {
+        "name": "minecraft:entity.frog.ambient",
+        "type": "event",
+        "pitch": 0.75
+      }
+    ]
+  },
+  "society.turtle.warning": {
+    "subtitle": "subtitles.fluctlight.society.turtle.warning",
+    "sounds": [
+      {
+        "name": "minecraft:entity.turtle.ambient_land",
+        "type": "event",
+        "pitch": 0.8
+      }
+    ]
+  },
+  "society.garrison.vengeance": {
+    "subtitle": "subtitles.fluctlight.society.garrison.vengeance",
+    "sounds": [
+      {
+        "name": "minecraft:entity.guardian.ambient",
+        "type": "event",
+        "pitch": 0.6
+      }
+    ]
+  },
+  "society.garrison.rally": {
+    "subtitle": "subtitles.fluctlight.society.garrison.rally",
+    "sounds": [
+      {
+        "name": "minecraft:entity.guardian.ambient",
+        "type": "event",
+        "pitch": 1.3
+      }
+    ]
   }
 }

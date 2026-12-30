@@ -2,6 +2,7 @@ package com.fluctlight.mc.society;
 
 import com.fluctlight.mc.core.social.ArachnidTactics;
 import com.fluctlight.mc.core.social.HordeTactics;
+import com.fluctlight.mc.core.social.SchoolTactics;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 
@@ -18,7 +19,10 @@ final class Muster {
         HORDE(16),
         ARCHERS(6),
         AMBUSH(8),
-        SWARM(16);
+        SWARM(16),
+        /** Those who circle above someone, and those who take someone between them. */
+        WING(8),
+        GARRISON(8);
 
         final int max;
 
@@ -30,6 +34,7 @@ final class Muster {
     private static final long SILENT = 30L;
     private static final long OVER = 200L;
     private static final long RETHINK = 20L;
+    private static final long TURN_SLACK = 3L;
     /** Two archers this far apart hit neither each other nor the same shield. */
     private static final double ARCHERS_APART = Math.toRadians(28.0);
 
@@ -40,6 +45,8 @@ final class Muster {
     private final double[] bearings;
     private final double[] slots;
     private final boolean[] ready;
+    private final long[] turns;
+    private final long[] others;
     private int count;
     private long lastHeard;
     private long solveAt;
@@ -53,6 +60,8 @@ final class Muster {
         bearings = new double[kind.max];
         slots = new double[kind.max];
         ready = new boolean[kind.max];
+        turns = new long[kind.max];
+        others = new long[kind.max];
         lastHeard = now;
     }
 
@@ -86,6 +95,7 @@ final class Muster {
             members[at] = mob;
             slots[at] = bearing;
             ready[at] = false;
+            turns[at] = Long.MIN_VALUE / 2;
             solveAt = now;
         }
         heardAt[at] = now;
@@ -94,7 +104,7 @@ final class Muster {
             dismissTheSilent(now);
             solveAt = now + RETHINK;
             switch (kind) {
-                case HORDE, SWARM -> HordeTactics.surround(bearings, count, slots);
+                case HORDE, SWARM, WING, GARRISON -> HordeTactics.surround(bearings, count, slots);
                 case ARCHERS -> HordeTactics.fan(bearings, count, ARCHERS_APART, slots);
                 case AMBUSH -> ArachnidTactics.ambush(gaze, bearings, count, slots);
             }
@@ -109,6 +119,7 @@ final class Muster {
                 heardAt[kept] = heardAt[i];
                 bearings[kept] = bearings[i];
                 ready[kept] = ready[i];
+                turns[kept] = turns[i];
                 slots[kept++] = slots[i];
             }
         }
@@ -147,6 +158,36 @@ final class Muster {
             all &= ready[i];
         }
         return all;
+    }
+
+    /**
+     * When this one may dive. Whoever has been given a turn keeps it, and the others find a gap beside it.
+     *
+     * @param planned when it would dive by itself
+     */
+    long turn(Mob mob, long planned, long apart) {
+        int at = indexOf(mob);
+        if (at < 0) {
+            return planned;
+        }
+        if (Math.abs(turns[at] - planned) <= TURN_SLACK) {
+            return planned;
+        }
+        int n = 0;
+        for (int i = 0; i < count; i++) {
+            if (i != at) {
+                others[n++] = turns[i];
+            }
+        }
+        turns[at] = SchoolTactics.takeTurn(planned, others, n, apart);
+        return turns[at];
+    }
+
+    void dived(Mob mob, long now) {
+        int at = indexOf(mob);
+        if (at >= 0) {
+            turns[at] = now;
+        }
     }
 
     /** One call for all of them, then silence for a while. */
