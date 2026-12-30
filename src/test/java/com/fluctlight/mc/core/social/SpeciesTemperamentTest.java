@@ -15,11 +15,13 @@ class SpeciesTemperamentTest {
             "armadillo", "wolf", "fox", "ocelot", "cat", "polar_bear");
     private static final List<String> VILLAGE = List.of("villager", "wandering_trader", "iron_golem", "snow_golem", "zombie_villager");
     private static final List<String> ILLAGERS = List.of("pillager", "vindicator", "evoker", "witch", "ravager", "vex", "illusioner");
+    private static final List<String> NIGHT = List.of("zombie", "husk", "drowned", "skeleton", "stray", "bogged", "spider",
+            "cave_spider", "slime", "silverfish", "breeze", "creeper", "enderman");
 
     @Test
     void everySpeciesHasACharacterOfItsOwn() {
         Set<List<Float>> seen = new HashSet<>();
-        List<String> species = Stream.of(LAND_ANIMALS, VILLAGE, ILLAGERS).flatMap(List::stream).toList();
+        List<String> species = Stream.of(LAND_ANIMALS, VILLAGE, ILLAGERS, NIGHT).flatMap(List::stream).toList();
         for (String name : species) {
             SpeciesTemperament t = SpeciesTemperament.of(name);
             assertNotNull(t, name);
@@ -30,7 +32,7 @@ class SpeciesTemperamentTest {
             assertTrue(seen.add(List.of(t.boldness(), t.warmth(), t.curiosity(), t.will())), name + " is like another");
         }
         assertEquals(species.size(), SpeciesTemperament.all().size());
-        assertNull(SpeciesTemperament.of("creeper"));
+        assertNull(SpeciesTemperament.of("ghast"));
     }
 
     @Test
@@ -64,6 +66,30 @@ class SpeciesTemperamentTest {
         expect("ravager", 0.92f, 0.12f, 0.14f, 0.88f);
         expect("vex", 0.78f, 0.10f, 0.48f, 0.32f);
         expect("illusioner", 0.56f, 0.22f, 0.64f, 0.78f);
+    }
+
+    @Test
+    void theNightIsAsTheSpecificationSays() {
+        expect("zombie", 0.72f, 0.10f, 0.20f, 0.42f);
+        expect("husk", 0.80f, 0.08f, 0.18f, 0.68f);
+        expect("drowned", 0.68f, 0.12f, 0.30f, 0.56f);
+        expect("skeleton", 0.58f, 0.14f, 0.36f, 0.60f);
+        expect("stray", 0.54f, 0.10f, 0.42f, 0.72f);
+        expect("bogged", 0.50f, 0.12f, 0.46f, 0.64f);
+        expect("spider", 0.66f, 0.12f, 0.54f, 0.52f);
+        expect("cave_spider", 0.74f, 0.10f, 0.58f, 0.48f);
+        expect("slime", 0.60f, 0.38f, 0.72f, 0.26f);
+        expect("silverfish", 0.44f, 0.18f, 0.48f, 0.34f);
+        expect("breeze", 0.76f, 0.18f, 0.90f, 0.75f);
+        expect("creeper", 0.35f, 0.45f, 0.70f, 0.35f);
+        expect("enderman", 0.50f, 0.30f, 0.90f, 0.70f);
+    }
+
+    @Test
+    void ofEachKindTheOneFromTheHarsherLandHasTheStrongerWill() {
+        assertTrue(SpeciesTemperament.of("husk").will() > SpeciesTemperament.of("drowned").will());
+        assertTrue(SpeciesTemperament.of("drowned").will() > SpeciesTemperament.of("zombie").will());
+        assertTrue(SpeciesTemperament.of("stray").will() > SpeciesTemperament.of("skeleton").will());
     }
 
     @Test

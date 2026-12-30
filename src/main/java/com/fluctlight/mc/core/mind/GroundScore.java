@@ -5,6 +5,8 @@ public final class GroundScore {
     public enum Taste {
         /** Out of the enemy's sight, rather in the light than in a dark hole. */
         HIDE,
+        /** Out of the enemy's sight, and the darker and narrower the better: what lives in the dark creeps back into it. */
+        CREEP_AWAY,
         /** Sees the enemy, and from a little above. */
         SHOOT,
         /** Where whoever wants to pass has to pass. */
@@ -34,6 +36,7 @@ public final class GroundScore {
         float bright = Math.max(0, Math.min(15, light)) / 15.0f;
         float worth = switch (taste) {
             case HIDE -> (covered ? 1.0f : 0.0f) + 0.25f * bright - (gap ? 0.10f : 0.0f);
+            case CREEP_AWAY -> (covered ? 1.0f : 0.0f) + 0.35f * (1.0f - bright) + (gap ? 0.15f : 0.0f);
             case SHOOT -> (covered ? 0.0f : 0.5f) + 0.6f * height(rise);
             case BLOCK -> (gap ? 1.0f : 0.0f) + (covered ? 0.0f : 0.2f);
             case LOOK_OUT -> (covered ? 0.0f : 0.4f) + 0.6f * height(rise) + 0.15f * bright;
