@@ -10,7 +10,8 @@ import java.util.Map;
 /**
  * Bodies, plates and arms of the white lamps, hung on the bones of {@link LegionRig}. Three shapes that can be told
  * apart from far away: the lancer is all wings, plume and streaming cloak; the vigil shield is a bare head above a
- * tall drop of white wood; the bell archer is a pointed hood with a lamp swaying over it.
+ * tall drop of white wood; the bell archer is a pointed hood with a lamp swaying over it. The standard-bearer, wherever
+ * the banner itself may be, is an open face under a golden fan.
  *
  * <p>Plates lie over what they protect like shells: each one is a little larger than the one below it, never the same
  * size, so that no two faces fight for the same place.
@@ -32,6 +33,7 @@ final class CandelisKit {
         switch (c) {
             case VIGIL_SHIELD -> kit.vigilShield();
             case BELL_ARCHER -> kit.bellArcher();
+            case STANDARD_BEARER -> kit.standardBearer();
             default -> kit.lancer();
         }
     }
@@ -297,6 +299,49 @@ final class CandelisKit {
         }
         PartDefinition arrow = on("hand_r", "arrow", LegionRig.TIPPED, box(-0.5f, -13.0f, -0.5f, 1, 13, 1, -0.3f, 0.0f, -0.3f));
         arrow.addOrReplaceChild("head", box(-0.5f, -14.5f, -0.5f, 1, 2, 1, -0.1f), PartPose.ZERO);
+    }
+
+    // ---- The standard-bearer --------------------------------------------------------------------------
+
+    /**
+     * Whoever carries the banner has no hand left for a visor, and has to be known by everybody: so the helmet stays
+     * open, and across it stands a fan of white horsehair and gold.
+     */
+    private void standardBearer() {
+        cloak(6, new int[]{3, 3, 3, 4, 0}, 4);
+        faces();
+        on("head", "skull", PartPose.ZERO, box(-3.5f, -8.2f, -3.5f, 7, 4, 7, 0.22f));
+        on("head", "nape", PartPose.ZERO, box(-3.5f, -4.1f, -0.8f, 7, 5, 5, 0.17f, 0.15f, 0.0f));
+        on("head", "flap_r", PartPose.ZERO, box(-4.0f, -4.4f, -2.7f, 1, 4, 2, -0.05f, 0.1f, 0.1f));
+        on("head", "flap_l", PartPose.ZERO, again(skin.mark(), 3.0f, -4.4f, -2.7f, 1, 4, 2, -0.05f, 0.1f, 0.1f, true));
+        on("head", "stem", PartPose.ZERO, box(-1.0f, -9.4f, -1.0f, 2, 1, 2, 0.1f));
+        // Twice the texels, so that the outer edge can be round
+        on("head", "fan", PartPose.ZERO, box(-13.0f, -20.4f, -0.5f, 26, 16, 1, -6.5f, -4.0f, -0.3f));
+        // Seen from the side the fan would be a line; this is the thick of it
+        on("head", "brush", PartPose.ZERO, box(-1.0f, -14.0f, -1.5f, 2, 6, 3, -0.3f, 0.0f, -0.2f));
+
+        on("chest", "coat", PartPose.ZERO, box(-4.0f, -11.0f, -2.5f, 8, 11, 5, 0.1f));
+        on("chest", "gorget", PartPose.ZERO, box(-2.5f, -12.6f, -2.5f, 5, 2, 5, 0.75f, 0.1f, 0.7f));
+        // A short cape over both shoulders, with the harness coming out below it
+        on("chest", "capelet", PartPose.ZERO, box(-5.0f, -11.6f, -3.0f, 10, 4, 6, 0.15f, 0.1f, 0.2f));
+        on("chest", "emblem", PartPose.offset(0.0f, -9.6f, -3.5f), box(-1.0f, -1.5f, -0.5f, 2, 3, 1, 0.1f));
+        on("chest", "strap_a", PartPose.offsetAndRotation(0.4f, -3.8f, -2.75f, 0.0f, 0.0f, 0.72f), box(-0.5f, -5.0f, -0.5f, 1, 10, 1, 0.1f, 0.0f, -0.25f));
+        on("chest", "strap_b", PartPose.offsetAndRotation(-3.1f, -4.6f, -2.80f, 0.0f, 0.0f, -0.08f), again(skin.mark(), -0.5f, -5.0f, -0.5f, 1, 10, 1, 0.08f, -0.6f, -0.25f, false));
+        on("hips", "belt", PartPose.ZERO, box(-4, -2.4f, -2.5f, 8, 2, 5, 0.32f));
+        // The cup that takes the weight of the pole
+        on("hips", "cup", PartPose.offset(-2.9f, -0.2f, -4.4f), box(-1.5f, -1.5f, -1.5f, 3, 3, 3, -0.1f));
+        lantern(bones.get("hips"), "lamp", PartPose.offsetAndRotation(3.0f, -1.5f, -4.4f, 0.0f, 0.35f, 0.0f));
+        for (int side = -1; side <= 1; side += 2) {
+            plateArm(side);
+            lightLeg(side);
+            String s = side < 0 ? "_r" : "_l";
+            dome = sided("pauldron" + s, "cape", PartPose.offsetAndRotation(0.1f * side, 0.5f, 0.0f, 0.0f, 0.0f, 0.26f * side), dome, side > 0, -2.0f, -1.5f, -2.5f, 4, 4, 5, 0.12f);
+            tasset = sided("tasset" + s, "side", PartPose.offsetAndRotation(0.1f * side, 0.0f, 0.0f, 0.0f, 0.0f, -0.09f * side), tasset, side > 0, -0.5f, 0.0f, -2.5f, 1, 10, 5, -0.1f, 0.0f, 0.1f);
+        }
+        skirt(10);
+        longsword(false);
+        on("hand_r", "weapon", LegionRig.TIPPED, CubeListBuilder.create());
+        swordParts(bones.get("hand_r").getChild("weapon"));
     }
 
     // ---- What they share ------------------------------------------------------------------------------

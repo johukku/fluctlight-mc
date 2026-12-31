@@ -209,7 +209,7 @@ public final class SquadConduct {
             scene.commanderLambda = s.getLambda(a.commanderMost, a.commanderLeast);
             scene.commanderNear = !a.commanderLost && captain.knownWithin(now, 100L) && mob.distanceToSqr(captain.x, captain.y, captain.z) < 256.0;
         }
-        scene.atRally = atRally;
+        scene.atRally = atRally || WarBanners.isNear(mob);
     }
 
     /** It saw one of its squad fall. If it also sees who did it, it will know them. */
@@ -284,7 +284,7 @@ public final class SquadConduct {
             // Someone leads again. That soothes, but whether they are liked is for later days to tell
             s.allegiance.grief *= 0.7f;
             SocietyDirector.of((ServerLevel) mob.level()).glance(mob, caller, now + 40L, () -> follow(s, caller));
-        } else if (OrderGate.obeys(s, s.getLambda(most, least), 0.0f)) {
+        } else if (heeds(s, s.getLambda(most, least), what.seq, now)) {
             musterX = what.x;
             musterY = what.y;
             musterZ = what.z;
@@ -292,9 +292,24 @@ public final class SquadConduct {
         }
     }
 
+    /** Whether it comes when the captain calls to the charge. Whoever is before its eyes has a say in that. */
+    private boolean heeds(FluctlightState s, float callerLambda, int order, long now) {
+        LegionConduct soldier = LegionConduct.of(mob);
+        if (soldier != null) {
+            return soldier.weighs(s, callerLambda, order, now);
+        }
+        LivingEntity target = mob.getTarget();
+        UUID id = target == null ? null : target.getUUID();
+        return OrderGate.obeys(s, callerLambda, id == null ? 0.0f : s.getLambda(id.getMostSignificantBits(), id.getLeastSignificantBits()));
+    }
+
     // ---- What becomes of it ---------------------------------------------------------------------------
 
     void onChange(SocietyDirector director, ServerLevel level, FluctlightState s, Morale.Change change, long now) {
+        LegionConduct soldier = LegionConduct.of(mob);
+        if (soldier != null) {
+            soldier.noteChange(change, now);
+        }
         switch (change) {
             case ROUTED -> {
                 routedAt = now;
@@ -360,6 +375,10 @@ public final class SquadConduct {
         }
         lookAround(level, s, now);
         elect(level, s, now);
+        LegionConduct soldier = LegionConduct.of(mob);
+        if (soldier != null && (soldier.isStandingAside(now) || soldier.errand().wants(level, s, now))) {
+            return true;
+        }
         return switch (a.stance) {
             case ROUTED -> !atRally || now - rallyReachedAt < RECOVERY_MAX;
             case AVENGING -> resolve(level, culprit, CULPRIT_KNOWN_FOR, now) != null || resolve(level, foe, FOE_KNOWN_FOR, now) != null;
@@ -376,6 +395,15 @@ public final class SquadConduct {
             if (body.walkTo(rallyX, rallyY, rallyZ, 1.1, 2.0, PathLane.COMPANION, now) == MindActionResult.BLOCKED) {
                 walkAwayUntil = now; // no way farther: on its own from here
             }
+            return;
+        }
+        LegionConduct soldier = LegionConduct.of(mob);
+        if (soldier != null && soldier.isStandingAside(now)) {
+            soldier.standAside(now);
+            return;
+        }
+        if (soldier != null && soldier.errand().isUnderWay()) {
+            soldier.errand().perform(level, now);
             return;
         }
         LivingEntity enemy = a.stance == MoraleStance.AVENGING ? resolve(level, culprit, CULPRIT_KNOWN_FOR, now) : null;

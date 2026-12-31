@@ -86,7 +86,7 @@ class WeaponBeatTest {
 
         Set<String> keys = new HashSet<>();
         LegionClass[] arms = {LegionClass.LAMPBEARER_LANCER, LegionClass.VIGIL_SHIELD, LegionClass.BELL_ARCHER, LegionClass.OBSIDIAN_VANGUARD,
-                LegionClass.IRONGATE_HALBERDIER, LegionClass.OBSIDIAN_CLEAVER, LegionClass.SILENT_VOLLEY};
+                LegionClass.IRONGATE_HALBERDIER, LegionClass.OBSIDIAN_CLEAVER, LegionClass.SILENT_VOLLEY, LegionClass.STANDARD_BEARER};
         assertEquals(arms.length, LegionClass.values().length);
         for (int i = 0; i < arms.length; i++) {
             assertEquals(i, arms[i].id(), arms[i].name());

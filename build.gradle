@@ -132,6 +132,14 @@ tasks.register('modelPreview', JavaExec) {
     mainClass = 'com.fluctlight.mc.tool.ModelPreview'
 }
 
+// Draws the valley of the two gates from its layout into build/preview. Example: gradlew valleyPreview --args="side,black"
+tasks.register('valleyPreview', JavaExec) {
+    group = 'verification'
+    description = 'Renders the Twin-Gate Valley to PNG without starting the game.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.fluctlight.mc.tool.ValleyPreview'
+}
+
 // The GameTests live in the main source set, because runGameTestServer only finds them there. Players do not need them.
 tasks.named('jar', Jar) {
     exclude 'com/fluctlight/mc/gametest/**', 'data/flickermark/structure/gametest_arena.nbt'

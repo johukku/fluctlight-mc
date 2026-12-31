@@ -3,11 +3,14 @@ package com.fluctlight.mc.client.legion;
 import com.fluctlight.mc.core.legion.CavalryCharge;
 import com.fluctlight.mc.core.legion.CloakChain;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.WeaponBeat;
 
 /** Everything the soldier's model needs to know about one frame, without knowing any entity. */
 public final class LegionPose {
     public LegionClass legionClass = LegionClass.LAMPBEARER_LANCER;
+    /** Whose soldier this is. The class alone does not say it: both armies have standard-bearers. */
+    public NationId homeland = NationId.CANDELIS;
     /** Selects face, scars and small differences; from the UUID. */
     public int individual;
     public float ageInTicks;
@@ -41,4 +44,15 @@ public final class LegionPose {
     /** Null hangs straight down, or streams as {@link #haste} says: good enough from far away. */
     public CloakChain cloak;
     public float partialTick = 1.0f;
+    /** Whose great banner is in these hands, NONE for nobody's. It takes both, and no weapon is seen beside it. */
+    public NationId banner = NationId.NONE;
+    /** Degrees from upright while it is being raised. */
+    public float bannerLift;
+    /** 0 to 1: down on one knee, both hands at something that lies there. */
+    public float kneel;
+    /** Whatever was in the hands has been put away. */
+    public boolean unarmed;
+    /** For the cloth of the banner, see {@link BannerPose}. */
+    public float windTime;
+    public float windPlace;
 }

@@ -1,7 +1,9 @@
 package com.fluctlight.mc.client.legion;
 
 import com.fluctlight.mc.FluctlightMod;
+import com.fluctlight.mc.core.legion.BannerDuty;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.WeaponBeat;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.fluctlight.mc.entity.legion.WarhorseEntity;
@@ -24,6 +26,8 @@ public class LegionRenderer extends MobRenderer<RetainerEntity, LegionModel> {
     private static final double FAR = 160.0;
     /** A lance reaches this far beyond the box that collides, in blocks. */
     private static final double LANCE = 2.8;
+    /** The pole stands on the belt, and before that it has lain on the ground in its whole length. */
+    private static final double BANNER = BannerDuty.HEIGHT + 0.5;
     /** The hip joints are this far above the saddle that is sat on. */
     private static final float SEATED = 0.10f;
     private static final float HIPS_HEIGHT = (24.0f - LegionRig.HIPS) / 16.0f;
@@ -31,19 +35,22 @@ public class LegionRenderer extends MobRenderer<RetainerEntity, LegionModel> {
     private final ResourceLocation texture;
     private final LegionPose pose = new LegionPose();
 
-    public LegionRenderer(EntityRendererProvider.Context context, LegionClass c) {
-        super(context, new LegionModel(context.bakeLayer(layer(c))), 0.5f);
-        texture = texture(c, "");
-        addLayer(new LegionLayers(this, c, context.getResourceManager()));
+    /** @param homeland whose soldiers these are; only for those that both armies have it could be either */
+    public LegionRenderer(EntityRendererProvider.Context context, LegionClass c, NationId homeland) {
+        super(context, new LegionModel(context.bakeLayer(layer(c, homeland))), 0.5f);
+        String key = c.key(homeland);
+        texture = texture(key, "");
+        addLayer(new LegionLayers(this, key, context.getResourceManager()));
+        addLayer(new BannerLayer(this, new GreatBannerModel(context.bakeLayer(GreatBannerModel.LAYER)), pose));
     }
 
     /** Where the body of this class is registered; made by {@link LegionModel#createBodyLayer}. */
-    public static ModelLayerLocation layer(LegionClass c) {
-        return new ModelLayerLocation(ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "legion/" + c.key()), "main");
+    public static ModelLayerLocation layer(LegionClass c, NationId homeland) {
+        return new ModelLayerLocation(ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "legion/" + c.key(homeland)), "main");
     }
 
-    static ResourceLocation texture(LegionClass c, String suffix) {
-        return ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "textures/entity/legion/" + c.key() + suffix + ".png");
+    static ResourceLocation texture(String key, String suffix) {
+        return ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "textures/entity/legion/" + key + suffix + ".png");
     }
 
     @Override
@@ -56,16 +63,24 @@ public class LegionRenderer extends MobRenderer<RetainerEntity, LegionModel> {
             Entity mount = soldier.getVehicle();
             poses.translate(0.0, mount.getPassengerRidingPosition(soldier).y + SEATED - soldier.getY() - HIPS_HEIGHT, 0.0);
         }
-        super.render(soldier, yaw, partialTick, poses, buffers, light);
+        // Held still, the body has arrived; what lies between two ticks is only for the cloth, which has it already
+        super.render(soldier, yaw, soldier.isHeldStill() ? 1.0f : partialTick, poses, buffers, light);
         poses.popPose();
+    }
+
+    @Override
+    protected float getBob(RetainerEntity soldier, float partialTick) {
+        return CloakStates.of(soldier).age(soldier, partialTick);
     }
 
     /** What the model cannot know by itself; how it walks and where it looks follows in {@link LegionModel#setupAnim}. */
     private void fill(RetainerEntity soldier, float partialTick) {
         LegionPose p = pose;
         long now = soldier.level().getGameTime();
+        float body = soldier.isHeldStill() ? 1.0f : partialTick;
         double distance = Math.sqrt(entityRenderDispatcher.distanceToSqr(soldier));
         p.legionClass = soldier.legionClass();
+        p.homeland = soldier.homeland();
         p.individual = soldier.getUUID().hashCode();
         p.riding = soldier.isPassenger() && soldier.getVehicle().shouldRiderSit();
         p.lanceSpent = soldier.isLanceSpent();
@@ -73,11 +88,16 @@ public class LegionRenderer extends MobRenderer<RetainerEntity, LegionModel> {
         p.mud = soldier.mudLevel();
         p.filigree = soldier.stigmaFiligree();
         p.beat = soldier.weaponBeat();
-        p.beatAge = soldier.beatAge(now) + partialTick;
+        p.beatAge = soldier.beatAge(now) + body;
         if (p.beat == WeaponBeat.HALBERD_BRACE || p.beatAge < 0.0f || p.beat.isOver((long) p.beatAge)) {
             p.beat = WeaponBeat.NONE; // a halberd that stands is shown by how far it is down
         }
         CloakStates.of(soldier).write(soldier, partialTick, distance, p);
+        p.banner = soldier.bannerNation();
+        p.bannerLift = (float) BannerDuty.liftTilt(soldier.bannerAge(now) + body);
+        p.unarmed = p.kneel > 0.0f && soldier.getMainHandItem().isEmpty();
+        p.windTime = CloakStates.time(now, partialTick);
+        p.windPlace = CloakStates.place(soldier.getX(), soldier.getZ());
         p.bounce = p.seatBack = p.seatPitch = p.haste = 0.0f;
         if (p.riding && soldier.getVehicle() instanceof WarhorseEntity horse) {
             SteedPose steed = WarhorseRenderer.poseOf(horse, partialTick);
@@ -91,7 +111,7 @@ public class LegionRenderer extends MobRenderer<RetainerEntity, LegionModel> {
 
     @Override
     public boolean shouldRender(RetainerEntity soldier, Frustum frustum, double x, double y, double z) {
-        return soldier.distanceToSqr(x, y, z) < FAR * FAR && frustum.isVisible(soldier.getBoundingBoxForCulling().inflate(LANCE))
+        return soldier.distanceToSqr(x, y, z) < FAR * FAR && frustum.isVisible(soldier.getBoundingBoxForCulling().inflate(soldier.carriesBanner() ? BANNER : LANCE))
                 || super.shouldRender(soldier, frustum, x, y, z);
     }
 

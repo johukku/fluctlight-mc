@@ -29,6 +29,8 @@ final class WarhorseStride {
     private float rearBefore;
     private float guard;
     private float guardBefore;
+    /** Ticks for which this horse has been held still, all told. */
+    private int stood;
 
     static WarhorseStride of(WarhorseEntity horse) {
         return HORSES.computeIfAbsent(horse, h -> new WarhorseStride());
@@ -36,18 +38,20 @@ final class WarhorseStride {
 
     SteedPose pose(WarhorseEntity horse, float partialTick) {
         follow(horse);
+        // Held still, it has arrived where this tick was to take it
+        float body = horse.isHeldStill() ? 1.0f : partialTick;
         SteedPose p = new SteedPose();
         p.gait = horse.gait();
-        p.stride = Mth.lerp(partialTick, strideBefore, stride);
-        p.speed = Mth.lerp(partialTick, speedBefore, speed);
-        p.rear = WarhorseGait.smooth(Mth.lerp(partialTick, rearBefore, rear), 0.0f, 1.0f);
-        p.guard = WarhorseGait.smooth(Mth.lerp(partialTick, guardBefore, guard), 0.0f, 1.0f);
+        p.stride = Mth.lerp(body, strideBefore, stride);
+        p.speed = Mth.lerp(body, speedBefore, speed);
+        p.rear = WarhorseGait.smooth(Mth.lerp(body, rearBefore, rear), 0.0f, 1.0f);
+        p.guard = WarhorseGait.smooth(Mth.lerp(body, guardBefore, guard), 0.0f, 1.0f);
         p.guarding = p.guard >= 1.0f;
         p.ridden = horse.isVehicle();
         p.mud = horse.mudLevel();
         // Horses of one line should not breathe as one
-        p.ageInTicks = horse.getId() * 37 % 400 + horse.tickCount + partialTick;
-        p.partialTick = partialTick;
+        p.ageInTicks = horse.getId() * 37 % 400 + (horse.tickCount - stood) + body;
+        p.partialTick = body;
         return p;
     }
 
@@ -58,6 +62,12 @@ final class WarhorseStride {
         boolean first = tick == Integer.MIN_VALUE || horse.tickCount < tick;
         // Nobody asks while the horse is out of sight: catch up, and keep the last tick for the part between
         int ticks = first ? 1 : Math.min(20, horse.tickCount - tick);
+        if (horse.isHeldStill() && !first) {
+            // In the middle of a stride, and it stays there
+            stood += horse.tickCount - tick;
+            tick = horse.tickCount;
+            return;
+        }
         double dx = horse.getX() - x;
         double dz = horse.getZ() - z;
         double way = Math.sqrt(dx * dx + dz * dz) / ticks;

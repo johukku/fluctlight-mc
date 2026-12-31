@@ -7,7 +7,10 @@ import com.fluctlight.mc.ai.body.SafeGround;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.legion.CavalryCharge;
+import com.fluctlight.mc.core.legion.Deed;
+import com.fluctlight.mc.core.legion.DeedLog;
 import com.fluctlight.mc.core.legion.NationId;
+import com.fluctlight.mc.core.legion.OrderRefusal;
 import com.fluctlight.mc.core.legion.RelationPolicy;
 import com.fluctlight.mc.core.legion.VisorPolicy;
 import com.fluctlight.mc.core.legion.WeaponBeat;
@@ -21,7 +24,9 @@ import com.fluctlight.mc.core.social.Allegiance;
 import com.fluctlight.mc.core.social.CollectiveKind;
 import com.fluctlight.mc.core.social.CollectiveRole;
 import com.fluctlight.mc.core.social.HerdTactics;
+import com.fluctlight.mc.core.social.Morale;
 import com.fluctlight.mc.core.social.MoraleStance;
+import com.fluctlight.mc.core.social.OrderGate;
 import com.fluctlight.mc.entity.legion.RealmBolt;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.fluctlight.mc.entity.legion.WarhorseEntity;
@@ -33,6 +38,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
@@ -85,11 +91,22 @@ public final class LegionConduct extends MonsterConduct {
     private static final long GREETING_PAUSE = 500L;
     private static final long LEASE_INTERVAL = 40L;
     private static final float DEEP_HATRED = -0.30f;
+    /** So far back goes one on foot who will not fight. */
+    private static final double STEPS_ASIDE = 7.0;
 
     final RetainerEntity soldier;
     private final LegionArms arms;
     private final LegionRider rider;
     private LegionLine ownLine;
+    private final LegionArms bannerArms;
+    private final BannerErrand errand;
+    private final OrderRefusal refusal = new OrderRefusal();
+    private final DeedLog deeds = new DeedLog();
+    /** Number of the last order it has heard; of its own ones if it has no squad. */
+    private int order;
+    private double asideX;
+    private double asideZ;
+    private boolean carried;
 
     // Whom it is with, as of the last look around
     private final RetainerEntity[] company = new RetainerEntity[COMPANY];
@@ -97,6 +114,8 @@ public final class LegionConduct extends MonsterConduct {
     private final LivingEntity[] strangers = new LivingEntity[STRANGERS];
     private int strangerCount;
     private LivingEntity menace;
+    /** The dearest of those who serve the enemy, if anyone there is dear to it at all. */
+    private LivingEntity across;
 
     // The fight
     private long ledAt = Long.MIN_VALUE / 2;
@@ -131,6 +150,8 @@ public final class LegionConduct extends MonsterConduct {
         this.soldier = soldier;
         rider = soldier.legionClass().mounted() ? new LegionRider(this) : null;
         arms = LegionArms.of(this);
+        bannerArms = LegionArms.withBanner(this);
+        errand = new BannerErrand(this);
     }
 
     /** Null for everyone who is no soldier. */
@@ -167,7 +188,21 @@ public final class LegionConduct extends MonsterConduct {
         RelationPolicy.Relation relation = RealmTreaties.relation(mob, wanted);
         boolean mayBe = relation == RelationPolicy.Relation.HOSTILE
                 || relation == RelationPolicy.Relation.NEUTRAL && RealmTreaties.nationOf(wanted) == NationId.NONE;
-        return mayBe ? wanted : null;
+        return mayBe && !turnsFrom(wanted, now) ? wanted : null;
+    }
+
+    /** It has said no to this one, or stands aside for a moment and is after nobody who has not struck it. */
+    private boolean turnsFrom(LivingEntity wanted, long now) {
+        UUID id = wanted.getUUID();
+        return refusal.standsDown(now) && wanted != mob.getLastHurtByMob()
+                || refusal.holds(id.getMostSignificantBits(), id.getLeastSignificantBits(), order, lambda(SocietyDirector.heart(mob), wanted), now);
+    }
+
+    @Override
+    void hurt(ServerLevel level, LivingEntity attacker, long now) {
+        if (attacker != null && RealmTreaties.isHostile(mob, attacker)) {
+            refusal.rouse();
+        }
     }
 
     @Override
@@ -234,10 +269,169 @@ public final class LegionConduct extends MonsterConduct {
         return true;
     }
 
+    // ---- Orders ---------------------------------------------------------------------------------------
+
+    /**
+     * Whether it goes where its captain sends it. Who stands on the other side counts as much as who calls: if there is
+     * someone it trusts, the answer is no, whatever the order.
+     *
+     * @param number of the order within its squad
+     */
+    boolean weighs(FluctlightState s, float callerLambda, int number, long now) {
+        order = number;
+        LivingEntity before = across != null && isInSight(across) ? across : mob.getTarget();
+        float regard = before == null || !before.isAlive() ? 0.0f : lambda(s, before);
+        if (!OrderRefusal.refuses(s, callerLambda, regard)) {
+            deeds.add(Deed.HEEDED, "", OrderGate.score(s, callerLambda, regard), now);
+            return true;
+        }
+        if (regard >= VisorPolicy.TRUST) {
+            refuse(before, callerLambda, now);
+        } else {
+            deeds.add(Deed.UNMOVED, "", OrderGate.score(s, callerLambda, regard), now);
+        }
+        return false;
+    }
+
+    /**
+     * Someone who serves the enemy and whom it would not hurt, before its eyes and on the way from here to there.
+     *
+     * @param aside so far to either side of that way they still count
+     */
+    RetainerEntity dearOnTheWay(ServerLevel level, Vec3 from, Vec3 to, double aside, long now) {
+        FluctlightState s = SocietyDirector.heart(mob);
+        RetainerEntity best = null;
+        float most = RelationPolicy.SPARED;
+        for (RetainerEntity e : level.getEntitiesOfClass(RetainerEntity.class, new AABB(from, to).inflate(aside, 3.0, aside),
+                e -> e != mob && e.isAlive() && flatDistanceSqr(e, from, to) <= aside * aside)) {
+            float lambda = lambda(s, e);
+            UUID id = e.getUUID();
+            boolean dear = lambda >= VisorPolicy.TRUST
+                    || refusal.holds(id.getMostSignificantBits(), id.getLeastSignificantBits(), order, lambda, now);
+            if (dear && lambda > most && RealmTreaties.isOpposed(mob, e) && isInSight(e)) {
+                most = lambda;
+                best = e;
+            }
+        }
+        return best;
+    }
+
+    private static double flatDistanceSqr(Entity e, Vec3 from, Vec3 to) {
+        double dx = to.x - from.x;
+        double dz = to.z - from.z;
+        double length = dx * dx + dz * dz;
+        double t = length < 1.0e-6 ? 0.0 : Mth.clamp(((e.getX() - from.x) * dx + (e.getZ() - from.z) * dz) / length, 0.0, 1.0);
+        return Mth.lengthSquared(from.x + t * dx - e.getX(), from.z + t * dz - e.getZ());
+    }
+
+    /** Without a raycast left the benefit of the doubt goes to the friend. */
+    private boolean isInSight(LivingEntity who) {
+        return who.isAlive() && who.level() == mob.level()
+                && ServerTickBudgets.hasLineOfSightBudgeted(mob, who, true) != Sight.HIDDEN;
+    }
+
+    void refuse(LivingEntity dear, long now) {
+        Allegiance a = SocietyDirector.heart(mob).allegiance;
+        refuse(dear, a.hasCommander() ? SocietyDirector.heart(mob).getLambda(a.commanderMost, a.commanderLeast) : 0.0f, now);
+    }
+
+    /** Lowers its weapon, turns around, and is not to be turned back by the same words. */
+    private void refuse(LivingEntity dear, float callerLambda, long now) {
+        FluctlightState s = SocietyDirector.heart(mob);
+        UUID id = dear.getUUID();
+        refusal.refuse(id.getMostSignificantBits(), id.getLeastSignificantBits(), order, now);
+        deeds.add(Deed.REFUSED, dear.getName().getString(), OrderGate.score(s, callerLambda, lambda(s, dear)), now);
+        dropBlow(now);
+        if (mob.getTarget() != null) {
+            body.spare(mob.getTarget());
+        }
+        HerdTactics.away(mob.getX(), mob.getZ(), dear.getX(), dear.getZ(), STEPS_ASIDE, spot);
+        asideX = spot.x;
+        asideZ = spot.z;
+        if (rider != null && soldier.steed() != null) {
+            rider.turnBack(dear, now);
+        }
+        showFace(now);
+        soldier.playAmbientSound();
+    }
+
+    /** Has refused a moment ago and takes no part. On a horse the reins see to that. */
+    boolean isStandingAside(long now) {
+        return refusal.standsDown(now);
+    }
+
+    void standAside(long now) {
+        if (mob.isPassenger()) {
+            return;
+        }
+        body.combat().standDown();
+        if (body.walkTo(asideX, mob.getY(), asideZ, 0.9, 1.5, PathLane.COMPANION, now) != MindActionResult.RUNNING) {
+            body.halt();
+        }
+    }
+
+    /** Whether it holds to a no it has said to going for this one. */
+    public boolean hasRefused(LivingEntity who, long now) {
+        UUID id = who.getUUID();
+        return refusal.holds(id.getMostSignificantBits(), id.getLeastSignificantBits(), order, lambda(SocietyDirector.heart(mob), who), now);
+    }
+
+    void noteChange(Morale.Change change, long now) {
+        switch (change) {
+            case ROUTED -> deeds.add(Deed.ROUTED, now);
+            case RALLIED -> deeds.add(WarBanners.isNear(mob) ? Deed.RALLIED_AT_BANNER : Deed.RALLIED, now);
+            case SWORE -> deeds.add(Deed.SWORE, now);
+            case DESERTED -> deeds.add(Deed.DESERTED, now);
+            default -> {
+            }
+        }
+    }
+
+    /** What it has done of late. */
+    public DeedLog deeds() {
+        return deeds;
+    }
+
+    BannerErrand errand() {
+        return errand;
+    }
+
+    private LegionArms arms() {
+        return soldier.carriesBanner() ? bannerArms : arms;
+    }
+
+    /** It has just taken hold of a banner, or lost one: whatever its hands were doing before is over. */
+    private void tendBanner(long now) {
+        boolean carries = soldier.carriesBanner();
+        if (carries == carried) {
+            return;
+        }
+        carried = carries;
+        (carries ? arms : bannerArms).drop(now);
+        dropBlow(now);
+        if (mob.level() instanceof ServerLevel level) {
+            line(level, now).leave(mob);
+        }
+        kneel(false);
+        if (!carries) {
+            deeds.add(Deed.LOST_BANNER, now);
+        }
+    }
+
+    /** Time stood still for so long. */
+    public void postpone(long ticks) {
+        if (rider != null) {
+            rider.charge().postpone(ticks);
+        }
+        nextBlowAt += ticks;
+        staggeredUntil += ticks;
+    }
+
     // ---- Eyes -----------------------------------------------------------------------------------------
 
     @Override
     protected void beginNotice() {
+        across = null;
         Arrays.fill(company, null);
         Arrays.fill(strangers, null);
         companySize = 0;
@@ -256,6 +450,12 @@ public final class LegionConduct extends MonsterConduct {
                 company[companySize++] = mate;
             }
             return;
+        }
+        if (other instanceof RetainerEntity && RealmTreaties.isOpposed(mob, other)) {
+            FluctlightState s = SocietyDirector.heart(mob);
+            if (lambda(s, other) >= VisorPolicy.TRUST && (across == null || lambda(s, other) > lambda(s, across))) {
+                across = other;
+            }
         }
         if (strangerCount < STRANGERS && other.distanceToSqr(mob) < STRANGER_WITHIN * STRANGER_WITHIN) {
             strangers[strangerCount++] = other;
@@ -328,7 +528,7 @@ public final class LegionConduct extends MonsterConduct {
         if (rider != null && steed != null) {
             rider.fight(level, steed, enemy, now);
         } else {
-            arms.fight(level, enemy, at, speed, now);
+            arms().fight(level, enemy, at, speed, now);
         }
         return MindActionResult.RUNNING;
     }
@@ -398,11 +598,13 @@ public final class LegionConduct extends MonsterConduct {
         if (target != null && target.isAlive() && RealmTreaties.isSpared(mob, target)) {
             body.spare(target);
         }
+        tendBanner(now);
+        errand.tend(now);
         followThrough(level, now);
         if (rider != null) {
             rider.tend(level, soldier.steed(), now);
         }
-        arms.tend(level, now);
+        arms().tend(level, now);
         settle(level, now);
         tendVisor(now);
         tendLease(level, now);
@@ -411,12 +613,14 @@ public final class LegionConduct extends MonsterConduct {
     /** It burns, drowns or is held: no weapon, no drill, but the clocks go on. */
     @Override
     public void whileHeld(ServerLevel level, long now) {
+        tendBanner(now);
+        errand.giveUp(now);
         dropBlow(now);
         relent(now);
         if (rider != null) {
             rider.tend(level, soldier.steed(), now);
         }
-        arms.drop(now);
+        arms().drop(now);
         kneel(false);
         settle(level, now);
         tendVisor(now);
@@ -430,7 +634,7 @@ public final class LegionConduct extends MonsterConduct {
         if (mob.isAggressive()) {
             mob.setAggressive(false);
         }
-        arms.rest(now);
+        arms().rest(now);
         kneel(false);
     }
 
@@ -581,7 +785,7 @@ public final class LegionConduct extends MonsterConduct {
         } else {
             soldier.startBeat(WeaponBeat.NONE, now); // takes the finger off the trigger until the next turn
         }
-        arms.loosed(clear, now);
+        arms().loosed(clear, now);
     }
 
     // ---- What others do to it -------------------------------------------------------------------------
@@ -595,7 +799,7 @@ public final class LegionConduct extends MonsterConduct {
         staggeredUntil = Math.max(staggeredUntil, now + ticks);
         body.stagger(now + ticks);
         dropBlow(now);
-        arms.drop(now);
+        arms().drop(now);
         kneel(false);
         if (mob.level() instanceof ServerLevel level) {
             line(level, now).leave(mob);
@@ -676,7 +880,7 @@ public final class LegionConduct extends MonsterConduct {
         if (isFoe(first) && sees(first, now)) {
             FluctlightOverrideGoal.safeAttack(mob, first);
         }
-        arms.receivedCharge(now);
+        arms().receivedCharge(now);
     }
 
     // ---- Legs -----------------------------------------------------------------------------------------

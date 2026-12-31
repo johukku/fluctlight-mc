@@ -2,6 +2,7 @@ package com.fluctlight.mc.tool;
 
 import com.fluctlight.mc.client.legion.LegionModel;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
 
 import java.io.IOException;
 
@@ -11,21 +12,21 @@ import java.io.IOException;
  * a {@code _filigree} of golden seams whose alpha says from which level on they are seen.
  */
 public final class KnightPainter {
-    static final LegionClass[] WHITE = {LegionClass.LAMPBEARER_LANCER, LegionClass.VIGIL_SHIELD, LegionClass.BELL_ARCHER};
+    static final LegionClass[] WHITE = {LegionClass.LAMPBEARER_LANCER, LegionClass.VIGIL_SHIELD, LegionClass.BELL_ARCHER, LegionClass.STANDARD_BEARER};
     private static final int SIZE = 128;
 
     // From the deepest shadow to the brightest light
-    private static final int[] PLATE = {0x28304A, 0x586690, 0x8A9AC0, 0xB8C5DE, 0xE0E4EA, 0xF8F6F0, 0xFFFFFC};
-    private static final int[] GOLD = {0x3E200C, 0x7A4818, 0xB07A2A, 0xD6A344, 0xF0CB72, 0xFFE9A8, 0xFFF9DC};
-    private static final int[] CLOTH = {0x4A557C, 0x7C8AB2, 0xA6B3D2, 0xCBD4E6, 0xEAECEE, 0xFBF9F3, 0xFFFFFC};
-    private static final int[] LINING = {0x6A4218, 0xA0702E, 0xC89A4C, 0xE0BA70, 0xEFD396, 0xF8E6B8, 0xFFF4D6};
-    private static final int[] NAVY = {0x070A18, 0x121A34, 0x1E2B52, 0x2E4072, 0x425A92, 0x6480B4, 0x9AB2D8};
-    private static final int[] LEATHER = {0x180D0A, 0x34201A, 0x523628, 0x74503A, 0x966C4E, 0xB48B68, 0xD0AC88};
+    static final int[] PLATE = {0x28304A, 0x586690, 0x8A9AC0, 0xB8C5DE, 0xE0E4EA, 0xF8F6F0, 0xFFFFFC};
+    static final int[] GOLD = {0x3E200C, 0x7A4818, 0xB07A2A, 0xD6A344, 0xF0CB72, 0xFFE9A8, 0xFFF9DC};
+    static final int[] CLOTH = {0x4A557C, 0x7C8AB2, 0xA6B3D2, 0xCBD4E6, 0xEAECEE, 0xFBF9F3, 0xFFFFFC};
+    static final int[] LINING = {0x6A4218, 0xA0702E, 0xC89A4C, 0xE0BA70, 0xEFD396, 0xF8E6B8, 0xFFF4D6};
+    static final int[] NAVY = {0x070A18, 0x121A34, 0x1E2B52, 0x2E4072, 0x425A92, 0x6480B4, 0x9AB2D8};
+    static final int[] LEATHER = {0x180D0A, 0x34201A, 0x523628, 0x74503A, 0x966C4E, 0xB48B68, 0xD0AC88};
     private static final int[] STEEL = {0x20242E, 0x4A5262, 0x78828F, 0xA4ADB8, 0xC8CFD6, 0xE4E9EC, 0xFFFFFF};
     private static final int[] MAIL = {0x1E2430, 0x3E4656, 0x626C7E, 0x8892A2, 0xAAB3BF, 0xC8CED6, 0xE6EAEE};
     private static final int[] SKIN = {0x8A5A50, 0xB98074, 0xDCA698, 0xF0C6B6, 0xFBDDCF, 0xFFEBE0, 0xFFF6F0};
     private static final int[] HAIR = {0x3C3834, 0x6E6962, 0x9A948C, 0xBEB8AF, 0xDCD7CE, 0xF2EEE6, 0xFFFFFF};
-    private static final int[] FLAME = {0xD8701C, 0xF09A30, 0xFFC24E, 0xFFD97A, 0xFFEBA8, 0xFFF6D2, 0xFFFFF4};
+    static final int[] FLAME = {0xD8701C, 0xF09A30, 0xFFC24E, 0xFFD97A, 0xFFEBA8, 0xFFF6D2, 0xFFFFF4};
 
     /** Whose skin is being painted. */
     private static LegionClass bearer = LegionClass.LAMPBEARER_LANCER;
@@ -35,7 +36,7 @@ public final class KnightPainter {
 
     public static void main(String[] args) throws IOException {
         for (LegionClass c : WHITE) {
-            String path = "entity/legion/" + c.key();
+            String path = "entity/legion/" + c.key(NationId.CANDELIS);
             SkinPainter.save(paint(c, KnightPainter::inShade), path + ".png");
             SkinPainter.save(paint(c, KnightPainter::glow), path + "_glow.png");
             SkinPainter.save(paint(c, KnightPainter::mud), path + "_mud.png");
@@ -45,7 +46,7 @@ public final class KnightPainter {
 
     private static java.awt.image.BufferedImage paint(LegionClass c, SkinPainter.Brush brush) {
         bearer = c;
-        return SkinPainter.paint(LegionModel.createBodyLayer(c).bakeRoot(), SIZE, SIZE, brush);
+        return SkinPainter.paint(LegionModel.createBodyLayer(c, NationId.CANDELIS).bakeRoot(), SIZE, SIZE, brush);
     }
 
     // ---- What is where --------------------------------------------------------------------------------
@@ -62,7 +63,7 @@ public final class KnightPainter {
         }
         int red = color >> 16 & 255;
         int blue = color & 255;
-        return Math.min(red, blue) < 0xB0 || red - blue > 0x18 ? color : PreviewStage.mix(color, 0xFFE4EEFF, 0.55f);
+        return Math.min(red, blue) < 0xB0 || red - blue > 0x18 ? color : PreviewStage.mix(color, 0xFFF1F6FF, 0.72f);
     }
 
     private static int skin(SkinPainter.Texel t) {
@@ -105,6 +106,11 @@ public final class KnightPainter {
             case "tail" -> rimmed(t, plateLight(t), false, true);
             case "comb", "rosette_r", "rosette_l", "socket", "ring", "ring_2", "shoe", "guard", "pommel", "clasp_r", "clasp_l", "base", "boss" -> gold(t, 0.66f);
             case "wing_r", "wing_l" -> headWing(t);
+            case "fan" -> fan(t);
+            case "brush" -> t.j < 1 ? gold(t, 0.70f) : ramp(CLOTH, 0.86f + (t.i % 2 == 0 ? 0.08f : -0.14f) - 0.03f * t.j);
+            case "flap_r", "flap_l" -> rimmed(t, plateLight(t), false, true);
+            case "stem", "cup" -> gold(t, 0.62f);
+            case "capelet" -> capelet(t);
             case "edge" -> prow(t);
             case "chin", "cheek_r", "cheek_l" -> visorSide(t);
             case "plume", "arch", "fall", "end" -> plume(t);
@@ -119,6 +125,7 @@ public final class KnightPainter {
             case "sleeve", "cuffed" -> sleeve(t, leaf);
             case "trouser" -> ramp(NAVY, clothLight(t, 1.3f, 0.10f) - 0.40f);
             case "boot", "vamp", "bracer", "glove", "strap", "quiver" -> leather(t);
+            case "strap_a", "strap_b" -> t.side == 4 && t.j % 4 == 1 ? gold(t, 0.62f) : leather(t);
             // Arms
             case "blade" -> blade(t);
             case "grip" -> ramp(LEATHER, t.j % 2 == 0 ? 0.55f : 0.30f);
@@ -176,7 +183,9 @@ public final class KnightPainter {
         } else {
             float u = u(t);
             float band = (u - 0.36f) / 0.20f;
-            l = 0.80f + 0.16f * (float) Math.exp(-band * band) - 0.27f * sq(2.0f * u - 1.0f) * (u > 0.5f ? 1.0f : 0.35f) + 0.09f * (0.5f - v(t));
+            // Left and right get so little light in the game that a plate there may not be dark by itself as well
+            float falling = t.side < 2 ? 0.15f : 0.27f;
+            l = (t.side < 2 ? 0.84f : 0.80f) + 0.16f * (float) Math.exp(-band * band) - falling * sq(2.0f * u - 1.0f) * (u > 0.5f ? 1.0f : 0.35f) + 0.09f * (0.5f - v(t));
         }
         l += 0.05f * (t.noise(1) - 0.5f);
         if (t.noise(2) > 0.965f) {
@@ -201,7 +210,7 @@ public final class KnightPainter {
         return v * v;
     }
 
-    private static int ramp(int[] colors, float light) {
+    static int ramp(int[] colors, float light) {
         float at = Math.max(0.0f, Math.min(0.9999f, light)) * (colors.length - 1);
         int i = (int) at;
         return PreviewStage.mix(0xFF000000 | colors[i], 0xFF000000 | colors[i + 1], at - i);
@@ -408,6 +417,40 @@ public final class KnightPainter {
         return 0;
     }
 
+    /** Half a wheel of horsehair, every strand from the hub outward, with a golden band and golden tips. */
+    private static int fan(SkinPainter.Texel t) {
+        if (t.side != 4 && t.side != 5) {
+            return 0;
+        }
+        float x = t.x;
+        float y = t.y - FAN_HUB;
+        float r = (float) Math.sqrt(x * x + y * y);
+        float turn = (float) Math.atan2(x, -y);
+        // Cut like the edge of a shell
+        float edge = 6.2f + 0.25f * (float) Math.cos(turn * 14.0f);
+        if (r > edge || y > 0.4f || r < 0.6f) {
+            return 0;
+        }
+        if (r > edge - 0.75f || r > 3.3f && r < 4.0f) {
+            return gold(t, r > 5.0f ? 0.72f : 0.60f);
+        }
+        float strand = (float) Math.sin(turn * 14.0f);
+        return ramp(CLOTH, 0.86f + 0.13f * strand - (r < 3.3f ? 0.14f : 0.0f));
+    }
+
+    /** Height of the middle of the fan, on the crown of the head. */
+    private static final float FAN_HUB = -10.2f;
+
+    private static int capelet(SkinPainter.Texel t) {
+        if (!upright(t)) {
+            return ramp(CLOTH, t.side == 3 ? 0.45f : 0.95f);
+        }
+        if (t.j == t.rows - 1) {
+            return gold(t, 0.64f);
+        }
+        return ramp(CLOTH, clothLight(t, 1.3f, 0.06f) - (t.j == t.rows - 2 ? 0.10f : 0.0f));
+    }
+
     private static int plume(SkinPainter.Texel t) {
         float strand = (float) Math.sin((t.x + t.z * 0.6f) * 2.6f + t.y * 1.1f);
         float l = 0.86f + 0.10f * strand + 0.08f * (t.noise(12) - 0.5f);
@@ -513,6 +556,9 @@ public final class KnightPainter {
     }
 
     private static int cape(SkinPainter.Texel t) {
+        if (bearer == LegionClass.STANDARD_BEARER) {
+            return upright(t) && t.j == t.rows - 1 ? gold(t, 0.62f) : ramp(CLOTH, clothLight(t, 1.5f, 0.05f));
+        }
         return upright(t) && t.j == t.rows - 1 ? ramp(NAVY, 0.5f) : ramp(CLOTH, clothLight(t, 1.5f, 0.08f));
     }
 
@@ -666,6 +712,9 @@ public final class KnightPainter {
         if (t.part.contains("/shield") && shieldBoard(t, leaf.equals("board")) == 0) {
             return 0;
         }
+        if (skin(t) == 0) {
+            return 0; // nothing there for it to stick to
+        }
         int color = PreviewStage.mix(0xFF3B2F26, n > 0.5f ? 0xFF6E6257 : 0xFF54463A, n);
         return Math.round(a * 235.0f) << 24 | color & 0xFFFFFF;
     }
@@ -673,7 +722,7 @@ public final class KnightPainter {
     /** Where cells of broken porcelain would meet; the farther from the heart, the later they are seen. */
     private static int seams(SkinPainter.Texel t) {
         String leaf = leaf(t);
-        if (leaf.startsWith("face_") || leaf.startsWith("hair_") || leaf.equals("flame") || above(t).startsWith("cloak_") || t.part.contains("/crest/") || above(t).equals("weapon")) {
+        if (leaf.startsWith("face_") || leaf.startsWith("hair_") || leaf.equals("flame") || above(t).startsWith("cloak_") || t.part.contains("/crest/") || leaf.equals("fan") || leaf.equals("brush") || above(t).equals("weapon")) {
             return 0;
         }
         float from = (float) Math.sqrt(sq(Math.abs(t.x) - 2.0f) + sq(t.y - 2.0f) + sq(t.z + 2.0f) * 0.5f);
@@ -681,7 +730,9 @@ public final class KnightPainter {
         boolean cloth = bearer == LegionClass.BELL_ARCHER || leaf.equals("coat") || leaf.equals("cloth") || leaf.equals("skirt") || leaf.equals("side");
         float first = 99.0f;
         float second = 99.0f;
-        float cell = 6.5f;
+        float[] near = new float[3];
+        float[] next = new float[3];
+        float cell = 8.0f;
         int cx = (int) Math.floor(t.x / cell);
         int cy = (int) Math.floor(t.y / cell);
         int cz = (int) Math.floor(t.z / cell);
@@ -695,17 +746,28 @@ public final class KnightPainter {
                     if (d < first) {
                         second = first;
                         first = d;
+                        System.arraycopy(near, 0, next, 0, 3);
+                        System.arraycopy(new float[]{px, py, pz}, 0, near, 0, 3);
                     } else if (d < second) {
                         second = d;
+                        System.arraycopy(new float[]{px, py, pz}, 0, next, 0, 3);
                     }
                 }
             }
         }
-        float width = second - first;
-        if (width > (cloth ? 0.30f : 0.62f) || leaf.equals("plate") && above(t).equals("visor") && t.side == 4 && t.j < 2) {
+        // How fast that changes along this side of the box: where a break lies almost in the side itself, the whole of it
+        // would be gold, and a seam should be one texel wide
+        float[] at = {t.x, t.y, t.z};
+        float slope = 0.0f;
+        for (int axis = 0; axis < 3; axis++) {
+            slope += axis == t.side / 2 ? 0.0f : sq((at[axis] - next[axis]) / second - (at[axis] - near[axis]) / first);
+        }
+        slope = (float) Math.sqrt(slope);
+        float width = (second - first) / Math.max(slope, 1e-3f);
+        if (slope < 0.70f || width > (cloth ? 0.30f : 0.36f) || leaf.equals("plate") && above(t).equals("visor") && t.side == 4 && t.j < 2) {
             return 0;
         }
-        return ramp(GOLD, 0.62f + 0.35f * t.noise(40)) & 0xFFFFFF | alpha << 24;
+        return ramp(GOLD, 0.70f + 0.10f * (float) Math.sin(t.x * 0.8f + t.y * 0.6f + t.z * 0.7f)) & 0xFFFFFF | alpha << 24;
     }
 
     private static float hash(int x, int y, int z, int salt) {

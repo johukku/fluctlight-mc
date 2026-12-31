@@ -25,21 +25,22 @@ public final class LegionnairePainter {
     /** The sides of a box in the order in which the game builds them. */
     private static final int[] FACE_ORDER = {2, 3, 0, 4, 1, 5};
 
-    private static final int[] GLASS = {0x0B0A0F, 0x16151D, 0x272634, 0x5C5C78, 0xD2D6EE};
-    private static final int[] COPPER = {0x2C1214, 0x5A2520, 0x8E4230, 0xC87350, 0xFFC79A};
-    private static final int[] RED = {0x23070D, 0x4A0E16, 0x781A20, 0xA5312E, 0xCF5B4A};
-    private static final int[] QUILT = {0x17141B, 0x29252F, 0x3D3844, 0x57515F, 0x7A7382};
+    static final int[] GLASS = {0x0B0A0F, 0x16151D, 0x272634, 0x5C5C78, 0xD2D6EE};
+    static final int[] COPPER = {0x2C1214, 0x5A2520, 0x8E4230, 0xC87350, 0xFFC79A};
+    static final int[] RED = {0x23070D, 0x4A0E16, 0x781A20, 0xA5312E, 0xCF5B4A};
+    static final int[] QUILT = {0x17141B, 0x29252F, 0x3D3844, 0x57515F, 0x7A7382};
     private static final int[] CHAIN = {0x15141B, 0x2C2B36, 0x4B4A59, 0x74738A, 0xA6A6BE};
     private static final int[] LEATHER = {0x1A1012, 0x33201D, 0x51342B, 0x744E3C, 0x99704F};
-    private static final int[] STEEL = {0x3A3947, 0x62627A, 0x9393AE, 0xC3C5DA, 0xF2F4FF};
-    private static final int[] EMBER = {0x2A0A08, 0x7A1E0C, 0xD2521A, 0xFF9A3C, 0xFFE09A};
+    static final int[] STEEL = {0x3A3947, 0x62627A, 0x9393AE, 0xC3C5DA, 0xF2F4FF};
+    static final int[] EMBER = {0x2A0A08, 0x7A1E0C, 0xD2521A, 0xFF9A3C, 0xFFE09A};
 
     /** Plates that are cut out by their picture and thin from front to back. */
     private static final Map<String, Cut> FLAT = new HashMap<>();
     /** The same, thin from side to side; the columns run from the front to the back. */
     private static final Map<String, Cut> UPRIGHT = new HashMap<>();
 
-    private static final Set<String> CLOTH = Set.of("cloth", "hem", "cape", "cape_mid", "cape_hem", "side_cloth", "train", "mantle", "drape");
+    private static final Set<String> CLOTH = Set.of("cloth", "hem", "cape", "cape_mid", "cape_hem", "side_cloth", "train", "mantle", "drape",
+            "strip", "strip_mid", "strip_a", "strip_b", "rag", "rag_low", "rag_hem");
 
     /** What is at a column and a row of a plate: a letter, '.' where there is nothing. */
     private interface Shape {
@@ -134,6 +135,32 @@ public final class LegionnairePainter {
                 "ovovo",
                 "h.hoh",
                 "..h.h"));
+        // The grate is down
+        FLAT.put("ordvarg_standard_bearer/jaw", Cut.drawn(
+                "ccccc",
+                "hvovo",
+                "hvovo",
+                "ccccc",
+                "hvov."));
+        // What the years have left of a red cloak
+        FLAT.put("rag", Cut.drawn(
+                "oooooooo",
+                "oooooooo",
+                "ooo.oooo",
+                "ooo.oooo",
+                "ooo.oo.o"));
+        FLAT.put("rag_low", Cut.drawn(
+                "ooo.oo.o",
+                "oo..oo.o",
+                "oo.ooo.o",
+                "oo.oo..o",
+                "oo.oo..o"));
+        FLAT.put("rag_hem", Cut.drawn(
+                "oo.oo..o",
+                "oo.o...o",
+                ".o.o...o",
+                ".o.o....",
+                "...o...."));
         FLAT.put("silent_volley/jaw", Cut.drawn(
                 "kkkk",
                 "hooo",
@@ -184,11 +211,11 @@ public final class LegionnairePainter {
 
     public static void main(String[] args) throws IOException {
         for (LegionClass c : LegionClass.values()) {
-            if (c.nation() != NationId.ORDVARG || args.length > 0 && !c.key().startsWith(args[0])) {
+            if (c.nation() == NationId.CANDELIS || args.length > 0 && !c.key(NationId.ORDVARG).startsWith(args[0])) {
                 continue;
             }
-            ModelPart root = LegionModel.createBodyLayer(c).bakeRoot();
-            String path = "entity/legion/" + c.key();
+            ModelPart root = LegionModel.createBodyLayer(c, NationId.ORDVARG).bakeRoot();
+            String path = "entity/legion/" + c.key(NationId.ORDVARG);
             SkinPainter.save(paint(c, root, LegionnairePainter::body), path + ".png");
             SkinPainter.save(paint(c, root, LegionnairePainter::glow), path + "_glow.png");
             SkinPainter.save(paint(c, root, LegionnairePainter::filigree), path + "_filigree.png");
@@ -219,7 +246,7 @@ public final class LegionnairePainter {
 
     private static Spot spot(LegionClass c, SkinPainter.Texel t, int side) {
         Spot s = new Spot();
-        s.path = c.key() + "/" + t.part;
+        s.path = c.key(NationId.ORDVARG) + "/" + t.part;
         // Weapons have a right and a left of their own, whichever hand holds them
         String own = t.part;
         for (String held : new String[]{"/weapon/", "/sword/", "/shield/", "/slung/"}) {
@@ -253,7 +280,7 @@ public final class LegionnairePainter {
     }
 
     private static char cut(Spot s, LegionClass c, SkinPainter.Texel t) {
-        Cut flat = FLAT.getOrDefault(c.key() + "/" + s.name, FLAT.get(s.name));
+        Cut flat = FLAT.getOrDefault(c.key(NationId.ORDVARG) + "/" + s.name, FLAT.get(s.name));
         if (flat != null) {
             return switch (s.side) {
                 case 0 -> flat.at(0, s.b);
@@ -263,7 +290,7 @@ public final class LegionnairePainter {
                 default -> flat.at(s.a, s.b);
             };
         }
-        Cut upright = UPRIGHT.getOrDefault(c.key() + "/" + s.name, UPRIGHT.get(s.name));
+        Cut upright = UPRIGHT.getOrDefault(c.key(NationId.ORDVARG) + "/" + s.name, UPRIGHT.get(s.name));
         if (upright != null) {
             return switch (s.side) {
                 case 4 -> upright.at(0, s.b);
@@ -277,6 +304,8 @@ public final class LegionnairePainter {
             case "hem" -> 3;
             case "train" -> 5;
             case "side_cloth" -> 3;
+            case "strip", "strip_mid" -> 5;
+            case "strip_a", "strip_b" -> 3;
             case "cape_hem" -> c == LegionClass.SILENT_VOLLEY ? 3 : 1;
             default -> 0;
         };
@@ -489,6 +518,8 @@ public final class LegionnairePainter {
             case "axle":
             case "elbow":
             case "ridge":
+            case "cup":
+            case "battlement":
                 return s.path.contains("pauldron") ? glass(s, 0.0f) : copper(s, 0.0f);
             default:
                 return plate(s);
@@ -586,6 +617,20 @@ public final class LegionnairePainter {
             }
             case "spike_0", "spike_1", "spike_2" -> {
                 return last ? copper(s, 0.0f) : glass(s, 0.24f - 0.08f * s.b);
+            }
+            case "tower" -> {
+                // An arrow slit in each of its walls
+                if (s.side == 1 && (s.a == 1 || s.a == 2) && s.b > 2 && s.b < 6) {
+                    return s.a == 1 ? 0xFF0B0A10 : glass(s, 0.22f);
+                }
+                if (wall && s.b == 6) {
+                    return copper(s, -0.05f);
+                }
+            }
+            case "lintel" -> {
+                if (s.side == 4 && s.b == 1) {
+                    return s.a % 2 == 0 ? copper(s, 0.15f) : glass(s, -0.1f);
+                }
             }
             case "toe" -> {
                 return glass(s, 0.16f);
@@ -754,7 +799,7 @@ public final class LegionnairePainter {
             return alpha(ramp(new int[]{0x8E120E, 0xE22A1C, 0xFF7A4A}, 0.35f + 0.5f * s.noise(13)), 255);
         }
         // The furnace shows through the seam of the breastplate, and between the two chevrons of the shield
-        boolean broad = s.path.startsWith("obsidian_vanguard") || s.path.startsWith("obsidian_cleaver");
+        boolean broad = s.path.startsWith("obsidian_vanguard") || s.path.startsWith("obsidian_cleaver") || s.path.startsWith("ordvarg_standard_bearer");
         if (broad && s.name.equals("prow") && s.side == 4 && s.a == 0 && s.b > 0 && s.b < 4) {
             return ember(0.44f - 0.08f * s.b);
         }
@@ -865,7 +910,7 @@ public final class LegionnairePainter {
         return ((h ^ h >>> 15) & 0xFFFF) / 65535.0f;
     }
 
-    private static int ramp(int[] colors, float v) {
+    static int ramp(int[] colors, float v) {
         float at = Math.max(0.0f, Math.min(1.0f, v)) * (colors.length - 1);
         int i = Math.min(colors.length - 2, (int) at);
         return PreviewStage.mix(colors[i], colors[i + 1], at - i);

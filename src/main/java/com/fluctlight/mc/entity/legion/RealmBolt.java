@@ -5,6 +5,9 @@ import com.fluctlight.mc.core.legion.RelationPolicy;
 import com.fluctlight.mc.registry.ModEntities;
 import com.fluctlight.mc.society.RealmTreaties;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -35,6 +38,8 @@ public class RealmBolt extends AbstractArrow {
     private static final String TAG_REVISION = "TreatyRevision";
     private static final String TAG_NATION = "Nation";
     private static final String TAG_SPENT = "Spent";
+
+    private static final EntityDataAccessor<Boolean> HELD = SynchedEntityData.defineId(RealmBolt.class, EntityDataSerializers.BOOLEAN);
 
     private int orderedRevision;
     private NationId nation = NationId.NONE;
@@ -147,6 +152,26 @@ public class RealmBolt extends AbstractArrow {
     }
 
     // ---- The rest -------------------------------------------------------------------------------------
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(HELD, false);
+    }
+
+    /** In the air for as long as a picture takes, see {@link Stillness}. */
+    @Override
+    public void tick() {
+        if (!level().isClientSide) {
+            boolean still = Stillness.holds(this);
+            if (still != entityData.get(HELD)) {
+                entityData.set(HELD, still);
+            }
+        }
+        if (!entityData.get(HELD)) {
+            super.tick();
+        }
+    }
 
     @Override
     protected double getDefaultGravity() {

@@ -30,14 +30,18 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.OBSIDIAN_CLEAVER.get());
                         output.accept(ModItems.OBSIDIAN_SHIELD.get());
                         output.accept(ModItems.SILENT_CROSSBOW.get());
+                        output.accept(ModItems.CANDELIS_GREAT_BANNER.get());
+                        output.accept(ModItems.ORDVARG_GREAT_BANNER.get());
                         output.accept(ModItems.LAMPBEARER_LANCER_SPAWN_EGG.get());
                         output.accept(ModItems.WHITE_WARHORSE_SPAWN_EGG.get());
                         output.accept(ModItems.VIGIL_SHIELD_SPAWN_EGG.get());
                         output.accept(ModItems.BELL_ARCHER_SPAWN_EGG.get());
+                        output.accept(ModItems.CANDELIS_STANDARD_BEARER_SPAWN_EGG.get());
                         output.accept(ModItems.OBSIDIAN_VANGUARD_SPAWN_EGG.get());
                         output.accept(ModItems.IRONGATE_HALBERDIER_SPAWN_EGG.get());
                         output.accept(ModItems.OBSIDIAN_CLEAVER_SPAWN_EGG.get());
                         output.accept(ModItems.SILENT_VOLLEY_SPAWN_EGG.get());
+                        output.accept(ModItems.ORDVARG_STANDARD_BEARER_SPAWN_EGG.get());
                     })
                     .build());
 

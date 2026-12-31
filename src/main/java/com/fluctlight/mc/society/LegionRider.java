@@ -3,7 +3,9 @@ package com.fluctlight.mc.society;
 import com.fluctlight.mc.core.legion.CavalryCharge;
 import com.fluctlight.mc.core.legion.CavalryCharge.Contact;
 import com.fluctlight.mc.core.legion.CavalryCharge.Stage;
+import com.fluctlight.mc.core.legion.Deed;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.OrderRefusal;
 import com.fluctlight.mc.core.legion.WeaponBeat;
 import com.fluctlight.mc.core.mind.PathLane;
 import com.fluctlight.mc.core.social.HerdTactics;
@@ -48,6 +50,11 @@ final class LegionRider {
     private static final long PASSES_FOR = 18L;
     private static final double BESIDE = 1.3;
     private static final long RELENTS_FOR = 60L;
+    /** Pace on the way back to its own. */
+    private static final double TURNS_BACK = 0.34;
+    private static final long SCOUTS = 5L;
+    /** So far to the side of the way someone still counts as standing before the lance. */
+    private static final double OPPOSITE = 4.0;
     /** How tired its horse is, for the next time the world is opened. */
     private static final String TAG_CHARGES = "flickermark_charges";
     private static final long NEVER = Long.MIN_VALUE / 2;
@@ -73,6 +80,8 @@ final class LegionRider {
     private int passSide = 1;
     private long relentedUntil = NEVER;
     private float veerYaw;
+    private double veerPace;
+    private long scoutAt;
 
     LegionRider(LegionConduct self) {
         this.self = self;
@@ -96,9 +105,45 @@ final class LegionRider {
         charge.breakOff(now);
         mark = null;
         relentedUntil = now + RELENTS_FOR;
+        veerPace = 0.0;
         if (horse != null) {
             veerYaw = horse.getYRot() + (soldier.getRandom().nextBoolean() ? 50.0f : -50.0f);
         }
+        return true;
+    }
+
+    /** Turns the horse around and rides back the way it came, away from this one. */
+    void turnBack(LivingEntity from, long now) {
+        if (charge.stage() != Stage.HALTED) {
+            charge.breakOff(now);
+        }
+        mark = null;
+        gainsUntil = passesUntil = NEVER;
+        relentedUntil = now + OrderRefusal.STANDS_DOWN;
+        veerPace = TURNS_BACK;
+        if (horse != null) {
+            veerYaw = yaw(horse, 2.0 * horse.getX() - from.getX(), 2.0 * horse.getZ() - from.getZ());
+        }
+    }
+
+    /** What the horse does for a while after its rider has thought better of it. */
+    private void veer(WarhorseEntity steed, long now) {
+        boolean turned = Mth.degreesDifferenceAbs(steed.getYRot(), veerYaw) < 60.0f;
+        double pace = !turned ? Math.min(veerPace, 0.12) : steed.isLaneOpen(3.0 + steed.pace() * 6.0) ? veerPace : 0.0;
+        steed.gallop(veerYaw, pace, now);
+    }
+
+    /** Someone dear among those the lance is lowered at: looked for every few ticks, from the first moment to the last. */
+    private boolean seesFriendAhead(ServerLevel level, WarhorseEntity steed, LivingEntity at, long now) {
+        if (now < scoutAt || at == null) {
+            return false;
+        }
+        scoutAt = now + SCOUTS;
+        RetainerEntity dear = self.dearOnTheWay(level, steed.position(), at.position(), OPPOSITE, now);
+        if (dear == null) {
+            return false;
+        }
+        self.refuse(dear, now);
         return true;
     }
 
@@ -112,6 +157,10 @@ final class LegionRider {
             return;
         }
         LivingEntity foe = self.isFoe(enemy) ? enemy : null;
+        if (now >= relentedUntil && isAiming() && seesFriendAhead(level, steed, mark == null ? foe : mark, now)) {
+            veer(steed, now);
+            return;
+        }
         if (mark != null && mark.isAlive() && !self.isFoe(mark) && isAiming()) {
             relent(now); // peace, or its heart
         }
@@ -132,12 +181,20 @@ final class LegionRider {
     }
 
     private void between(ServerLevel level, WarhorseEntity steed, LivingEntity foe, long now) {
-        if (foe == null || now < relentedUntil) {
-            steed.gallop(now < relentedUntil ? veerYaw : steed.getYRot(), 0.0, now);
+        if (now < relentedUntil) {
+            veer(steed, now);
+            return;
+        }
+        if (foe == null) {
+            steed.gallop(steed.getYRot(), 0.0, now);
             return;
         }
         double d = Math.sqrt(steed.distanceToSqr(foe));
         if (!soldier.isLanceSpent()) {
+            if (charge.stage() == Stage.IDLE && d >= TOO_CLOSE && d <= FARTHEST && seesFriendAhead(level, steed, foe, now)) {
+                veer(steed, now);
+                return;
+            }
             if (charge.stage() == Stage.IDLE && d >= TOO_CLOSE && d <= FARTHEST && charge.begin(now)) {
                 mark = foe;
                 gainsUntil = NEVER;
@@ -360,7 +417,7 @@ final class LegionRider {
                 charge.breakOff(now); // nobody holds the reins any more
             }
             if (now < relentedUntil && !steed.isRearing(now)) {
-                steed.gallop(veerYaw, 0.0, now);
+                veer(steed, now);
             }
         }
         if (before == Stage.HALTED) {
@@ -390,6 +447,7 @@ final class LegionRider {
                 thrown.clear();
                 inLine = false;
                 laneOpen = true;
+                self.deeds().add(Deed.CHARGED, now);
                 self.hideFace(now);
                 LegionField.of(level).rideOut(self);
                 if (line.claimHorn(now)) {

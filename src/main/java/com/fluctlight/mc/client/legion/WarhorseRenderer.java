@@ -49,7 +49,7 @@ public class WarhorseRenderer extends MobRenderer<WarhorseEntity, WarhorseModel>
     @Override
     public void render(WarhorseEntity horse, float yaw, float partialTick, PoseStack stack, MultiBufferSource buffers, int light) {
         model.prepare(poseOf(horse, partialTick));
-        super.render(horse, yaw, partialTick, stack, buffers, light);
+        super.render(horse, yaw, horse.isHeldStill() ? 1.0f : partialTick, stack, buffers, light);
     }
 
     @Override

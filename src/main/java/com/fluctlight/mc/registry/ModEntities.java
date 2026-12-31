@@ -2,7 +2,9 @@ package com.fluctlight.mc.registry;
 
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.entity.TossedItem;
+import com.fluctlight.mc.entity.legion.BattleBannerEntity;
 import com.fluctlight.mc.entity.legion.RealmBolt;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.fluctlight.mc.entity.legion.WarhorseEntity;
@@ -30,6 +32,8 @@ public final class ModEntities {
     public static final DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> IRONGATE_HALBERDIER = retainer(LegionClass.IRONGATE_HALBERDIER);
     public static final DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> OBSIDIAN_CLEAVER = retainer(LegionClass.OBSIDIAN_CLEAVER);
     public static final DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> SILENT_VOLLEY = retainer(LegionClass.SILENT_VOLLEY);
+    public static final DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> CANDELIS_STANDARD_BEARER = retainer(LegionClass.STANDARD_BEARER, NationId.CANDELIS);
+    public static final DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> ORDVARG_STANDARD_BEARER = retainer(LegionClass.STANDARD_BEARER, NationId.ORDVARG);
 
     /** Seen from 160 blocks away, like those who ride it. */
     public static final DeferredHolder<EntityType<?>, EntityType<WarhorseEntity>> WHITE_WARHORSE = ENTITY_TYPES.register("white_warhorse",
@@ -41,13 +45,28 @@ public final class ModEntities {
             () -> EntityType.Builder.<RealmBolt>of(RealmBolt::new, MobCategory.MISC)
                     .sized(0.4f, 0.4f).clientTrackingRange(8).updateInterval(10).build("realm_bolt"));
 
+    /** A great banner that stands on its own, falls, or lies in the mud. */
+    public static final DeferredHolder<EntityType<?>, EntityType<BattleBannerEntity>> BATTLE_BANNER = ENTITY_TYPES.register("battle_banner",
+            () -> EntityType.Builder.<BattleBannerEntity>of(BattleBannerEntity::new, MobCategory.MISC)
+                    .sized(0.8f, 0.8f).fireImmune().clientTrackingRange(10).updateInterval(4).build("battle_banner"));
+
     private static DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> retainer(LegionClass c) {
-        return ENTITY_TYPES.register(c.key(), () -> EntityType.Builder.<RetainerEntity>of((type, level) -> new RetainerEntity(type, level, c), MobCategory.MISC)
+        return retainer(c, c.nation());
+    }
+
+    private static DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> retainer(LegionClass c, NationId homeland) {
+        String key = c.key(homeland);
+        return ENTITY_TYPES.register(key, () -> EntityType.Builder.<RetainerEntity>of((type, level) -> new RetainerEntity(type, level, c, homeland), MobCategory.MISC)
                 .sized(0.6f, 1.95f).eyeHeight(1.7f).ridingOffset(-0.6f)
-                .clientTrackingRange(10).updateInterval(2).build(c.key()));
+                .clientTrackingRange(10).updateInterval(2).build(key));
     }
 
     public static EntityType<RetainerEntity> typeOf(LegionClass c) {
+        return typeOf(c, c.nation());
+    }
+
+    /** For those that both armies have, the one that serves this nation. */
+    public static EntityType<RetainerEntity> typeOf(LegionClass c, NationId homeland) {
         return switch (c) {
             case LAMPBEARER_LANCER -> LAMPBEARER_LANCER.get();
             case VIGIL_SHIELD -> VIGIL_SHIELD.get();
@@ -56,14 +75,19 @@ public final class ModEntities {
             case IRONGATE_HALBERDIER -> IRONGATE_HALBERDIER.get();
             case OBSIDIAN_CLEAVER -> OBSIDIAN_CLEAVER.get();
             case SILENT_VOLLEY -> SILENT_VOLLEY.get();
+            case STANDARD_BEARER -> homeland == NationId.ORDVARG ? ORDVARG_STANDARD_BEARER.get() : CANDELIS_STANDARD_BEARER.get();
         };
     }
 
     /** On the mod event bus. */
     public static void createAttributes(EntityAttributeCreationEvent event) {
         for (LegionClass c : LegionClass.values()) {
-            event.put(typeOf(c), RetainerEntity.attributes(c).build());
+            if (c.nation() != NationId.NONE) {
+                event.put(typeOf(c, c.nation()), RetainerEntity.attributes(c).build());
+            }
         }
+        event.put(CANDELIS_STANDARD_BEARER.get(), RetainerEntity.attributes(LegionClass.STANDARD_BEARER).build());
+        event.put(ORDVARG_STANDARD_BEARER.get(), RetainerEntity.attributes(LegionClass.STANDARD_BEARER).build());
         event.put(WHITE_WARHORSE.get(), WarhorseEntity.attributes().build());
     }
 

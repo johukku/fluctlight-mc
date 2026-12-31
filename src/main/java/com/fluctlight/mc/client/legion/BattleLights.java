@@ -203,7 +203,9 @@ public final class BattleLights {
     // ---- What happens once ----------------------------------------------------------------------------
 
     private static void watch(Minecraft mc, ClientLevel level, Watched w, boolean sparse) {
-        w.couch = Mth.approach(w.couch, isLevel(w.who) ? 1.0f : 0.0f, COUCHING);
+        if (!w.who.isHeldStill()) {
+            w.couch = Mth.approach(w.couch, isLevel(w.who) ? 1.0f : 0.0f, COUCHING);
+        }
         boolean spent = w.who.isLanceSpent();
         if (spent && !w.lanceSpent && w.distanceSq < DETAIL_SQ && bursts < MAX_BURSTS) {
             bursts++;
@@ -273,8 +275,8 @@ public final class BattleLights {
     /** @return whether this one counts as a source of light, even if it lets go of nothing in this very tick */
     private static boolean glow(Minecraft mc, ClientLevel level, Watched w, long now, boolean sparse) {
         RetainerEntity who = w.who;
-        boolean lamp = who.legionClass() == LegionClass.LAMPBEARER_LANCER || who.legionClass() == LegionClass.BELL_ARCHER;
-        boolean furnace = who.legionClass().nation() == NationId.ORDVARG && (who.isVisorDown() || behindShield(who));
+        boolean lamp = who.legionClass() == LegionClass.LAMPBEARER_LANCER || who.legionClass() == LegionClass.BELL_ARCHER || who.bannerNation() == NationId.CANDELIS;
+        boolean furnace = who.homeland() == NationId.ORDVARG && (who.isVisorDown() || behindShield(who));
         if (!lamp && !furnace) {
             return false;
         }
@@ -304,7 +306,10 @@ public final class BattleLights {
         double dz = who.getZ() - who.zo;
         double pace = Math.sqrt(dx * dx + dz * dz);
         Vec3 at;
-        if (who.legionClass() == LegionClass.BELL_ARCHER) {
+        if (who.bannerNation() == NationId.CANDELIS) {
+            // The one on top of the great banner, over the heads of all the others
+            at = beside(who, 0.4, 4.6, 0.45);
+        } else if (who.legionClass() == LegionClass.BELL_ARCHER) {
             // The lamp on the staff, over the left shoulder
             at = beside(who, -0.25, 1.85, -0.05);
         } else if (w.lanceSpent) {
@@ -378,7 +383,7 @@ public final class BattleLights {
 
     /** What twelve hundred pounds of horse throw behind them. */
     private static void hoofDust(Minecraft mc, ClientLevel level, WarhorseEntity horse, long now, boolean sparse) {
-        if (budget <= 0 || horse.isRemoved() || horse.gait() != WarhorseEntity.Gait.GALLOP || !horse.onGround() || now < NEXT_HOOF.get(horse.getId())) {
+        if (budget <= 0 || horse.isRemoved() || horse.isHeldStill() || horse.gait() != WarhorseEntity.Gait.GALLOP || !horse.onGround() || now < NEXT_HOOF.get(horse.getId())) {
             return;
         }
         // Not quite even, so that the horses of a line do not strike together

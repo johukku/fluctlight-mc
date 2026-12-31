@@ -25,6 +25,7 @@ final class CloakStates {
     private static final float VISOR_TICKS = 6.0f;
     private static final float COUCH_TICKS = 16.0f;
     private static final float SHIELD_TICKS = 5.0f;
+    private static final float KNEEL_TICKS = 6.0f;
     /** After a longer pause than this there is nothing to catch up with. */
     private static final int LOST = 20;
     /** Farther than this in one tick is no walking. */
@@ -47,6 +48,10 @@ final class CloakStates {
     private float shieldBefore;
     private float brace;
     private float braceBefore;
+    private float kneel;
+    private float kneelBefore;
+    /** Ticks for which this one has been held still, all told: they do not count for whatever moves the body. */
+    private int stood;
 
     private CloakStates() {
     }
@@ -58,12 +63,20 @@ final class CloakStates {
     /** Fills in whatever takes time. */
     void write(RetainerEntity soldier, float partialTick, double distance, LegionPose p) {
         follow(soldier, distance);
-        p.visor = smooth(Mth.lerp(partialTick, visorBefore, visor));
-        p.couch = Mth.lerp(partialTick, couchBefore, couch);
-        p.shield = Mth.lerp(partialTick, shieldBefore, shield);
-        p.brace = Mth.lerp(partialTick, braceBefore, brace);
+        // The body of one that is held still has arrived; only the cloth goes on
+        float body = soldier.isHeldStill() ? 1.0f : partialTick;
+        p.visor = smooth(Mth.lerp(body, visorBefore, visor));
+        p.couch = Mth.lerp(body, couchBefore, couch);
+        p.shield = Mth.lerp(body, shieldBefore, shield);
+        p.brace = Mth.lerp(body, braceBefore, brace);
+        p.kneel = smooth(Mth.lerp(body, kneelBefore, kneel));
         p.cloak = distance < FAR ? chain : null;
         p.partialTick = distance < NEAR ? partialTick : 1.0f;
+    }
+
+    /** Ticks this soldier has lived and moved: what it does by itself, like breathing, is counted from them. */
+    float age(RetainerEntity soldier, float partialTick) {
+        return soldier.tickCount - stood + (soldier.isHeldStill() ? 1.0f : partialTick);
     }
 
     private void follow(RetainerEntity soldier, double distance) {
@@ -84,7 +97,11 @@ final class CloakStates {
         z = soldier.getZ();
         yaw = soldier.yBodyRot;
         int ticks = fresh ? 1 : passed;
-        ease(soldier, fresh, ticks);
+        if (soldier.isHeldStill() && !fresh) {
+            stood += passed;
+        } else {
+            ease(soldier, fresh, ticks);
+        }
         if (fresh || dx * dx + dz * dz > LEAP * LEAP * ticks * ticks) {
             chain.settle();
             hanging = true;
@@ -131,13 +148,17 @@ final class CloakStates {
         float raised = soldier.isShieldRaised() || soldier.legionClass() == LegionClass.OBSIDIAN_VANGUARD && beat == WeaponBeat.SHIELD_TAP && !soldier.isBeatOver(now)
                 ? 1.0f : 0.0f;
         float set = soldier.isBraceActive() || beat == WeaponBeat.HALBERD_BRACE && soldier.beatAge(now) <= beat.duration() ? 1.0f : 0.0f;
+        float knee = soldier.isCrouching() ? 1.0f : 0.0f;
         if (fresh) {
+            kneelBefore = kneel = knee;
             visorBefore = visor = down;
             couchBefore = couch = level;
             shieldBefore = shield = raised;
             braceBefore = brace = set;
             return;
         }
+        kneelBefore = toward(kneel, knee, (ticks - 1) / KNEEL_TICKS);
+        kneel = toward(kneelBefore, knee, 1.0f / KNEEL_TICKS);
         visorBefore = toward(visor, down, (ticks - 1) / VISOR_TICKS);
         visor = toward(visorBefore, down, 1.0f / VISOR_TICKS);
         couchBefore = toward(couch, level, (ticks - 1) / COUCH_TICKS);
@@ -150,10 +171,20 @@ final class CloakStates {
     }
 
     /** How hard the wind blows, 0 to 1. The same for everyone: the cloaks of a whole line move together. */
-    private static double strength(long now) {
-        double t = now % 1_000_000L;
+    static double strength(double now) {
+        double t = now % 1_000_000.0;
         double gusts = 0.45 + 0.30 * Math.sin(t * 0.017) + 0.17 * Math.sin(t * 0.053 + 1.3) + 0.08 * Math.sin(t * 0.21 + 0.7);
         return Mth.clamp(gusts, 0.0, 1.0);
+    }
+
+    /** The clock of the wind, small enough to be exact between two ticks. */
+    static float time(long now, float partialTick) {
+        return now % 48_000L + partialTick;
+    }
+
+    /** Gusts arrive here a little later than over there. */
+    static float place(double x, double z) {
+        return (float) Mth.positiveModulo(x * 0.55 + z * 0.35, Math.PI * 2.0);
     }
 
     private static float toward(float from, float to, float step) {

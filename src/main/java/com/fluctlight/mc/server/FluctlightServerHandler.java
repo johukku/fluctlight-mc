@@ -17,6 +17,7 @@ import com.fluctlight.mc.entity.TossedItem;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.TreatyLedger;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
+import com.fluctlight.mc.entity.legion.Stillness;
 import com.fluctlight.mc.entity.legion.WarhorseEntity;
 import com.fluctlight.mc.society.LegionConduct;
 import com.fluctlight.mc.society.RealmTreaties;
@@ -560,7 +561,7 @@ public final class FluctlightServerHandler {
         society.tick(gameTime);
 
         for (Mob mob : mobs.get(level.dimension())) {
-            if (!mob.isAlive() || mob.isRemoved() || !mob.isAddedToLevel() || mob.level() != level) {
+            if (!mob.isAlive() || mob.isRemoved() || !mob.isAddedToLevel() || mob.level() != level || Stillness.holds(mob)) {
                 continue;
             }
             if (collectActiveWolves && mob instanceof Wolf) {

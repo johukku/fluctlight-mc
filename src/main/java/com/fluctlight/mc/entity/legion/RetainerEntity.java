@@ -3,15 +3,22 @@ package com.fluctlight.mc.entity.legion;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.legion.BannerDuty;
 import com.fluctlight.mc.core.legion.CavalryCharge;
 import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.RelationPolicy;
 import com.fluctlight.mc.core.legion.WeaponBeat;
+import com.fluctlight.mc.core.social.Allegiance;
 import com.fluctlight.mc.core.social.MoraleStance;
+import com.fluctlight.mc.item.legion.GreatBannerItem;
 import com.fluctlight.mc.registry.ModEntities;
 import com.fluctlight.mc.registry.ModItems;
+import com.fluctlight.mc.registry.ModSounds;
+import com.fluctlight.mc.society.LegionConduct;
 import com.fluctlight.mc.society.RealmTreaties;
+import com.fluctlight.mc.society.WarBanners;
+import com.fluctlight.mc.world.BannerLedger;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -22,6 +29,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -50,6 +58,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ItemAbilities;
 import net.neoforged.neoforge.event.EventHooks;
 
@@ -70,6 +79,9 @@ public class RetainerEntity extends PathfinderMob {
     private static final EntityDataAccessor<Byte> MUD = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Byte> FILIGREE = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Boolean> SHIELD_RAISED = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Byte> BANNER = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.BYTE);
+    private static final EntityDataAccessor<Long> BANNER_SINCE = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> HELD_AT = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.LONG);
 
     /** Whoever is further away than this is no longer its business. */
     static final double GIVE_UP_SQ = 48.0 * 48.0;
@@ -87,8 +99,14 @@ public class RetainerEntity extends PathfinderMob {
     private static final String TAG_LANCE_SPENT = "LanceSpent";
     private static final String TAG_MUD = "Mud";
     private static final String TAG_OUTFITTED = "Outfitted";
+    private static final String TAG_BANNER = "Banner";
+    private static final String TAG_BANNER_COUNT = "BannerCount";
+    private static final String TAG_BANNER_NATION = "BannerNation";
+    private static final String TAG_STOWED = "Stowed";
+    private static final String TAG_STOWED_OFF = "StowedOff";
 
     private final LegionClass legionClass;
+    private final NationId homeland;
     /** Ids of those the present blow has already met: one blow hurts nobody twice. */
     private final IntOpenHashSet struck = new IntOpenHashSet();
     private long struckBlow = Long.MIN_VALUE;
@@ -103,12 +121,20 @@ public class RetainerEntity extends PathfinderMob {
     private long nextWeatheringAt;
     private double weatheredX;
     private double weatheredZ;
+    /** Which of all banners it has, see {@link BannerLedger}. Null if it has none. */
+    private UUID banner;
+    private int bannerCount;
+    /** What was in its hands before they were needed for something else. Null if it has it in its hands. */
+    private ItemStack stowed;
+    private ItemStack stowedOff = ItemStack.EMPTY;
 
-    public RetainerEntity(EntityType<? extends RetainerEntity> type, Level level, LegionClass legionClass) {
+    /** @param homeland whose arms it wears. That does not change, even if it serves someone else one day */
+    public RetainerEntity(EntityType<? extends RetainerEntity> type, Level level, LegionClass legionClass, NationId homeland) {
         super(type, level);
         this.legionClass = legionClass;
-        entityData.set(NATION, legionClass.nation().id());
-        entityData.set(VISOR_DOWN, legionClass.visored() && legionClass.nation() == NationId.ORDVARG);
+        this.homeland = homeland;
+        entityData.set(NATION, homeland.id());
+        entityData.set(VISOR_DOWN, legionClass.visored() && homeland == NationId.ORDVARG);
     }
 
     public static AttributeSupplier.Builder attributes(LegionClass c) {
@@ -144,6 +170,9 @@ public class RetainerEntity extends PathfinderMob {
         builder.define(MUD, (byte) 0);
         builder.define(FILIGREE, (byte) 0);
         builder.define(SHIELD_RAISED, false);
+        builder.define(BANNER, NationId.NONE.id());
+        builder.define(BANNER_SINCE, 0L);
+        builder.define(HELD_AT, 0L);
     }
 
     // ---- What others can see --------------------------------------------------------------------------
@@ -151,6 +180,11 @@ public class RetainerEntity extends PathfinderMob {
     /** Fixed by the entity type, and thereby known to every client. */
     public LegionClass legionClass() {
         return legionClass;
+    }
+
+    /** Whose arms it wears, white or black. Fixed by the entity type as well. */
+    public NationId homeland() {
+        return homeland;
     }
 
     public NationId nation() {
@@ -185,9 +219,9 @@ public class RetainerEntity extends PathfinderMob {
         }
         // Whatever else somebody has put into its hand stays there
         if (spent && getMainHandItem().is(ModItems.LAMPBEARER_LANCE.get())) {
-            arm(EquipmentSlot.MAINHAND, ModItems.LAMPBEARER_LONGSWORD.get());
+            arm(EquipmentSlot.MAINHAND, new ItemStack(ModItems.LAMPBEARER_LONGSWORD.get()));
         } else if (!spent && getMainHandItem().is(ModItems.LAMPBEARER_LONGSWORD.get())) {
-            arm(EquipmentSlot.MAINHAND, ModItems.LAMPBEARER_LANCE.get());
+            arm(EquipmentSlot.MAINHAND, new ItemStack(ModItems.LAMPBEARER_LANCE.get()));
         }
     }
 
@@ -235,7 +269,13 @@ public class RetainerEntity extends PathfinderMob {
 
     /** Ticks since the beat began. */
     public long beatAge(long now) {
-        return now - entityData.get(BEAT_START);
+        long held = entityData.get(HELD_AT);
+        return (held != 0L ? held : now) - entityData.get(BEAT_START);
+    }
+
+    /** Whether it stands still in the middle of whatever it was doing, for a picture. See {@link Stillness}. */
+    public boolean isHeldStill() {
+        return entityData.get(HELD_AT) != 0L;
     }
 
     /** Whether no blow is under way. */
@@ -262,6 +302,122 @@ public class RetainerEntity extends PathfinderMob {
         entityData.set(FILIGREE, (byte) Math.max(0, Math.min(3, level)));
     }
 
+    // ---- The great banner -----------------------------------------------------------------------------
+
+    /** It holds a great banner in both hands. */
+    public boolean carriesBanner() {
+        return entityData.get(BANNER) != NationId.NONE.id();
+    }
+
+    /** Whose colors these are. NONE if it carries no banner. */
+    public NationId bannerNation() {
+        return NationId.fromId(entityData.get(BANNER));
+    }
+
+    /** Ticks since it took hold of the banner. */
+    public long bannerAge(long now) {
+        long held = entityData.get(HELD_AT);
+        return (held != 0L ? held : now) - entityData.get(BANNER_SINCE);
+    }
+
+    /** Known to the server only. */
+    public UUID bannerId() {
+        return banner;
+    }
+
+    /** Both hands are needed: the weapon goes to the back, the shield too. */
+    public void stowArms() {
+        if (stowed == null) {
+            stowed = getMainHandItem().copy();
+            stowedOff = getOffhandItem().copy();
+            setShieldRaised(false);
+            arm(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            arm(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+        }
+    }
+
+    /** And back into the hands. */
+    public void takeArms() {
+        if (stowed != null && !carriesBanner()) {
+            arm(EquipmentSlot.MAINHAND, stowed);
+            arm(EquipmentSlot.OFFHAND, stowedOff);
+            stowed = null;
+            stowedOff = ItemStack.EMPTY;
+        }
+    }
+
+    public boolean hasStowedArms() {
+        return stowed != null;
+    }
+
+    /** Only for {@link BattleBannerEntity#giveTo} and for one that comes with its own: the book says so already. */
+    void receiveBanner(UUID id, int count, NationId colors, long now) {
+        stowArms();
+        banner = id;
+        bannerCount = count;
+        entityData.set(BANNER_SINCE, now);
+        entityData.set(BANNER, colors.id());
+        arm(EquipmentSlot.MAINHAND, GreatBannerItem.of(colors));
+        playSound(ModSounds.LEGION_BANNER_RAISE.get(), 1.5f, 1.0f);
+    }
+
+    /**
+     * Lets go of the banner, dead or alive. It falls where they stand.
+     *
+     * @param yaw to which side
+     * @return what falls, or null if it had none
+     */
+    public BattleBannerEntity dropBanner(float yaw) {
+        if (banner == null || !(level() instanceof ServerLevel level)) {
+            return null;
+        }
+        Allegiance a = getData(FluctlightAttachments.FLUCTLIGHT).allegiance;
+        BattleBannerEntity fallen = BattleBannerEntity.slip(level, this, banner, bannerNation(),
+                a.belongs() ? new UUID(a.groupMost, a.groupLeast) : null, yaw);
+        forgetBanner();
+        return fallen;
+    }
+
+    private void forgetBanner() {
+        banner = null;
+        entityData.set(BANNER, NationId.NONE.id());
+        entityData.set(BANNER_SINCE, 0L);
+        if (stowed == null) {
+            arm(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        } else if (isAlive()) {
+            takeArms();
+        } else {
+            arm(EquipmentSlot.MAINHAND, ItemStack.EMPTY); // the dead reach for nothing
+        }
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        super.die(source);
+        if (dead && banner != null) {
+            Vec3 from = source.getSourcePosition();
+            float yaw = from == null || from.distanceToSqr(position()) < 1.0e-4 ? getYRot()
+                    : (float) Math.toDegrees(Math.atan2(getZ() - from.z, getX() - from.x)) - 90.0f;
+            dropBanner(yaw);
+        }
+    }
+
+    @Override
+    public void onAddedToLevel() {
+        super.onAddedToLevel();
+        if (level() instanceof ServerLevel level && banner != null && !BannerLedger.of(level).admit(banner, getUUID(), bannerCount)) {
+            forgetBanner(); // somebody else has had it since this was written down
+        }
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (reason.shouldDestroy() && banner != null && level() instanceof ServerLevel level) {
+            BannerLedger.of(level).retire(banner, getUUID()); // taken out of the world, and the banner with it
+        }
+        super.remove(reason);
+    }
+
     // ---- For those who lead it ------------------------------------------------------------------------
 
     /** Hands it the arms of its class. Called when it is spawned; tests that skip the spawn rules call it themselves. */
@@ -275,21 +431,29 @@ public class RetainerEntity extends PathfinderMob {
             case IRONGATE_HALBERDIER -> ModItems.IRONGATE_HALBERD.get();
             case OBSIDIAN_CLEAVER -> ModItems.OBSIDIAN_CLEAVER.get();
             case SILENT_VOLLEY -> ModItems.SILENT_CROSSBOW.get();
+            case STANDARD_BEARER -> homeland == NationId.ORDVARG ? Items.IRON_SWORD : ModItems.LAMPBEARER_LONGSWORD.get();
         };
         Item off = switch (legionClass) {
             case VIGIL_SHIELD -> ModItems.VIGIL_SHIELD.get();
             case OBSIDIAN_VANGUARD -> ModItems.OBSIDIAN_SHIELD.get();
             default -> Items.AIR;
         };
-        arm(EquipmentSlot.MAINHAND, main);
-        arm(EquipmentSlot.OFFHAND, off);
+        if (stowed != null) {
+            return; // has had its arms before, and they are on its back
+        }
+        arm(EquipmentSlot.MAINHAND, new ItemStack(main));
+        arm(EquipmentSlot.OFFHAND, new ItemStack(off));
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             setDropChance(slot, 0.0f); // these arms are given, never looted
         }
+        if (legionClass == LegionClass.STANDARD_BEARER && level() instanceof ServerLevel level) {
+            UUID id = UUID.randomUUID();
+            receiveBanner(id, BannerLedger.of(level).found(id, getUUID()), homeland, level.getGameTime() - BannerDuty.LIFT_TICKS);
+        }
     }
 
-    private void arm(EquipmentSlot slot, Item item) {
-        setItemSlot(slot, new ItemStack(item));
+    private void arm(EquipmentSlot slot, ItemStack stack) {
+        setItemSlot(slot, stack);
         setDropChance(slot, 0.0f);
     }
 
@@ -364,6 +528,15 @@ public class RetainerEntity extends PathfinderMob {
         tag.putBoolean(TAG_LANCE_SPENT, isLanceSpent());
         tag.putFloat(TAG_MUD, mud);
         tag.putBoolean(TAG_OUTFITTED, outfitted);
+        if (banner != null) {
+            tag.putUUID(TAG_BANNER, banner);
+            tag.putInt(TAG_BANNER_COUNT, bannerCount);
+            tag.putString(TAG_BANNER_NATION, bannerNation().key());
+        }
+        if (stowed != null) {
+            tag.put(TAG_STOWED, stowed.saveOptional(registryAccess()));
+            tag.put(TAG_STOWED_OFF, stowedOff.saveOptional(registryAccess()));
+        }
     }
 
     /** Blows, braces and charges are not saved: it wakes up standing. */
@@ -376,6 +549,16 @@ public class RetainerEntity extends PathfinderMob {
         entityData.set(LANCE_SPENT, tag.getBoolean(TAG_LANCE_SPENT));
         setMudLevel(tag.getFloat(TAG_MUD));
         outfitted = tag.getBoolean(TAG_OUTFITTED);
+        banner = tag.hasUUID(TAG_BANNER) ? tag.getUUID(TAG_BANNER) : null;
+        bannerCount = tag.getInt(TAG_BANNER_COUNT);
+        entityData.set(BANNER, (banner == null ? NationId.NONE : NationId.fromKey(tag.getString(TAG_BANNER_NATION))).id());
+        if (tag.contains(TAG_STOWED, Tag.TAG_COMPOUND)) {
+            stowed = ItemStack.parseOptional(registryAccess(), tag.getCompound(TAG_STOWED));
+            stowedOff = ItemStack.parseOptional(registryAccess(), tag.getCompound(TAG_STOWED_OFF));
+        } else {
+            stowed = null;
+            stowedOff = ItemStack.EMPTY;
+        }
     }
 
     @Override
@@ -391,9 +574,46 @@ public class RetainerEntity extends PathfinderMob {
     // ---- Every tick -----------------------------------------------------------------------------------
 
     @Override
+    public void tick() {
+        long held = entityData.get(HELD_AT);
+        if (level().isClientSide) {
+            if (held != 0L && isAlive()) {
+                Stillness.holdPose(this);
+                return;
+            }
+        } else if (Stillness.holds(this)) {
+            if (held == 0L) {
+                entityData.set(HELD_AT, level().getGameTime());
+            }
+            if (carriesBanner()) {
+                WarBanners.report(this);
+            }
+            return;
+        } else if (held != 0L) {
+            long pause = level().getGameTime() - held;
+            entityData.set(HELD_AT, 0L);
+            entityData.set(BEAT_START, entityData.get(BEAT_START) + pause);
+            entityData.set(BANNER_SINCE, entityData.get(BANNER_SINCE) + pause);
+            LegionConduct conduct = LegionConduct.of(this);
+            if (conduct != null) {
+                conduct.postpone(pause);
+            }
+        }
+        super.tick();
+    }
+
+    @Override
+    public boolean isInvulnerableTo(DamageSource source) {
+        return super.isInvulnerableTo(source) || Stillness.holds(this) && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
+    }
+
+    @Override
     protected void customServerAiStep() {
         super.customServerAiStep();
         long now = level().getGameTime();
+        if (carriesBanner()) {
+            WarBanners.report(this);
+        }
         if (!settled) {
             settle(now);
         }
@@ -423,7 +643,7 @@ public class RetainerEntity extends PathfinderMob {
         nextTargetCheckAt = now + Math.floorMod(getId(), (int) TARGET_CHECK);
         setNation(nation());
         setStigmaFiligree(getData(FluctlightAttachments.FLUCTLIGHT).stigmaLevel);
-        if (!outfitted && getMainHandItem().isEmpty() && getOffhandItem().isEmpty()) {
+        if (!outfitted && stowed == null && getMainHandItem().isEmpty() && getOffhandItem().isEmpty()) {
             outfit();
         }
         outfitted = true;

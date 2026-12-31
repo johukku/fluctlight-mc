@@ -8,6 +8,7 @@ import com.fluctlight.mc.client.legion.WarhorseModel;
 import com.fluctlight.mc.core.legion.CavalryCharge;
 import com.fluctlight.mc.core.legion.CloakChain;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.WeaponBeat;
 import com.fluctlight.mc.entity.legion.WarhorseEntity.Gait;
 import net.minecraft.client.renderer.LightTexture;
@@ -15,14 +16,14 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
 /** The white lamps, in the poses in which players will meet them. */
 final class KnightPreview {
-    private static final Map<LegionClass, LegionModel> MODELS = new EnumMap<>(LegionClass.class);
+    private static final Map<String, LegionModel> MODELS = new HashMap<>();
 
     private KnightPreview() {
     }
@@ -84,7 +85,8 @@ final class KnightPreview {
                 mounted("at a gallop", false, SteedPreview.moving(Gait.GALLOP, 1.0f, 0.15f), pose(lancer, KnightPreview::charge)))));
         all.add(new ModelPreview.Subject("lancer_close", 1.55f, 1.35f, List.of(
                 shot("visor up", false, pose(lancer, p -> p.visor = 0.0f)),
-                shot("visor down", false, pose(lancer, p -> p.visor = 1.0f)))));
+                shot("visor down", false, pose(lancer, p -> p.visor = 1.0f)),
+                shot("three times mended", false, pose(lancer, p -> p.filigree = 3)))));
         all.add(foot("vigil_shield", LegionClass.VIGIL_SHIELD, p -> p.shield = 1.0f));
         all.add(foot("bell_archer", LegionClass.BELL_ARCHER, p -> {
             p.beat = WeaponBeat.BOW_SHOT;
@@ -168,6 +170,7 @@ final class KnightPreview {
     static LegionPose pose(LegionClass c, Consumer<LegionPose> set) {
         LegionPose p = new LegionPose();
         p.legionClass = c;
+        p.homeland = c.nation() == NationId.NONE ? NationId.CANDELIS : c.nation();
         p.visor = c.visored() ? 1.0f : 0.0f;
         p.ageInTicks = 40.0f;
         set.accept(p);
@@ -195,8 +198,8 @@ final class KnightPreview {
 
     /** The soldier with everything the renderer lays over it. */
     static void draw(PreviewStage stage, LegionPose p, double x, double y, double z) {
-        LegionModel model = MODELS.computeIfAbsent(p.legionClass, c -> new LegionModel(LegionModel.createBodyLayer(c).bakeRoot()));
-        String path = "entity/legion/" + p.legionClass.key();
+        LegionModel model = MODELS.computeIfAbsent(p.legionClass.key(p.homeland), c -> new LegionModel(LegionModel.createBodyLayer(p.legionClass, p.homeland).bakeRoot()));
+        String path = "entity/legion/" + p.legionClass.key(p.homeland);
         layer(stage, model, p, path + ".png", x, y, z, false, -1);
         if (p.filigree > 0) {
             layer(stage, model, p, seams(ModelPreview.texture(path + "_filigree.png"), p.filigree), x, y, z, false, -1);
@@ -205,6 +208,9 @@ final class KnightPreview {
             layer(stage, model, p, path + "_mud.png", x, y, z, false, Math.round(p.mud * 255.0f) << 24 | 0xFFFFFF);
         }
         layer(stage, model, p, path + "_glow.png", x, y, z, true, -1);
+        if (p.banner != NationId.NONE) {
+            BannerPreview.carried(stage, model, p, x, y, z);
+        }
     }
 
     /** The seams up to this level, as the game divides them when it loads the picture. */

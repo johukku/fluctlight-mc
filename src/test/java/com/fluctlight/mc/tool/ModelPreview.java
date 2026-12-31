@@ -38,6 +38,7 @@ public final class ModelPreview {
         List<Subject> subjects = new ArrayList<>();
         subjects.addAll(KnightPreview.subjects());
         subjects.addAll(LegionnairePreview.subjects());
+        subjects.addAll(BannerPreview.subjects());
         subjects.addAll(SteedPreview.subjects());
         subjects.addAll(ArmsPreview.subjects());
         File out = new File(System.getProperty("preview.out", "build/preview"));

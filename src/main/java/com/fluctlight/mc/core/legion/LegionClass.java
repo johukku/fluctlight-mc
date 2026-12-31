@@ -11,7 +11,9 @@ public enum LegionClass {
     OBSIDIAN_VANGUARD(3, "obsidian_vanguard", NationId.ORDVARG, false, true, true, 2.6),
     IRONGATE_HALBERDIER(4, "irongate_halberdier", NationId.ORDVARG, false, true, false, 3.8),
     OBSIDIAN_CLEAVER(5, "obsidian_cleaver", NationId.ORDVARG, false, true, false, 3.4),
-    SILENT_VOLLEY(6, "silent_volley", NationId.ORDVARG, false, true, false, 2.2);
+    SILENT_VOLLEY(6, "silent_volley", NationId.ORDVARG, false, true, false, 2.2),
+    /** Both armies have them: which one it serves is up to its entity type. The reach is that of its sidearm. */
+    STANDARD_BEARER(7, "standard_bearer", NationId.NONE, false, true, false, 2.6);
 
     public static final double HEALTH = 24.0;
     public static final double ARMOR = 12.0;
@@ -39,11 +41,17 @@ public enum LegionClass {
         return id;
     }
 
-    /** Registry path of its entity type. */
+    /** Registry path of its entity type, or the end of it if both armies have such soldiers. */
     public String key() {
         return key;
     }
 
+    /** Registry path of the entity type that serves this nation. Its textures have the same name. */
+    public String key(NationId homeland) {
+        return nation == NationId.NONE ? homeland.key() + "_" + key : key;
+    }
+
+    /** NONE if both armies have them. */
     public NationId nation() {
         return nation;
     }
@@ -78,7 +86,7 @@ public enum LegionClass {
     /** The beat of its ordinary blow. */
     public WeaponBeat blow() {
         return switch (this) {
-            case LAMPBEARER_LANCER, VIGIL_SHIELD, BELL_ARCHER -> WeaponBeat.LONGSWORD_SLASH;
+            case LAMPBEARER_LANCER, VIGIL_SHIELD, BELL_ARCHER, STANDARD_BEARER -> WeaponBeat.LONGSWORD_SLASH;
             case OBSIDIAN_VANGUARD, SILENT_VOLLEY -> WeaponBeat.GLADIUS_STAB;
             case IRONGATE_HALBERDIER -> WeaponBeat.HALBERD_THRUST;
             case OBSIDIAN_CLEAVER -> WeaponBeat.CLEAVE;

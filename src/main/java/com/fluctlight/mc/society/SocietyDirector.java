@@ -18,6 +18,7 @@ import com.fluctlight.mc.core.social.Morale;
 import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.core.social.Observation;
 import com.fluctlight.mc.core.social.SquadRank;
+import com.fluctlight.mc.entity.legion.Stillness;
 import com.fluctlight.mc.core.social.VillageDefense;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import com.fluctlight.mc.world.SpatialMobGrid;
@@ -97,11 +98,13 @@ public final class SocietyDirector {
     public static void clearLevel(ResourceKey<Level> dimension) {
         WORLDS.remove(dimension);
         LegionField.clearLevel(dimension);
+        Stillness.clearLevel(dimension);
     }
 
     public static void clearAll() {
         WORLDS.clear();
         LegionField.clearAll();
+        Stillness.clearAll();
     }
 
     static FluctlightState heart(Mob mob) {

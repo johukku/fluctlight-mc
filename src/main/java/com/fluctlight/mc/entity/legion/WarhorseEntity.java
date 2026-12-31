@@ -17,6 +17,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -53,6 +54,7 @@ public class WarhorseEntity extends PathfinderMob {
     private static final EntityDataAccessor<Byte> GAIT = SynchedEntityData.defineId(WarhorseEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Byte> MUD = SynchedEntityData.defineId(WarhorseEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Boolean> GUARDING = SynchedEntityData.defineId(WarhorseEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> HELD = SynchedEntityData.defineId(WarhorseEntity.class, EntityDataSerializers.BOOLEAN);
 
     /** Whoever leads it has to say so every tick; one lost tick is forgiven. */
     private static final long LEASE = 2L;
@@ -152,6 +154,7 @@ public class WarhorseEntity extends PathfinderMob {
         builder.define(GAIT, (byte) 0);
         builder.define(MUD, (byte) 0);
         builder.define(GUARDING, false);
+        builder.define(HELD, false);
     }
 
     public NationId nation() {
@@ -306,8 +309,27 @@ public class WarhorseEntity extends PathfinderMob {
 
     // ---- Every tick -----------------------------------------------------------------------------------
 
+    /** Whether it stands still in the middle of a stride, for a picture. See {@link Stillness}. */
+    public boolean isHeldStill() {
+        return entityData.get(HELD);
+    }
+
     @Override
     public void tick() {
+        if (level().isClientSide) {
+            if (isHeldStill() && isAlive()) {
+                Stillness.holdPose(this);
+                return;
+            }
+        } else {
+            boolean still = Stillness.holds(this);
+            if (still != isHeldStill()) {
+                entityData.set(HELD, still);
+            }
+            if (still) {
+                return;
+            }
+        }
         super.tick();
         double moved = Math.hypot(getX() - xo, getZ() - zo);
         pace = moved > NO_STEP ? 0.0 : moved;
@@ -507,6 +529,9 @@ public class WarhorseEntity extends PathfinderMob {
     @Override
     public boolean isInvulnerableTo(DamageSource source) {
         Entity who = source.getEntity();
+        if (Stillness.holds(this) && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            return true;
+        }
         return (who instanceof RetainerEntity up && hasPassenger(up)) || (who != null && Comrades.onSameSide(nation(), who))
                 || super.isInvulnerableTo(source);
     }

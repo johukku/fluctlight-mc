@@ -45,7 +45,13 @@ abstract class LegionArms {
             case IRONGATE_HALBERDIER -> new Halberd(self);
             case OBSIDIAN_CLEAVER -> new Cleaver(self);
             case SILENT_VOLLEY -> new Volley(self);
+            case STANDARD_BEARER -> new Sidearm(self);
         };
+    }
+
+    /** What anyone does who has a great banner in both hands. */
+    static LegionArms withBanner(LegionConduct self) {
+        return new Bearer(self);
     }
 
     /** One tick of a fight. It is neither staggered nor braced. */
@@ -127,6 +133,59 @@ abstract class LegionArms {
                 blow(enemy, now);
             }
             self.approach(enemy, at, 1.9, Math.max(1.05, speed), now);
+        }
+    }
+
+    // ---- The one with the banner ----------------------------------------------------------------------
+
+    /** No weapon and no hand for one: it stands behind the others, where all of them can see it, and comes along. */
+    private static final class Bearer extends LegionArms {
+        private static final double BEHIND = 2.6;
+        private static final double SHIES_AT = 5.0;
+        private static final double WITH_THEM = 14.0;
+
+        Bearer(LegionConduct self) {
+            super(self);
+        }
+
+        @Override
+        void fight(ServerLevel level, LivingEntity enemy, Vec3 at, double speed, long now) {
+            if (distanceTo(at) < SHIES_AT && self.backOff(enemy, 3.0, 1.0, now)) {
+                return;
+            }
+            double x = 0.0;
+            double z = 0.0;
+            int n = 0;
+            for (int i = 0; i < self.companySize(); i++) {
+                RetainerEntity mate = self.companion(i);
+                if (mate != null && !mate.isPassenger() && mate.distanceToSqr(soldier) < WITH_THEM * WITH_THEM) {
+                    x += mate.getX();
+                    z += mate.getZ();
+                    n++;
+                }
+            }
+            double dx = n == 0 ? 0.0 : at.x - x / n;
+            double dz = n == 0 ? 0.0 : at.z - z / n;
+            double d = Math.sqrt(dx * dx + dz * dz);
+            if (d < 0.5) {
+                body.hold(now);
+                self.turnTo(self.yawTo(at.x, at.z), 10.0f);
+            } else if (self.goTo(x / n - dx / d * BEHIND, z / n - dz / d * BEHIND, enemy, Math.max(1.0, speed), now)) {
+                self.turnTo(self.yawTo(at.x, at.z), 10.0f);
+            }
+        }
+    }
+
+    /** The same one after it has lost it. */
+    private static final class Sidearm extends LegionArms {
+        Sidearm(LegionConduct self) {
+            super(self);
+        }
+
+        @Override
+        void fight(ServerLevel level, LivingEntity enemy, Vec3 at, double speed, long now) {
+            blow(enemy, now);
+            self.approach(enemy, at, 1.9, Math.max(1.0, speed), now);
         }
     }
 

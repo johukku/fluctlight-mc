@@ -1,11 +1,13 @@
 package com.fluctlight.mc.registry;
 
 import com.fluctlight.mc.FluctlightMod;
+import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.item.DilemmaTetherItem;
 import com.fluctlight.mc.item.FluctlightGogglesItem;
 import com.fluctlight.mc.item.GnawedBoneItem;
 import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.item.MemoryAnchorItem;
+import com.fluctlight.mc.item.legion.GreatBannerItem;
 import com.fluctlight.mc.item.legion.LampbearerLanceItem;
 import com.fluctlight.mc.item.legion.ObsidianCleaverItem;
 import com.fluctlight.mc.item.legion.RealmBladeItem;
@@ -83,6 +85,12 @@ public final class ModItems {
                     arms().durability(620).component(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY)
             ));
 
+    public static final DeferredItem<GreatBannerItem> CANDELIS_GREAT_BANNER =
+            ITEMS.register("candelis_great_banner", () -> new GreatBannerItem(NationId.CANDELIS, arms()));
+
+    public static final DeferredItem<GreatBannerItem> ORDVARG_GREAT_BANNER =
+            ITEMS.register("ordvarg_great_banner", () -> new GreatBannerItem(NationId.ORDVARG, arms()));
+
     // ---- Those who carry them ----
     public static final DeferredItem<DeferredSpawnEggItem> LAMPBEARER_LANCER_SPAWN_EGG =
             egg(ModEntities.LAMPBEARER_LANCER, "lampbearer_lancer", 0xF4F1E8, 0xE3B54A);
@@ -98,6 +106,10 @@ public final class ModItems {
             egg(ModEntities.OBSIDIAN_CLEAVER, "obsidian_cleaver", 0x100D14, 0xC22A1F);
     public static final DeferredItem<DeferredSpawnEggItem> SILENT_VOLLEY_SPAWN_EGG =
             egg(ModEntities.SILENT_VOLLEY, "silent_volley", 0x2A262E, 0x8A3B24);
+    public static final DeferredItem<DeferredSpawnEggItem> CANDELIS_STANDARD_BEARER_SPAWN_EGG =
+            egg(ModEntities.CANDELIS_STANDARD_BEARER, "candelis_standard_bearer", 0xFBF8F0, 0xF2C75C);
+    public static final DeferredItem<DeferredSpawnEggItem> ORDVARG_STANDARD_BEARER_SPAWN_EGG =
+            egg(ModEntities.ORDVARG_STANDARD_BEARER, "ordvarg_standard_bearer", 0x141118, 0x9E1B22);
     public static final DeferredItem<DeferredSpawnEggItem> WHITE_WARHORSE_SPAWN_EGG =
             egg(ModEntities.WHITE_WARHORSE, "white_warhorse", 0xFFFFFF, 0x8FA9CF);
 

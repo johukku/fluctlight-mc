@@ -1,0 +1,7 @@
+{
+  "type": "flickermark:twin_gate_valley",
+  "biomes": "#flickermark:has_structure/twin_gate_valley",
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "none"
+}

@@ -1,5 +1,7 @@
 package com.fluctlight.mc.society;
 
+import com.fluctlight.mc.entity.legion.BattleBannerEntity;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -21,6 +23,8 @@ final class LegionField {
     private final BattleLease battles = new BattleLease();
     private final List<LegionConduct> chargers = new ArrayList<>();
     private final Map<UUID, LegionLine> lines = new HashMap<>();
+    private final List<RetainerEntity> bearers = new ArrayList<>();
+    private final List<BattleBannerEntity> grounded = new ArrayList<>();
     private long sweepAt;
 
     private LegionField(ServerLevel level) {
@@ -61,6 +65,22 @@ final class LegionField {
             chargers.removeIf(c -> !c.isCharging());
         }
         return chargers;
+    }
+
+    /** Those who hold a banner up, as far as they have reported. */
+    List<RetainerEntity> bearers() {
+        if (!bearers.isEmpty()) {
+            bearers.removeIf(b -> !b.isAlive() || b.isRemoved() || b.level() != level || !b.carriesBanner());
+        }
+        return bearers;
+    }
+
+    /** The banners that nobody holds. */
+    List<BattleBannerEntity> grounded() {
+        if (!grounded.isEmpty()) {
+            grounded.removeIf(b -> b.isRemoved() || b.level() != level);
+        }
+        return grounded;
     }
 
     /** The line of the squad with this id. */

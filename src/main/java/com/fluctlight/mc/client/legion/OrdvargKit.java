@@ -47,6 +47,7 @@ final class OrdvargKit {
             case IRONGATE_HALBERDIER -> kit.halberdier();
             case OBSIDIAN_CLEAVER -> kit.cleaver();
             case SILENT_VOLLEY -> kit.volley();
+            case STANDARD_BEARER -> kit.standardBearer();
             default -> throw new IllegalArgumentException(c.key());
         }
     }
@@ -226,6 +227,55 @@ final class OrdvargKit {
         one("tabard", "cloth", HERE, box(-3, 0, 0, 6, 6, 1, 0.8f, 0.0f, -0.25f));
         one("tabard_2", "hem", HERE, box(-2, 0, 0, 4, 2, 1, 0.0f, 0.0f, -0.35f));
         one("tasset_b", "rump", at(0, 0, 0.1f, 0.10f, 0, 0), box(-3, 0, 0, 6, 7, 1, 0.9f, 0.0f, -0.25f));
+    }
+
+    /** The gatehouse on two legs: a flat helmet between two towers, and on the side of the pole a shoulder to lean it on. */
+    private void standardBearer() {
+        gladius(one("hand_r", "weapon", HERE));
+        body(0.1f);
+        face();
+
+        PartDefinition head = bones.get("head");
+        one(head, "dome", HERE, box(-4, -8, -4, 8, 2, 8, 0.2f, 0.0f, 0.25f));
+        one(head, "hind", HERE, box(-4, -6, -2, 8, 6, 6, 0.15f, 0.0f, 0.2f));
+        both(head, "cheek", HERE, box(3, -6, -4, 1, 6, 2, 0.2f, 0.0f, 0.25f));
+        one(head, "lintel", HERE, box(-4, -10, -4, 8, 2, 8, -0.1f, 0.0f, -0.05f));
+        // Two towers beside it, and between them nothing: that gap is seen from the other side of a field
+        both(head, "tower", at(3.9f, 0, 0.2f, 0, 0, 0.05f), box(-1, -14, -2, 2, 9, 4, 0.1f, 0.0f, -0.2f));
+        both(head, "battlement", at(3.9f, 0, 0.2f, 0, 0, 0.05f), box(-1, -15, -2, 2, 1, 4, 0.3f, 0.1f, 0.0f));
+        visor(-0.30f, 5, -5.1f);
+        // Torn off old banners, one for each that has fallen
+        both(head, "strip", at(3.9f, -13.2f, 1.9f, 0.30f, 0.10f, 0.06f), box(-1, 0, 0, 2, 14, 1, 0.2f, 0.0f, -0.4f));
+        one(head, "strip_mid", at(0, -9.6f, 3.9f, 0.26f, 0, 0), box(-2, 0, 0, 4, 12, 1, 0.1f, 0.0f, -0.4f));
+
+        collar(0.24f);
+        one("chest", "cuirass", HERE, box(-4, -11, -2, 8, 7, 4, 0.5f, 0.45f, 0.65f));
+        both(bones.get("chest"), "prow", at(0, -10.6f, -3.6f, 0.10f, -0.28f, 0), box(0, 0, 0, 4, 6, 1, 0.05f, 0.0f, 0.0f));
+        one("chest", "belly", HERE, box(-4, -4, -2, 8, 3, 4, 0.35f, 0.2f, 0.45f));
+        one("chest", "belt", HERE, box(-4, -1, -2, 8, 2, 4, 0.5f, 0.0f, 0.6f));
+        one("chest", "strap", at(0.3f, -5.2f, -4.1f, 0.06f, 0, -0.80f), box(-6, -1, 0, 12, 1, 1, 0.0f, 0.2f, -0.3f));
+        one("hips", "cup", at(-2.9f, -0.2f, -4.4f, 0, 0, 0), box(-2, -1, -2, 3, 3, 3, -0.1f).moved(0.5f, -0.5f, 0.5f));
+
+        side(-1, "pauldron", "great_low", at(1.0f, 0.2f, 0, 0, 0, 0.38f), box(1, 0, -3, 4, 5, 7, -0.1f).moved(0, 0, -0.5f));
+        side(-1, "pauldron", "great_mid", at(0.3f, -0.4f, 0, 0, 0, 0.32f), box(-2, -2, -4, 7, 4, 8, 0.1f));
+        side(-1, "pauldron", "great_top", at(0, -0.6f, 0, 0, 0, 0.24f), box(-3, -4, -3, 6, 3, 6, 0.3f));
+        side(-1, "pauldron", "great_guard", at(-0.8f, -3.4f, 0, 0, 0, 0.35f), box(0, -3, -4, 1, 3, 8, -0.2f, 0.0f, 0.0f));
+        side(1, "pauldron", "lame_low", at(0.2f, 0, 0, 0, 0, 0.10f), box(-1, 1, -2, 3, 4, 4, 0.25f, 0.0f, 0.5f));
+        side(1, "pauldron", "lame_top", at(0, 0, 0, 0, 0, 0.26f), box(-2, -2, -2, 4, 3, 5, 0.4f, 0.2f, 0.3f).moved(0, 0, -0.5f));
+        side(1, "pauldron", "strip_a", at(2.6f, 1.6f, -1.4f, 0, 0, -0.04f), box(0, 0, -1, 1, 9, 2, -0.35f, 0.0f, 0.1f));
+        side(1, "pauldron", "strip_b", at(2.7f, 1.2f, 1.3f, 0, 0, 0.02f), box(0, 0, -1, 1, 7, 2, -0.35f, 0.0f, 0.1f));
+
+        both("tasset", "hip_plate", at(0.3f, 0, 0, 0, 0, -0.20f), box(0, 0, -3, 1, 5, 6, -0.1f, 0.0f, -0.1f));
+        both("tasset", "side_cloth", at(0.0f, 0, 0, 0, 0, -0.10f), box(0, 0, -2, 1, 11, 5, -0.3f, 0.0f, 0.0f).moved(0, 0, -0.5f));
+        both("tasset", "thigh_plate", at(-3.4f, 0, -2.8f, -0.10f, 0, 0), box(0, 0, -1, 4, 5, 1, -0.1f));
+        one("tabard", "cloth", HERE, box(-2, 0, 0, 3, 6, 1, 0.3f, 0.1f, -0.35f).moved(0.5f, 0, 0));
+        one("tabard_2", "hem", HERE, box(-2, 0, 0, 3, 6, 1, 0.3f, 0.0f, -0.35f).moved(0.5f, 0, 0));
+        one("tasset_b", "train", at(0, 0, 0.4f, 0.06f, 0, 0), box(-4, 0, 0, 8, 10, 1, 0.1f, 0.0f, -0.35f));
+
+        one("cloak_0", "cape", HERE, box(-4, 0, 0, 8, 5, 1, 0.2f, -0.1f, -0.3f));
+        one("cloak_1", "rag", HERE, box(-4, 0, 0, 8, 5, 1, 0.3f, -0.1f, -0.33f));
+        one("cloak_2", "rag_low", HERE, box(-4, 0, 0, 8, 5, 1, 0.4f, -0.1f, -0.36f));
+        one("cloak_3", "rag_hem", HERE, box(-4, 0, 0, 8, 5, 1, 0.5f, -0.1f, -0.38f));
     }
 
     // ---- What all of them have --------------------------------------------------------------------------
