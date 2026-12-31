@@ -139,7 +139,7 @@ final class LegionRider {
             return false;
         }
         scoutAt = now + SCOUTS;
-        RetainerEntity dear = self.dearAround(level, steed.getBoundingBox().minmax(at.getBoundingBox()).inflate(OPPOSITE, 2.0, OPPOSITE), now);
+        RetainerEntity dear = self.dearOnTheWay(level, steed.position(), at.position(), OPPOSITE, now);
         if (dear == null) {
             return false;
         }

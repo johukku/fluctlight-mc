@@ -74,6 +74,18 @@
 - **顔**: 白は戦いのときだけ面甲を閉じる。黒は、上官が近くにいないときに、信じた相手にだけ面甲を上げる。
 - **見た目の確認**: `gradlew modelPreview` が、ゲームを起動せずに `build/preview/` へ4方向の画像を書き出す（jar には入らない）。
 
+## 大旗と命令の拒否、双門の谷 (v0.7c)
+
+- **大旗**: 白と黒の旗手が、高さ4mの大旗を運ぶ。旗から12m以内の味方は崩れにくい。旗手が倒れると旗は16 tickで地面に落ち、仲間の一人が武器をしまって拾いに行く。同じ旗が二つになることはない（`world/BannerLedger`）。
+- **命令の拒否**: 相手の側に信じた友（`λ >= 0.45`）がいると、兵は突撃の命令を断って引き返し、同じ命令ではその友を狙わない（`core/legion/OrderRefusal`）。
+- **双門の谷**: `/place structure flickermark:twin_gate_valley` で置ける。石橋と浅い川をはさんで、白の門と厩舎、黒の門が向かい合う。自然には生成されない。
+- **`/fmark`**（`trace` 以外は OP 2）:
+  - `/fmark battle start candelis <人数> vs ordvarg <人数> [at <x> <y> <z>] [valley]`
+  - `/fmark battle freeze` / `unfreeze` / `clear`
+  - `/fmark banner fall`
+  - `/fmark trace <対象>`
+- **谷の見た目の確認**: `gradlew valleyPreview` が `build/preview/` へ画像を書き出す（jar には入らない）。
+
 ## ドキュメント
 
 - [docs/SPEC_MVP.md](docs/SPEC_MVP.md) — MVP 設計仕様書・数理モデル正本
@@ -89,7 +101,8 @@ src/main/java/com/fluctlight/mc/
 ├── ai/          # FluctlightOverrideGoal / Mob・Villager 創発フック / BrainIntentHooks
 │   └── body/    # Cortex / FluctlightCortexGoal / BodyController（体の唯一の書き手）/ CombatActuator / RidingDirector
 ├── mixin/       # Brain系Mob介入・Goalの一時停止・所有者ワープの制限
-├── world/       # SpatialMobGrid / Beacon・Prism トラッカー
+├── world/       # SpatialMobGrid / Beacon・Prism トラッカー / 大旗の台帳 / 双門の谷
+├── command/     # /fmark
 ├── server/      # FluctlightServerHandler / GimmickServerEvents
 ├── network/     # S2C 差分同期・RewriteEffect パケット
 ├── block/       # DeprivationBeacon / AnomalyPrism

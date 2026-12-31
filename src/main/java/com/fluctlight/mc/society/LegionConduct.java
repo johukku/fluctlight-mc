@@ -38,6 +38,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
@@ -292,12 +293,17 @@ public final class LegionConduct extends MonsterConduct {
         return false;
     }
 
-    /** Someone who serves the enemy and whom it would not hurt, within this box and before its eyes. */
-    RetainerEntity dearAround(ServerLevel level, AABB box, long now) {
+    /**
+     * Someone who serves the enemy and whom it would not hurt, before its eyes and on the way from here to there.
+     *
+     * @param aside so far to either side of that way they still count
+     */
+    RetainerEntity dearOnTheWay(ServerLevel level, Vec3 from, Vec3 to, double aside, long now) {
         FluctlightState s = SocietyDirector.heart(mob);
         RetainerEntity best = null;
         float most = RelationPolicy.SPARED;
-        for (RetainerEntity e : level.getEntitiesOfClass(RetainerEntity.class, box, e -> e != mob && e.isAlive())) {
+        for (RetainerEntity e : level.getEntitiesOfClass(RetainerEntity.class, new AABB(from, to).inflate(aside, 3.0, aside),
+                e -> e != mob && e.isAlive() && flatDistanceSqr(e, from, to) <= aside * aside)) {
             float lambda = lambda(s, e);
             UUID id = e.getUUID();
             boolean dear = lambda >= VisorPolicy.TRUST
@@ -308,6 +314,14 @@ public final class LegionConduct extends MonsterConduct {
             }
         }
         return best;
+    }
+
+    private static double flatDistanceSqr(Entity e, Vec3 from, Vec3 to) {
+        double dx = to.x - from.x;
+        double dz = to.z - from.z;
+        double length = dx * dx + dz * dz;
+        double t = length < 1.0e-6 ? 0.0 : Mth.clamp(((e.getX() - from.x) * dx + (e.getZ() - from.z) * dz) / length, 0.0, 1.0);
+        return Mth.lengthSquared(from.x + t * dx - e.getX(), from.z + t * dz - e.getZ());
     }
 
     /** Without a raycast left the benefit of the doubt goes to the friend. */
