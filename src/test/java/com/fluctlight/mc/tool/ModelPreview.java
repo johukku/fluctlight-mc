@@ -41,6 +41,7 @@ public final class ModelPreview {
         subjects.addAll(BannerPreview.subjects());
         subjects.addAll(SteedPreview.subjects());
         subjects.addAll(ArmsPreview.subjects());
+        subjects.addAll(VillagePreview.subjects());
         File out = new File(System.getProperty("preview.out", "build/preview"));
         out.mkdirs();
         for (Subject s : subjects) {

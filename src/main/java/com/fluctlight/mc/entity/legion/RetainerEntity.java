@@ -9,6 +9,7 @@ import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.RelationPolicy;
 import com.fluctlight.mc.core.legion.WeaponBeat;
+import com.fluctlight.mc.core.realm.RealmAtlas;
 import com.fluctlight.mc.core.social.Allegiance;
 import com.fluctlight.mc.core.social.MoraleStance;
 import com.fluctlight.mc.item.legion.GreatBannerItem;
@@ -81,6 +82,8 @@ public class RetainerEntity extends PathfinderMob {
     private static final EntityDataAccessor<Boolean> SHIELD_RAISED = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Byte> BANNER = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Long> BANNER_SINCE = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.LONG);
+    /** The color of the yarn at the hem of its cloak, 0 for none. */
+    private static final EntityDataAccessor<Integer> HEM_STITCH = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Long> HELD_AT = SynchedEntityData.defineId(RetainerEntity.class, EntityDataSerializers.LONG);
 
     /** Whoever is further away than this is no longer its business. */
@@ -104,6 +107,12 @@ public class RetainerEntity extends PathfinderMob {
     private static final String TAG_BANNER_NATION = "BannerNation";
     private static final String TAG_STOWED = "Stowed";
     private static final String TAG_STOWED_OFF = "StowedOff";
+    private static final String TAG_HEM_STITCH = "HemStitch";
+    private static final String TAG_HEM_ORIGIN = "HemOrigin";
+    private static final String TAG_CALLED_TO = "CalledTo";
+    private static final String TAG_CALLED_UNTIL = "CalledUntil";
+    /** As long as the village waits before it calls the promise broken: two days. */
+    private static final long CALL_LASTS = 48_000L;
 
     private final LegionClass legionClass;
     private final NationId homeland;
@@ -127,6 +136,12 @@ public class RetainerEntity extends PathfinderMob {
     /** What was in its hands before they were needed for something else. Null if it has it in its hands. */
     private ItemStack stowed;
     private ItemStack stowedOff = ItemStack.EMPTY;
+    /** The village that mended its cloak. Meaningless without a stitch. */
+    private long hemOrigin;
+    /** Where somebody waits for help, or null. */
+    private BlockPos calledTo;
+    /** Nobody looks for a village forever that cannot be reached. */
+    private long calledUntil;
 
     /** @param homeland whose arms it wears. That does not change, even if it serves someone else one day */
     public RetainerEntity(EntityType<? extends RetainerEntity> type, Level level, LegionClass legionClass, NationId homeland) {
@@ -150,6 +165,7 @@ public class RetainerEntity extends PathfinderMob {
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(5, new AnswerCallGoal(this));
         goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.6));
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 8.0f));
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
@@ -172,6 +188,7 @@ public class RetainerEntity extends PathfinderMob {
         builder.define(SHIELD_RAISED, false);
         builder.define(BANNER, NationId.NONE.id());
         builder.define(BANNER_SINCE, 0L);
+        builder.define(HEM_STITCH, 0);
         builder.define(HELD_AT, 0L);
     }
 
@@ -300,6 +317,43 @@ public class RetainerEntity extends PathfinderMob {
 
     public void setStigmaFiligree(int level) {
         entityData.set(FILIGREE, (byte) Math.max(0, Math.min(3, level)));
+    }
+
+    // ---- One stitch at the hem ------------------------------------------------------------------------
+
+    /** The color of the yarn a village has mended its cloak with, as RGB; 0 if none ever has. */
+    public int hemStitchColor() {
+        return entityData.get(HEM_STITCH);
+    }
+
+    /** Which village that was. Known to the server only, and 0 if there was none. */
+    public long hemOrigin() {
+        return hemStitchColor() == 0 ? 0L : hemOrigin;
+    }
+
+    /**
+     * Somebody in this village has taken care of it, and of its cloak. The first stitch is the one that stays, whoever
+     * it serves later and whatever flag that village flies by then.
+     */
+    public void mendHem(long settlement) {
+        if (!level().isClientSide && settlement != 0L && hemStitchColor() == 0) {
+            hemOrigin = settlement;
+            entityData.set(HEM_STITCH, RealmAtlas.villageStitchColor(settlement));
+            playSound(SoundEvents.WOOL_PLACE, 0.5f, 1.5f);
+        }
+    }
+
+    /** It is asked to go there, or, for null, does not have to any more. */
+    public void answerCall(BlockPos to) {
+        calledTo = to;
+        calledUntil = level().getGameTime() + CALL_LASTS;
+    }
+
+    BlockPos calledTo() {
+        if (calledTo != null && level().getGameTime() >= calledUntil) {
+            calledTo = null;
+        }
+        return calledTo;
     }
 
     // ---- The great banner -----------------------------------------------------------------------------
@@ -540,6 +594,14 @@ public class RetainerEntity extends PathfinderMob {
             tag.putInt(TAG_BANNER_COUNT, bannerCount);
             tag.putString(TAG_BANNER_NATION, bannerNation().key());
         }
+        if (hemStitchColor() != 0) {
+            tag.putInt(TAG_HEM_STITCH, hemStitchColor());
+            tag.putLong(TAG_HEM_ORIGIN, hemOrigin);
+        }
+        if (calledTo != null) {
+            tag.putLong(TAG_CALLED_TO, calledTo.asLong());
+            tag.putLong(TAG_CALLED_UNTIL, calledUntil);
+        }
         if (stowed != null) {
             tag.put(TAG_STOWED, stowed.saveOptional(registryAccess()));
             tag.put(TAG_STOWED_OFF, stowedOff.saveOptional(registryAccess()));
@@ -559,6 +621,10 @@ public class RetainerEntity extends PathfinderMob {
         banner = tag.hasUUID(TAG_BANNER) ? tag.getUUID(TAG_BANNER) : null;
         bannerCount = tag.getInt(TAG_BANNER_COUNT);
         entityData.set(BANNER, (banner == null ? NationId.NONE : NationId.fromKey(tag.getString(TAG_BANNER_NATION))).id());
+        entityData.set(HEM_STITCH, tag.getInt(TAG_HEM_STITCH) & 0xFFFFFF);
+        hemOrigin = tag.getLong(TAG_HEM_ORIGIN);
+        calledTo = tag.contains(TAG_CALLED_TO, Tag.TAG_LONG) ? BlockPos.of(tag.getLong(TAG_CALLED_TO)) : null;
+        calledUntil = tag.getLong(TAG_CALLED_UNTIL);
         if (tag.contains(TAG_STOWED, Tag.TAG_COMPOUND)) {
             stowed = ItemStack.parseOptional(registryAccess(), tag.getCompound(TAG_STOWED));
             stowedOff = ItemStack.parseOptional(registryAccess(), tag.getCompound(TAG_STOWED_OFF));

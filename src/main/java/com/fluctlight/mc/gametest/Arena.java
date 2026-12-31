@@ -61,7 +61,8 @@ final class Arena {
         addOnlooker();
     }
 
-    private void addOnlooker() {
+    /** Somebody has to be there, or nothing thinks. */
+    void addOnlooker() {
         ServerPlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "onlooker"));
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);

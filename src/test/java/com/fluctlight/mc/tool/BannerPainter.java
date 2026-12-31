@@ -300,6 +300,11 @@ public final class BannerPainter {
         return ((h ^ h >>> 16) & 0xFFFF) / 65535.0f;
     }
 
+    /** For whoever begins with a whole banner. */
+    static int texel(NationId nation, SkinPainter.Texel t) {
+        return nation == NationId.ORDVARG ? black(t) : white(t);
+    }
+
     /** For whoever weaves the cloth somewhere else. */
     static int cloth(NationId nation, float x, float y, boolean back) {
         return nation == NationId.ORDVARG ? blackCloth(x, y, back) : whiteCloth(x, y, back);

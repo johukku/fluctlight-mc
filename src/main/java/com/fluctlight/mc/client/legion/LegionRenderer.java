@@ -87,6 +87,7 @@ public class LegionRenderer extends MobRenderer<RetainerEntity, LegionModel> {
         p.stage = soldier.chargeStage();
         p.mud = soldier.mudLevel();
         p.filigree = soldier.stigmaFiligree();
+        p.hemStitch = soldier.hemStitchColor();
         p.beat = soldier.weaponBeat();
         p.beatAge = soldier.beatAge(now) + body;
         if (p.beat == WeaponBeat.HALBERD_BRACE || p.beatAge < 0.0f || p.beat.isOver((long) p.beatAge)) {

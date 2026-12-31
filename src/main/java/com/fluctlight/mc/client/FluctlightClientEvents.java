@@ -3,6 +3,7 @@ package com.fluctlight.mc.client;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.client.legion.BattleLights;
 import com.fluctlight.mc.client.legion.LegionClientSetup;
+import com.fluctlight.mc.client.legion.VillagerLiveryLayer;
 import com.fluctlight.mc.core.GestureState;
 import com.fluctlight.mc.registry.ModEntities;
 import net.minecraft.client.Minecraft;
@@ -11,6 +12,7 @@ import net.minecraft.client.renderer.entity.ThrownItemRenderer;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.npc.Villager;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -21,6 +23,7 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 
 import java.util.Iterator;
 import java.util.Map;
@@ -42,6 +45,11 @@ public final class FluctlightClientEvents {
         @SubscribeEvent
         public static void onRegisterLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
             LegionClientSetup.registerLayers(event);
+        }
+
+        @SubscribeEvent
+        public static void onAddLayers(EntityRenderersEvent.AddLayers event) {
+            LegionClientSetup.addLayers(event);
         }
 
         @SubscribeEvent
@@ -184,6 +192,14 @@ public final class FluctlightClientEvents {
         public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
             FluctlightClientState.clear();
             BattleLights.clear();
+            VillagerLiveryLayer.clear();
+        }
+
+        @SubscribeEvent
+        public static void onLeave(EntityLeaveLevelEvent event) {
+            if (event.getLevel().isClientSide() && event.getEntity() instanceof Villager) {
+                VillagerLiveryLayer.forget(event.getEntity().getId());
+            }
         }
     }
 }

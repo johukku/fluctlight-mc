@@ -6,6 +6,7 @@ import com.fluctlight.mc.ai.body.SafeGround;
 import com.fluctlight.mc.core.FactType;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
+import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.mind.FireLane;
 import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.core.mind.ThrowLane;
@@ -13,6 +14,9 @@ import com.fluctlight.mc.core.social.AidPolicy;
 import com.fluctlight.mc.core.social.SocialAct;
 import com.fluctlight.mc.core.social.SocialCue;
 import com.fluctlight.mc.entity.TossedItem;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
+import com.fluctlight.mc.realm.RealmDirector;
+import com.fluctlight.mc.realm.Settlement;
 import com.fluctlight.mc.server.ServerTickBudgets;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -349,7 +353,51 @@ public final class VillageToss {
         if (other instanceof Player player && !player.isSpectator() && !player.isCreative()) {
             return AidPolicy.playerNeedsCare(player.getFoodData().getFoodLevel(), hp, bond(giver, other));
         }
+        if (other instanceof RetainerEntity soldier) {
+            return hp < AidPolicy.SOLDIER_HURT && (bond(giver, other) >= AidPolicy.SOLDIER_LAMBDA || isWelcome(giver, soldier));
+        }
         return other instanceof Villager && AidPolicy.villagerNeedsCare(hp, bond(giver, other));
+    }
+
+    /** Wounded, and under the banner of the village. A soldier of the others has to be known to somebody. */
+    private static boolean isWelcome(Villager giver, RetainerEntity soldier) {
+        Settlement home = RealmDirector.homeOf(giver);
+        return home != null && soldier.nation() != NationId.NONE && soldier.nation() == home.mind().sovereign();
+    }
+
+    /**
+     * Bread for someone it should not be seen with. It gives what it would need itself, if it has nothing else, and it
+     * does so only while its hands are empty and nobody it has to fear is in the way.
+     */
+    static boolean smuggle(ServerLevel level, Villager giver, RetainerEntity soldier, long now) {
+        VillageToss own = SocialLife.of(giver).toss();
+        if (now < own.readyAt || own.step != Step.ESCAPE || giver.isSleeping() || giver.isTrading() || !AidPolicy.inCareRange(giver.distanceTo(soldier))
+                || !clearLane(level, giver, soldier)) {
+            return false;
+        }
+        for (int i = 0; i < giver.getInventory().getContainerSize(); i++) {
+            if (Villager.FOOD_POINTS.containsKey(giver.getInventory().getItem(i).getItem())) {
+                own.readyAt = now + AidPolicy.CARE_COOLDOWN;
+                return serve(level, giver, soldier, giver.getInventory().removeItem(i, 1));
+            }
+        }
+        return false;
+    }
+
+    /** Whoever is no player eats it at once. @return whether it did any good; if not, the giver keeps it */
+    private static boolean serve(ServerLevel level, Villager giver, LivingEntity other, ItemStack meal) {
+        float before = other.getHealth();
+        other.heal(2.0f);
+        if (other.getHealth() <= before) {
+            giver.getInventory().addItem(meal);
+            return false;
+        }
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, other.getX(), other.getEyeY(), other.getZ(), 4, 0.2, 0.2, 0.2, 0.02);
+        creditCare(level, giver, other);
+        if (other instanceof RetainerEntity soldier) {
+            RealmDirector.cared(giver, soldier);
+        }
+        return true;
     }
 
     public static boolean feed(ServerLevel level, Villager giver, LivingEntity other, long now) {
@@ -378,13 +426,7 @@ public final class VillageToss {
                 return true;
             }
         } else {
-            float before = other.getHealth();
-            other.heal(2.0f);
-            if (other.getHealth() > before) {
-                level.sendParticles(ParticleTypes.HAPPY_VILLAGER, other.getX(), other.getEyeY(), other.getZ(), 4, 0.2, 0.2, 0.2, 0.02);
-                creditCare(level, giver, other);
-                return true;
-            }
+            return serve(level, giver, other, meal);
         }
         giver.getInventory().addItem(meal);
         return false;

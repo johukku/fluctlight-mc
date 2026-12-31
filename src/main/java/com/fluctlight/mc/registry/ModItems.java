@@ -7,11 +7,13 @@ import com.fluctlight.mc.item.FluctlightGogglesItem;
 import com.fluctlight.mc.item.GnawedBoneItem;
 import com.fluctlight.mc.item.LambdaInjectorItem;
 import com.fluctlight.mc.item.MemoryAnchorItem;
+import com.fluctlight.mc.item.legion.FoldedBannerItem;
 import com.fluctlight.mc.item.legion.GreatBannerItem;
 import com.fluctlight.mc.item.legion.LampbearerLanceItem;
 import com.fluctlight.mc.item.legion.ObsidianCleaverItem;
 import com.fluctlight.mc.item.legion.RealmBladeItem;
 import com.fluctlight.mc.item.legion.RealmShieldItem;
+import com.fluctlight.mc.item.legion.ReliefWritItem;
 import com.fluctlight.mc.item.legion.SilentCrossbowItem;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.EntityType;
@@ -90,6 +92,13 @@ public final class ModItems {
 
     public static final DeferredItem<GreatBannerItem> ORDVARG_GREAT_BANNER =
             ITEMS.register("ordvarg_great_banner", () -> new GreatBannerItem(NationId.ORDVARG, arms()));
+
+    // ---- What villages give to those who pass through ----
+    public static final DeferredItem<ReliefWritItem> RELIEF_WRIT =
+            ITEMS.register("relief_writ", () -> new ReliefWritItem(new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<FoldedBannerItem> FOLDED_BANNER =
+            ITEMS.register("folded_banner", () -> new FoldedBannerItem(new Item.Properties().stacksTo(1).fireResistant().rarity(Rarity.UNCOMMON)));
 
     // ---- Those who carry them ----
     public static final DeferredItem<DeferredSpawnEggItem> LAMPBEARER_LANCER_SPAWN_EGG =

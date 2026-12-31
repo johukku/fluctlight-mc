@@ -222,6 +222,12 @@ final class KnightPreview {
         if (p.filigree > 0) {
             layer(stage, model, p, seams(ModelPreview.texture(path + "_filigree.png"), p.filigree), x, y, z, false, -1);
         }
+        if (p.hemStitch != 0) {
+            stage.entity(null, x, y, z, false, (poses, quads) -> {
+                model.pose(p);
+                model.renderHem(poses, quads, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, p.hemStitch);
+            });
+        }
         if (p.mud > 0.0f) {
             layer(stage, model, p, path + "_mud.png", x, y, z, false, Math.round(p.mud * 255.0f) << 24 | 0xFFFFFF);
         }

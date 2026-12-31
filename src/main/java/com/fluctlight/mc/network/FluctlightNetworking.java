@@ -15,8 +15,8 @@ public final class FluctlightNetworking {
     }
 
     public static void registerPayloads(final RegisterPayloadHandlersEvent event) {
-        // 2: the sync payload also tells group, role, stance and hunger
-        final PayloadRegistrar registrar = event.registrar("2");
+        // 2: the sync payload also tells group, role, stance and hunger. 3: villagers wear ribbons
+        final PayloadRegistrar registrar = event.registrar("3");
         registrar.playToClient(
                 FluctlightSyncPayload.TYPE,
                 FluctlightSyncPayload.STREAM_CODEC,
@@ -31,6 +31,11 @@ public final class FluctlightNetworking {
                 LifeRecordPayload.TYPE,
                 LifeRecordPayload.STREAM_CODEC,
                 FluctlightNetworking::handleLifeRecord
+        );
+        registrar.playToClient(
+                VillagerLiveryPayload.TYPE,
+                VillagerLiveryPayload.STREAM_CODEC,
+                FluctlightNetworking::handleLivery
         );
     }
 
@@ -52,6 +57,12 @@ public final class FluctlightNetworking {
         }
     }
 
+    private static void handleLivery(final VillagerLiveryPayload payload, final IPayloadContext context) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            context.enqueueWork(() -> ClientDispatch.onLivery(payload));
+        }
+    }
+
     /**
      * Isolated client-only dispatch class; never loaded by the JVM on a Dedicated Server.
      */
@@ -66,6 +77,10 @@ public final class FluctlightNetworking {
 
         private static void onLifeRecord(LifeRecordPayload payload) {
             com.fluctlight.mc.client.FluctlightClientState.handleLifeRecord(payload);
+        }
+
+        private static void onLivery(VillagerLiveryPayload payload) {
+            com.fluctlight.mc.client.legion.VillagerLiveryLayer.wear(payload.entityId(), payload.nation());
         }
     }
 }

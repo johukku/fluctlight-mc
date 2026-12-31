@@ -60,6 +60,7 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
     private final Side right;
     private final Side left;
     private final ModelPart[] cloak = new ModelPart[5];
+    private final HemStitch hem;
     private final List<ModelPart> faces = new ArrayList<>();
     private final List<ModelPart> hairs = new ArrayList<>();
 
@@ -192,6 +193,9 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
             above = child(above, "cloak_" + i);
             cloak[i] = above;
         }
+        // Whoever has no cloak has the cloth in front mended
+        HemStitch behind = new HemStitch(new ModelPart[]{root, hips, chest}, cloak);
+        hem = behind.isEmpty() ? new HemStitch(new ModelPart[]{root, hips}, tabard, tabard2) : behind;
         while (head.hasChild("face_" + faces.size())) {
             faces.add(head.getChild("face_" + faces.size()));
         }
@@ -838,6 +842,11 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
         tinted(face < 0 ? null : faces.get(face), skinTint, poses, buffer, light, overlay, color);
         tinted(hair < 0 ? null : hairs.get(hair), hairTint, poses, buffer, light, overlay, color);
         poses.popPose();
+    }
+
+    /** One row of stitches in this color along the hem of the cloak. */
+    public void renderHem(PoseStack poses, VertexConsumer buffer, int light, int overlay, int color) {
+        hem.render(poses, buffer, light, overlay, 0xFF000000 | color);
     }
 
     private static void tinted(ModelPart part, int tint, PoseStack poses, VertexConsumer buffer, int light, int overlay, int color) {

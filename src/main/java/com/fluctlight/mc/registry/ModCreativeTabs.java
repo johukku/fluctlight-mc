@@ -32,6 +32,8 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.SILENT_CROSSBOW.get());
                         output.accept(ModItems.CANDELIS_GREAT_BANNER.get());
                         output.accept(ModItems.ORDVARG_GREAT_BANNER.get());
+                        output.accept(ModItems.RELIEF_WRIT.get());
+                        output.accept(ModItems.FOLDED_BANNER.get());
                         output.accept(ModItems.LAMPBEARER_LANCER_SPAWN_EGG.get());
                         output.accept(ModItems.WHITE_WARHORSE_SPAWN_EGG.get());
                         output.accept(ModItems.VIGIL_SHIELD_SPAWN_EGG.get());
