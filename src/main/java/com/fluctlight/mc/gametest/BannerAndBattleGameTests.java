@@ -427,8 +427,13 @@ public final class BannerAndBattleGameTests {
                 Component.literal("director"), level.getServer(), null);
     }
 
+    /** Someone who may direct battles, and whom nobody hears. */
+    static CommandSourceStack director(ServerLevel level, Vec3 at) {
+        return source(level, new Listener(), at, 2);
+    }
+
     /** @return what the command returned, or -1 if it did not run */
-    private static int run(String command, CommandSourceStack source) {
+    static int run(String command, CommandSourceStack source) {
         try {
             return source.getServer().getCommands().getDispatcher().execute(command, source);
         } catch (CommandSyntaxException e) {
@@ -455,7 +460,7 @@ public final class BannerAndBattleGameTests {
         return at;
     }
 
-    private static List<Entity> cast(ServerLevel level) {
+    static List<Entity> cast(ServerLevel level) {
         List<Entity> all = new ArrayList<>();
         level.getAllEntities().forEach(e -> {
             if (Stillness.isPartOfIt(e) && e.isAlive()) {

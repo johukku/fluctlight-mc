@@ -4,6 +4,7 @@ import com.fluctlight.mc.ai.body.BodyController;
 import com.fluctlight.mc.core.legion.CavalryCharge;
 import com.fluctlight.mc.core.legion.FormationDoctrine;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.LineStandoff;
 import com.fluctlight.mc.core.legion.VolleyDrill;
 import com.fluctlight.mc.core.legion.WeaponBeat;
 import com.fluctlight.mc.core.mind.MindActionResult;
@@ -181,6 +182,10 @@ abstract class LegionArms {
         return true;
     }
 
+    /** Hand to hand a shield steps out this far to strike, a halberd not quite as far. Against horses nobody does. */
+    static final double SHIELD_PRESSES = 1.8;
+    static final double HALBERD_PRESSES = 1.2;
+
     /** Has just come to a line that others hold: it waits for its place, and does not run ahead of them. */
     final boolean awaitsPlace(LegionLine line, LivingEntity enemy, long now) {
         if (!line.isHeld()) {
@@ -299,7 +304,6 @@ abstract class LegionArms {
 
     private static final class Vanguard extends LegionArms {
         private static final double BRAWLS_WITHIN = 4.5;
-        private static final double NO_DRILL_WITHIN = 3.5;
         /** What a single push has to be so that friction ends it one step further. */
         private static final double PUSH = 0.454;
         private static final float TURNED = 30.0f;
@@ -338,10 +342,10 @@ abstract class LegionArms {
                 blow(enemy, now);
                 return;
             }
-            double leash = line.profile().frontPursuitLeash();
+            double leash = LineStandoff.pressLeash(line.profile().frontPursuitLeash(), SHIELD_PRESSES, line.isPressing(now));
             LivingEntity near = before(line, spot, enemy, leash);
             boolean there = keepPlace(line, spot, near, leash, enemy, Math.max(1.0, speed), now);
-            if (!(near != null && blow(near, now)) && there && distance > NO_DRILL_WITHIN && line.isDrillDue(now) && self.isRested(now)) {
+            if (!(near != null && blow(near, now)) && there && distance > LineStandoff.NO_VOLLEY_WITHIN && line.isDrillDue(now) && self.isRested(now)) {
                 line.knock(soldier, now);
                 tap(now);
             }
@@ -610,8 +614,9 @@ abstract class LegionArms {
                     return;
                 }
                 // Over and between the shields, from where it stands: nobody else can keep the horses off them
-                LivingEntity near = waits ? null : before(line, spot, enemy, 0.0);
-                keepPlace(line, spot, null, 0.0, enemy, Math.max(1.0, speed), now);
+                double leash = waits ? 0.0 : LineStandoff.pressLeash(0.0, HALBERD_PRESSES, line.isPressing(now));
+                LivingEntity near = waits ? null : before(line, spot, enemy, leash);
+                keepPlace(line, spot, leash > 0.0 ? near : null, leash, enemy, Math.max(1.0, speed), now);
                 if (near != null) {
                     blow(near, now);
                 }
@@ -859,7 +864,7 @@ abstract class LegionArms {
             } else {
                 line.reportShield(self, enemy, at, now);
                 if (line.isHeld() && line.shieldPlace(soldier, spot)) {
-                    double leash = line.profile().frontPursuitLeash();
+                    double leash = LineStandoff.pressLeash(line.profile().frontPursuitLeash(), SHIELD_PRESSES, line.isPressing(now));
                     LivingEntity near = before(line, spot, enemy, leash);
                     keepPlace(line, spot, near, leash, enemy, Math.max(1.0, speed), now);
                     if (near != null) {

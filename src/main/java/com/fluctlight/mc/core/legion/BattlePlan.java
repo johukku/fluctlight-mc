@@ -13,12 +13,16 @@ public final class BattlePlan {
     public static final int BANNER_FROM = 4;
     /** Between the middles of the two front lines, in blocks. */
     public static final double APART = 28.0;
-    /** Squads side by side in one row, where there is room for it. */
+    /** The same between two armies: their riders need more room to come about. */
+    public static final double ARMIES_APART = 34.0;
+    /** From so many soldiers on one side it is an army. */
+    public static final int ARMY = 100;
+    /** Squads side by side in one row, where there is room for no more. */
     public static final int ABREAST = 3;
-
-    public static final int MOST_STANDARD = 12;
-    public static final int MOST_HIGH = 30;
-    public static final int MOST_UNLEASHED = 60;
+    /** Where there is room for as many as one likes. More would not see each other's banners. */
+    public static final int MOST_ABREAST = 12;
+    /** On one side. A typing error should not be the end of the world; anything a machine can bear is less than this. */
+    public static final int MOST = 1000;
 
     private static final double SHOULDER = 1.1;
     private static final double ELBOW = 1.3;
@@ -44,6 +48,22 @@ public final class BattlePlan {
     }
 
     private BattlePlan() {
+    }
+
+    /**
+     * How many squads stand side by side. On open ground the line is about three times as wide as it is deep, so that
+     * most of an army has an enemy before it from the beginning.
+     *
+     * @param valley whether there is only as much room as between two slopes
+     */
+    public static int abreastFor(int soldiers, boolean valley) {
+        int squads = (Math.max(0, soldiers) + SQUAD - 1) / SQUAD;
+        return valley ? ABREAST : (int) Math.max(ABREAST, Math.min(MOST_ABREAST, Math.round(Math.sqrt(3.0 * squads))));
+    }
+
+    /** Between the middles of the two front lines, given how many the larger side has. */
+    public static double apartFor(int soldiers) {
+        return soldiers >= ARMY ? ARMIES_APART : APART;
     }
 
     public static List<Squad> of(NationId nation, int soldiers) {

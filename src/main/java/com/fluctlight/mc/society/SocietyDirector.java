@@ -107,6 +107,11 @@ public final class SocietyDirector {
         Stillness.clearAll();
     }
 
+    /** How many soldiers there are in all worlds together, as far as anyone has counted lately. */
+    public static int soldiersUnderArms() {
+        return LegionField.underArms();
+    }
+
     static FluctlightState heart(Mob mob) {
         return mob.getData(FluctlightAttachments.FLUCTLIGHT);
     }
@@ -422,7 +427,7 @@ public final class SocietyDirector {
 
     /** Someone may have seen something: it did if it really has the subject in view, as soon as there is a raycast left. */
     void glance(Mob looker, LivingEntity subject, long until, Runnable onSeen) {
-        if (glances.size() < MAX_WAITING) {
+        if (glances.size() < ServerTickBudgets.inBattle(MAX_WAITING)) {
             glances.add(new Glance(looker, subject, until, onSeen));
         }
     }
@@ -608,7 +613,7 @@ public final class SocietyDirector {
     private void call(Mob caller, Observation known, SocialVoice voice, double earshot, int receivers, long now,
                       Predicate<Mob> understands) {
         voice.utter(caller);
-        if (grid == null || !known.mayBePassedOn(now) || calls.size() >= MAX_WAITING) {
+        if (grid == null || !known.mayBePassedOn(now) || calls.size() >= ServerTickBudgets.inBattle(MAX_WAITING)) {
             return;
         }
         Observation sound = known.calledFrom(caller.getX(), caller.getY(), caller.getZ());
@@ -633,7 +638,8 @@ public final class SocietyDirector {
 
     public void tick(long now) {
         int looked = 0;
-        for (int i = 0; i < glances.size() && looked < GLANCES_PER_TICK; ) {
+        int most = ServerTickBudgets.inBattle(GLANCES_PER_TICK);
+        for (int i = 0; i < glances.size() && looked < most; ) {
             Glance g = glances.get(i);
             if (now > g.until || !g.looker.isAlive() || g.looker.level() != level) {
                 glances.remove(i);
@@ -650,7 +656,8 @@ public final class SocietyDirector {
             }
         }
         int delivered = 0;
-        for (int i = 0; i < calls.size() && delivered < DELIVERIES_PER_TICK; ) {
+        most = ServerTickBudgets.inBattle(DELIVERIES_PER_TICK);
+        for (int i = 0; i < calls.size() && delivered < most; ) {
             Call c = calls.get(i);
             if (now < c.dueAt) {
                 i++;
@@ -672,7 +679,8 @@ public final class SocietyDirector {
             order.addAll(groups.values());
             cursor = 0;
         }
-        for (int n = 0; n < MINDS_PER_TICK && cursor < order.size(); n++) {
+        int minds = ServerTickBudgets.inBattle(MINDS_PER_TICK);
+        for (int n = 0; n < minds && cursor < order.size(); n++) {
             order.get(cursor++).feel(now, rng);
         }
     }

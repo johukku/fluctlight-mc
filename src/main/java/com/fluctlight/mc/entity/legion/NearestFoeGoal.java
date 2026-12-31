@@ -2,6 +2,7 @@ package com.fluctlight.mc.entity.legion;
 
 import com.fluctlight.mc.core.mind.Sight;
 import com.fluctlight.mc.server.ServerTickBudgets;
+import com.fluctlight.mc.society.LegionConduct;
 import com.fluctlight.mc.society.RealmTreaties;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -12,7 +13,8 @@ import java.util.EnumSet;
 
 /**
  * Looks around for someone its realm is at war with, the nearest first, and only believes what it really sees. A
- * monster is of interest only if it is close, or after one of its own: an army does not run after every zombie.
+ * monster is of interest only if it is close, or after one of its own: an army does not run after every zombie. Only
+ * those in the rear of a great battle go where the noise is.
  */
 final class NearestFoeGoal extends Goal {
     private static final double RANGE = 32.0;
@@ -44,6 +46,9 @@ final class NearestFoeGoal extends Goal {
             return false;
         }
         foe = look(RANGE * RANGE);
+        if (foe == null) {
+            foe = LegionConduct.towardTheNoise(soldier);
+        }
         return foe != null;
     }
 
@@ -58,7 +63,7 @@ final class NearestFoeGoal extends Goal {
             return false;
         }
         double d = soldier.distanceToSqr(foe);
-        return d <= RetainerEntity.GIVE_UP_SQ && !(d > MONSTER_GONE_SQ && isIdleMonster(foe)) && RealmTreaties.isHostile(soldier, foe);
+        return (d <= RetainerEntity.GIVE_UP_SQ || LegionConduct.isHeard(soldier, foe)) && !(d > MONSTER_GONE_SQ && isIdleMonster(foe)) && RealmTreaties.isHostile(soldier, foe);
     }
 
     @Override

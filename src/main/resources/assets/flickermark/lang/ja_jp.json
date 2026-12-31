@@ -185,7 +185,6 @@
   "subtitles.flickermark.legion.banner_fall": "大旗が倒れる",
   "subtitles.flickermark.legion.banner_raise": "大旗が上がる",
   "commands.flickermark.fmark.battle.start": "配置完了: 灯火 %s / 鉄門 %s",
-  "commands.flickermark.fmark.battle.capped": "現在の設定上限は片側%s体までです。",
   "commands.flickermark.fmark.battle.without_place": "配置場所が足りず、%s体を召喚できませんでした。",
   "commands.flickermark.fmark.battle.no_room": "ここに両軍を配置するスペースがありません。",
   "commands.flickermark.fmark.freeze": "戦闘を停止しました（%s体）。",

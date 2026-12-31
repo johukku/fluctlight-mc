@@ -31,6 +31,9 @@ import java.util.List;
  * the horse have reached. It strikes in passing and never stops for anyone: through them, clear of them on the other side,
  * around, together again, and back. Only if it is boxed in does it take the sword, and only until it has cut its way out.
  *
+ * Whatever else it rides for, an enemy who comes within reach of its arm gets a blow in passing: on the way around, on the
+ * way out, on the way back. That is a matter of the arm alone, and the horse never turns or slows for it.
+ *
  * What it does between two charges is a matter of the {@link CavalryPosture}: as many as the enemy, they draw up and
  * strike at one place; more of them, and they ride around it and come in one by one from every side; fewer, and they
  * ride around it close together, near their bows, and wait for a mistake.
@@ -678,6 +681,7 @@ final class LegionRider {
             steed.gallop(steed.getYRot(), 0.0, now);
         }
         reach(level, steed, now);
+        passBy(level, steed, now);
         LegionLine line = self.line(level, now);
         boolean together = inLine && charge.stageAge(now) >= JOINING && (alone || line.areRidersReady());
         charge.step(now, together, laneOpen, foesAhead, fromFoes);
@@ -722,6 +726,7 @@ final class LegionRider {
                 }
             }
             case TROT -> soldier.getPersistentData().putInt(TAG_CHARGES, charge.chargesRidden());
+            case IDLE -> struck.clear(); // only now: a rider who comes about is still among those it has just struck
             case REFORM -> {
                 line.dismissRider(soldier);
                 mark = null;
@@ -1013,10 +1018,7 @@ final class LegionRider {
             return;
         }
         struck.add(victim.getId());
-        soldier.setBlowDamage(damage);
-        self.hurt(victim);
-        soldier.setBlowDamage(0.0f);
-        soldier.playSound(SoundEvents.PLAYER_ATTACK_STRONG, 1.0f, 0.7f);
+        deal(victim, damage);
     }
 
     private boolean mayStrike(LivingEntity e, WarhorseEntity steed) {
@@ -1036,6 +1038,81 @@ final class LegionRider {
         return fx * (e.getZ() - soldier.getZ()) - fz * (e.getX() - soldier.getX());
     }
 
+    // ---- Whom it only passes --------------------------------------------------------------------------
+
+    /** Nearer than this to the one the charge is for, the lance is kept for them. */
+    private static final double KEEPS_LANCE_FOR = 10.0;
+    private static final double PASSES_SCAN = 4.8;
+    /** Whom the swing that is under way has reached: it comes down for three ticks, and hits nobody twice. */
+    private final IntSet swept = new IntOpenHashSet();
+
+    /**
+     * A blow at whoever is beside the way, whatever the horse is doing. At full speed in a charge that is all part of
+     * the charge, see {@link #wieldLance}; this is for all the other times.
+     */
+    private void passBy(ServerLevel level, WarhorseEntity steed, long now) {
+        Stage stage = charge.stage();
+        boolean inPass = stage == Stage.TROT || stage == Stage.GALLOP || stage == Stage.IMPACT || stage == Stage.BREAKTHROUGH;
+        if (inPass && CavalryCharge.tramples(steed.pace()) || stage == Stage.HALTED || !soldier.isAlive() || steed.isRearing(now) || self.isStaggered(now) || self.isStandingAside(now)) {
+            return;
+        }
+        if (soldier.isLanceSpent()) {
+            strikeInPassing(level, steed, now);
+            return;
+        }
+        WeaponBeat beat = soldier.weaponBeat();
+        boolean lands = beat.isSweep() && beat.isHitTick(soldier.beatAge(now));
+        if (!lands && (!self.isRested(now) || isAiming() && mark != null && mark.isAlive()
+                && steed.distanceToSqr(mark) < KEEPS_LANCE_FOR * KEEPS_LANCE_FOR && charge.isCommitted())) {
+            return;
+        }
+        double yaw = Math.toRadians(steed.getYRot());
+        double fx = -Math.sin(yaw);
+        double fz = Math.cos(yaw);
+        List<LivingEntity> near = level.getEntitiesOfClass(LivingEntity.class, steed.getBoundingBox().inflate(PASSES_SCAN, 1.0, PASSES_SCAN),
+                e -> e != soldier && e != steed && e.isAlive() && mayStrike(e, steed) && self.strikesInPassing(e, now));
+        if (lands) {
+            for (LivingEntity e : near) {
+                if (!swept.contains(e.getId()) && soldier.isWithinMeleeAttackRange(e)
+                        && CavalryCharge.isSwept(beat.side(), along(e, fx, fz), beside(e, fx, fz), girth(e)) && self.sees(e, now)) {
+                    swept.add(e.getId());
+                    if (inPass) {
+                        struck.add(e.getId());
+                    }
+                    deal(e, CavalryCharge.passingDamage(steed.pace()));
+                }
+            }
+            return;
+        }
+        LivingEntity best = null;
+        int side = 0;
+        double nearest = Double.MAX_VALUE;
+        double soon = WeaponBeat.LANCE_SWEEP_RIGHT.firstHit() + 1.0;
+        for (LivingEntity e : near) {
+            // Where both of them will be when the shaft comes down
+            LivingEntity mover = e.getRootVehicle() instanceof LivingEntity below ? below : e;
+            double aheadBy = along(e, fx, fz) + ((mover.getX() - mover.xo) * fx + (mover.getZ() - mover.zo) * fz) * soon - steed.pace() * soon;
+            double asideBy = beside(e, fx, fz) + (fx * (mover.getZ() - mover.zo) - fz * (mover.getX() - mover.xo)) * soon;
+            int to = CavalryCharge.passingSide(aheadBy, asideBy, girth(e));
+            double d = aheadBy * aheadBy + asideBy * asideBy;
+            if (to != 0 && d < nearest) {
+                nearest = d;
+                best = e;
+                side = to;
+            }
+        }
+        if (best != null && self.sees(best, now) && self.begin(WeaponBeat.sweepTo(side), best, now)) {
+            swept.clear();
+        }
+    }
+
+    private void deal(LivingEntity victim, float damage) {
+        soldier.setBlowDamage(damage);
+        self.hurt(victim);
+        soldier.setBlowDamage(0.0f);
+        soldier.playSound(SoundEvents.PLAYER_ATTACK_STRONG, 1.0f, 0.7f);
+    }
+
     /** Upon a halberd that stands. */
     private void runUpon(LegionConduct point, WarhorseEntity steed, long now) {
         steed.rearUp(now);
@@ -1053,14 +1130,17 @@ final class LegionRider {
             return;
         }
         double yaw = Math.toRadians(steed.getYRot());
-        double way = steed.pace() * WeaponBeat.LONGSWORD_SLASH.firstHit();
+        // The rider follows its horse by one step, and it is from the saddle that the blow is measured
+        double way = steed.pace() * (WeaponBeat.LONGSWORD_SLASH.firstHit() - 1.0);
         double x = steed.getX() - Math.sin(yaw) * way;
         double z = steed.getZ() + Math.cos(yaw) * way;
-        double reach = soldier.reach() - 0.3;
+        double reach = soldier.reach() - 0.1;
+        boolean halted = charge.stage() == Stage.HALTED;
         AABB there = new AABB(x - reach, steed.getY() - 1.0, z - reach, x + reach, steed.getY() + 2.5, z + reach);
         LivingEntity best = null;
         double nearest = reach * reach;
-        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, there, e -> e != soldier && e != steed && self.isFoe(e))) {
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, there, e -> e != soldier && e != steed && self.strikesInPassing(e, now)
+                && (halted || !(e instanceof Mob m && LegionConduct.of(m) instanceof LegionConduct point && point.isBracedAgainst(steed))))) {
             double dx = e.getX() + (e.getX() - e.xo) * 3.0 - x;
             double dz = e.getZ() + (e.getZ() - e.zo) * 3.0 - z;
             double d = dx * dx + dz * dz + (e instanceof WarhorseEntity ? 1.0 : 0.0); // rather the man than the horse
