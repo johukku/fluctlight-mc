@@ -8,6 +8,7 @@ import com.fluctlight.mc.core.legion.ForceBalance;
 import com.fluctlight.mc.core.legion.FormationDoctrine;
 import com.fluctlight.mc.core.legion.FormationLayout;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.LineStandoff;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.RingLayout;
 import com.fluctlight.mc.core.legion.VolleyDrill;
@@ -32,7 +33,7 @@ import java.util.function.ToDoubleFunction;
  * close they stand and how far anyone may leave it is a matter of the {@link FormationDoctrine}.
  *
  * The line turns as a whole and never faster than its ends can walk. It goes toward an enemy on foot, and toward none on
- * a horse: those come by themselves.
+ * a horse: those come by themselves. How near it goes is told in {@link LineStandoff}: in the end all the way.
  *
  * It also knows how many of them there are against how many, see {@link ForceBalance}. Black iron closes into a ring
  * when it is the stronger side, and picks off whoever has strayed when it is the weaker one; for the white riders it
@@ -42,10 +43,9 @@ final class LegionLine {
     static final double STIRRUP = 1.9;
     /** Riders farther apart than this do not wait for each other. */
     static final double RIDERS_WITHIN = 12.0;
-    private static final double SHOOTING_DISTANCE = 11.0;
-    private static final double SHOOTING_LIMIT = 17.0;
-    private static final double AT_ARMS = 2.0;
     private static final double MARCH = 2.4;
+    /** The slowest one sets the pace, but nobody waits longer than this for someone who does not come. */
+    private static final long WAITS_FOR_SLOWEST = 80L;
     /** A line whose people are this far from it is drawn up anew where they are. */
     private static final double SCATTERED = 6.0;
     private static final long REDRESS = 20L;
@@ -200,6 +200,8 @@ final class LegionLine {
 
     private ForceBalance balance = ForceBalance.EVEN;
     private boolean black;
+    /** How many of its side were on a horse at the last count. */
+    private int ownRiders;
     private long countAt = NEVER;
     /** Everyone on the other side, as of the last count. Some of them may have fallen since. */
     private final List<LivingEntity> foes = new ArrayList<>();
@@ -229,6 +231,12 @@ final class LegionLine {
     private double onFootX;
     private double onFootZ;
     private double onFoot = Double.MAX_VALUE;
+
+    /** Whether it was hand to hand when the line was last dressed. */
+    private boolean locked;
+    /** Since when it has stood still for a volley that is due, and since when for someone who is not in place yet. */
+    private long haltsSince = NEVER;
+    private long waitsSince = NEVER;
 
     /** Horses on their way here, as of the last dressing: how far the nearest one was. */
     private double hooves = Double.MAX_VALUE;
@@ -307,9 +315,10 @@ final class LegionLine {
                 n++;
             }
         }
-        int own = LegionField.of((ServerLevel) who.soldier.level())
+        LegionField.Count count = LegionField.of((ServerLevel) who.soldier.level())
                 .count(who, n == 0 ? who.soldier.getX() : sumX / n, n == 0 ? who.soldier.getZ() : sumZ / n, foes);
-        balance = ForceBalance.weigh(balance, own, foes.size());
+        ownRiders = count.riders();
+        balance = ForceBalance.weigh(balance, count.own(), foes.size());
     }
 
     private static final long FOCUS_EVERY = 10L;
@@ -479,7 +488,7 @@ final class LegionLine {
         } else if (doctrine != FormationDoctrine.DEFEAT_IN_DETAIL || !turnToTheMost(now)) {
             turn(foesX / foesWeight, foesZ / foesWeight, now);
         }
-        advance(front, rider != null);
+        advance(front, rider != null, now);
         forgetFoes();
         drawnUp = true;
         shields.sortAlong(rightX(), rightZ());
@@ -537,13 +546,15 @@ final class LegionLine {
             faceX = dx / d;
             faceZ = dz / d;
         }
-        if (drawnUp && rider == null && onFoot != Double.MAX_VALUE && isClosed()) {
+        locked = false;
+        if (onFoot != Double.MAX_VALUE) {
             dx = onFootX - x;
             dz = onFootZ - z;
             d = Math.sqrt(dx * dx + dz * dz);
             double before = d - ring.shieldRadius();
-            double keep = bolts.count == 0 ? AT_ARMS : before > SHOOTING_LIMIT ? SHOOTING_DISTANCE : before;
-            double step = Math.min(MARCH, before - keep);
+            locked = before <= LineStandoff.LOCKED_WITHIN;
+            double step = !drawnUp || rider != null || !mayGoOn(isClosed(), now) ? 0.0
+                    : Math.min(MARCH, before - LineStandoff.keep(black, true, bolts.count > 0, ownRiders, before));
             if (step > 0.3) {
                 x += dx / d * step;
                 z += dz / d * step;
@@ -585,9 +596,9 @@ final class LegionLine {
         return doctrine != FormationDoctrine.DEFEAT_IN_DETAIL && hasTowerShields();
     }
 
-    /** Whether the shooters shoot in volleys, on the knock of the shields. In a ring, or after one who has strayed, everyone shoots when it can. */
+    /** Whether the shooters shoot in volleys, on the knock of the shields. In a ring, after one who has strayed, or once the wall is at blows, everyone shoots when it can. */
     boolean isVolleyDrill() {
-        return !isRing() && doctrine != FormationDoctrine.DEFEAT_IN_DETAIL;
+        return !isRing() && doctrine != FormationDoctrine.DEFEAT_IN_DETAIL && !(locked && shields.count > 0);
     }
 
     private boolean hasTowerShields() {
@@ -645,27 +656,79 @@ final class LegionLine {
     }
 
     /** Toward the nearest enemy on foot, step by step. */
-    private void advance(Row front, boolean charged) {
+    private void advance(Row front, boolean charged, long now) {
         double dx = onFootX - x;
         double dz = onFootZ - z;
         double distance = onFoot == Double.MAX_VALUE ? 0.0 : Math.sqrt(dx * dx + dz * dz);
+        locked = onFoot != Double.MAX_VALUE && distance <= LineStandoff.LOCKED_WITHIN;
         if (!drawnUp && front == shields && bolts.count > 0) {
             // In front of the shooters, wherever the shields have been until now
             double ahead = Math.max(0.0, (bolts.meanX() - x) * faceX + (bolts.meanZ() - z) * faceZ + profile().shooterRowOffset());
             if (onFoot != Double.MAX_VALUE) {
-                ahead = Math.min(ahead, Math.max(0.0, distance - AT_ARMS));
+                ahead = Math.min(ahead, Math.max(0.0, distance - LineStandoff.AT_ARMS));
             }
             x += faceX * ahead;
             z += faceZ * ahead;
-        } else if (drawnUp && !charged && dx * faceX + dz * faceZ > 0.0 && isDressed(front)) {
-            // The weaker side lets them come, as long as it can shoot from here or has nobody who could
-            double keep = bolts.count == 0 ? balance == ForceBalance.DISADVANTAGE ? distance : AT_ARMS : distance > SHOOTING_LIMIT ? SHOOTING_DISTANCE : distance;
-            double step = Math.min(MARCH, distance - keep);
+        } else if (drawnUp && !charged && dx * faceX + dz * faceZ > 0.0 && mayGoOn(isDressed(front), now)
+                && !huntsStray() && !haltsForVolley(distance, now)) {
+            double step = Math.min(MARCH, distance - LineStandoff.keep(black, front == shields, bolts.count > 0, ownRiders, distance));
             if (step > 0.3) {
                 x += dx / distance * step;
                 z += dz / distance * step;
             }
         }
+    }
+
+    /** Whether everyone is in place, or those who are not have been waited for long enough. */
+    private boolean mayGoOn(boolean inPlace, long now) {
+        if (inPlace) {
+            waitsSince = NEVER;
+            return true;
+        }
+        if (waitsSince == NEVER) {
+            waitsSince = now;
+        }
+        if (now - waitsSince < WAITS_FOR_SLOWEST) {
+            return false;
+        }
+        waitsSince = now;
+        return true;
+    }
+
+    /** One of them has strayed so near that the others deal with them from here: until that is done the wall stays. */
+    private boolean huntsStray() {
+        if (doctrine != FormationDoctrine.DEFEAT_IN_DETAIL || focus == null || !focus.isAlive() || focus.getVehicle() instanceof WarhorseEntity
+                || Math.hypot(focus.getX() - x, focus.getZ() - z) > profile().reserveLeashRadius() + STRAY_REACHED) {
+            return false;
+        }
+        for (LivingEntity foe : foes) {
+            if (foe != focus && foe.isAlive() && foe.distanceToSqr(focus) < STRAYED * STRAYED) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** This far from every friend someone is a stray, and this much farther than their leash the hunters strike. */
+    private static final double STRAYED = 5.0;
+    private static final double STRAY_REACHED = 4.0;
+
+    /** On the way in the crossbows still have their turn: the line stands for a moment when a volley is due, and then goes on. */
+    private boolean haltsForVolley(double distance, long now) {
+        if (!black || bolts.count == 0 || shields.count == 0 || !isVolleyDrill() || !LineStandoff.isWithinVolley(distance)
+                || !profile().isVolleyDue(drillAge(now))) {
+            haltsSince = NEVER;
+            return false;
+        }
+        if (haltsSince == NEVER) {
+            haltsSince = now;
+        }
+        return now - haltsSince < LineStandoff.HALTS_FOR;
+    }
+
+    /** Whether it is hand to hand, with no horses about: nobody hangs back at the edge of their place any more. */
+    boolean isPressing(long now) {
+        return locked && !hearsHooves() && !isHedgeUp(now);
     }
 
     /** The slowest one sets the pace. */

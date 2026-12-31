@@ -23,11 +23,50 @@ class BattlePlanTest {
     }
 
     @Test
-    void capsFollowTheTiers() {
-        assertEquals(12, BattlePlan.MOST_STANDARD);
-        assertEquals(30, BattlePlan.MOST_HIGH);
-        assertEquals(60, BattlePlan.MOST_UNLEASHED);
+    void anArmyIsNotCutDown() {
         assertEquals(CollectiveKind.SQUAD.maxMembers(), BattlePlan.SQUAD);
+        assertTrue(BattlePlan.MOST >= 300);
+        for (NationId nation : BOTH) {
+            for (int n : new int[]{61, 100, 300, BattlePlan.MOST}) {
+                List<Squad> squads = BattlePlan.of(nation, n, BattlePlan.abreastFor(n, false));
+                assertEquals(n, squads.stream().mapToInt(s -> s.posts().size()).sum(), nation + " " + n);
+            }
+        }
+    }
+
+    @Test
+    void theFrontGrowsWithTheArmy() {
+        for (int n : new int[]{0, 1, 12, 30, 36}) {
+            assertEquals(3, BattlePlan.abreastFor(n, false), "" + n);
+        }
+        int wide = BattlePlan.abreastFor(300, false);
+        assertTrue(wide >= 7 && wide <= 9, "300 stand " + wide + " abreast");
+        int before = 0;
+        for (int n = 0; n <= BattlePlan.MOST; n++) {
+            assertEquals(3, BattlePlan.abreastFor(n, true), "there is no room for more in the valley");
+            int now = BattlePlan.abreastFor(n, false);
+            assertTrue(now >= before && now <= BattlePlan.MOST_ABREAST, "" + n);
+            before = now;
+        }
+        assertEquals(BattlePlan.APART, BattlePlan.apartFor(99));
+        assertTrue(BattlePlan.apartFor(100) > BattlePlan.APART && BattlePlan.apartFor(300) <= 40.0);
+    }
+
+    /** Wide rather than deep: the last row is not much farther from the enemy than the two lines are from each other. */
+    @Test
+    void threeHundredAreWideAndNotDeep() {
+        for (NationId nation : BOTH) {
+            List<Post> all = new ArrayList<>();
+            BattlePlan.of(nation, 300, BattlePlan.abreastFor(300, false)).forEach(s -> all.addAll(s.posts()));
+            double deep = all.stream().mapToDouble(p -> -p.forward()).max().orElseThrow();
+            double wide = all.stream().mapToDouble(Post::side).max().orElseThrow() - all.stream().mapToDouble(Post::side).min().orElseThrow();
+            assertTrue(deep <= 32.0 && wide > 2.0 * deep, nation + ": " + wide + " wide, " + deep + " deep");
+            for (int i = 0; i < all.size(); i++) {
+                for (int j = i + 1; j < all.size(); j++) {
+                    assertTrue(distance(all.get(i), all.get(j)) >= 1.0, nation + ": " + all.get(i) + " and " + all.get(j));
+                }
+            }
+        }
     }
 
     @Test

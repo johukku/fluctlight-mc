@@ -406,4 +406,28 @@ class CavalryChargeTest {
             assertTrue(tally.mostImpaledInOneCharge <= 1, all);
         }
     }
+
+    @Test
+    void aPassingBlowIsNoStrongerThanTheSameSweepInACharge() {
+        for (double speed = CavalryCharge.PIERCING_SPEED; speed <= 0.7; speed += 0.01) {
+            assertEquals(CavalryCharge.damageOf(CavalryCharge.Contact.SWEEP, speed), CavalryCharge.passingDamage(speed), 0.01f, "at " + speed);
+        }
+        assertEquals(CavalryCharge.PASSING_LEAST, CavalryCharge.passingDamage(0.0));
+        assertTrue(CavalryCharge.passingDamage(0.34) < CavalryCharge.damageOf(CavalryCharge.Contact.SWEEP, CavalryCharge.PIERCING_SPEED));
+    }
+
+    @Test
+    void aPassingBlowGoesToTheSideOfTheEnemy() {
+        assertEquals(1, CavalryCharge.passingSide(0.5, 2.5, 0.0));
+        assertEquals(-1, CavalryCharge.passingSide(0.5, -2.5, 0.0));
+        assertEquals(0, CavalryCharge.passingSide(0.0, 4.5, 0.0), "too far");
+        assertEquals(0, CavalryCharge.passingSide(-3.0, 0.5, 0.0), "behind the horse");
+        // Whoever it is begun at can still be reached when it lands
+        for (double along = -4.0; along <= 4.0; along += 0.25) {
+            for (double beside = -4.0; beside <= 4.0; beside += 0.25) {
+                int side = CavalryCharge.passingSide(along, beside, 0.0);
+                assertTrue(side == 0 || CavalryCharge.isSwept(side, along, beside, 0.0), along + " " + beside);
+            }
+        }
+    }
 }

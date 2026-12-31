@@ -405,6 +405,7 @@ public class RetainerEntity extends PathfinderMob {
     @Override
     public void onAddedToLevel() {
         super.onAddedToLevel();
+        LegionConduct.report(this);
         if (level() instanceof ServerLevel level && banner != null && !BannerLedger.of(level).admit(banner, getUUID(), bannerCount)) {
             forgetBanner(); // somebody else has had it since this was written down
         }
@@ -507,7 +508,10 @@ public class RetainerEntity extends PathfinderMob {
         if (weaponBeat().isSweep() && isPassenger() && !isBeatOver(level().getGameTime())) {
             return CavalryCharge.SWEEP_REACH;
         }
-        return legionClass == LegionClass.LAMPBEARER_LANCER && isLanceSpent() ? LegionClass.VIGIL_SHIELD.reach() : legionClass.reach();
+        if (legionClass == LegionClass.LAMPBEARER_LANCER && isLanceSpent()) {
+            return isPassenger() ? CavalryCharge.SWORD_REACH : LegionClass.VIGIL_SHIELD.reach();
+        }
+        return legionClass.reach();
     }
 
     // ---- Spawning and saving --------------------------------------------------------------------------
@@ -663,7 +667,7 @@ public class RetainerEntity extends PathfinderMob {
         boolean forgiven = relation == RelationPolicy.Relation.NEUTRAL && s.command() == IntentCommand.VANILLA_DEFAULT
                 && s.allegiance.stance != MoraleStance.AVENGING;
         if (!target.isAlive() || relation == RelationPolicy.Relation.FRIEND || relation == RelationPolicy.Relation.PROTECTED
-                || forgiven || distanceToSqr(target) > GIVE_UP_SQ) {
+                || forgiven || distanceToSqr(target) > GIVE_UP_SQ && !LegionConduct.isHeard(this, target)) {
             setTarget(null);
         }
     }

@@ -123,6 +123,7 @@ public final class BattleMuster {
 
     /** Everyone goes for whoever stands nearest on the other side. Each may still turn that down. */
     public static void meet(Side one, Side other) {
+        one.soldiers.stream().findFirst().ifPresent(LegionConduct::report);
         aim(one.soldiers, other.soldiers);
         aim(other.soldiers, one.soldiers);
     }

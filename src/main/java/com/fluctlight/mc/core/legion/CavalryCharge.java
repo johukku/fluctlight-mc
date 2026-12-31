@@ -52,6 +52,12 @@ public final class CavalryCharge {
     public static final float SWEEP_SHARE = 0.5f;
     /** From the saddle, with the whole arm and the whole shaft: from center to center, and only on the side it goes to. */
     public static final double SWEEP_REACH = 4.2;
+    /** Someone the rider only passes has to be a little nearer: neither of the two rides straight. */
+    public static final double PASSING_REACH = 3.8;
+    /** The same with the sword, leaning out of the saddle. */
+    public static final double SWORD_REACH = 2.9;
+    /** What a sweep does without any speed. */
+    public static final float PASSING_LEAST = 4.5f;
     /** Whoever is this little across to the other side is still in the way of the shaft. */
     private static final double ACROSS = 0.6;
     /** Half a ton at a gallop, for those it only throws aside... */
@@ -355,6 +361,27 @@ public final class CavalryCharge {
             case SWEEP -> lanceDamage(speed) * SWEEP_SHARE;
             case NONE, KNOCK_DOWN, HALTED -> 0.0f;
         };
+    }
+
+    /**
+     * What the shaft does to someone whom the rider only passes: between two charges, on the way around or away. As hard
+     * as in a charge at the same speed; slower than that there is still the arm behind it.
+     */
+    public static float passingDamage(double speed) {
+        float share = (float) Math.max(0.0, Math.min(1.0, speed / TOP_SPEED));
+        return Math.max(PASSING_LEAST, LANCE_DAMAGE * SWEEP_SHARE * share);
+    }
+
+    /**
+     * To which side a passing blow goes at someone, or 0 if the shaft does not find them.
+     *
+     * @param along  how far ahead of the rider they will be when it lands
+     * @param beside how far to the right
+     */
+    public static int passingSide(double along, double beside, double wide) {
+        int side = beside >= 0.0 ? 1 : -1;
+        double reach = PASSING_REACH + Math.max(0.0, wide);
+        return along * along + beside * beside <= reach * reach && isSwept(side, along, beside, wide) ? side : 0;
     }
 
     /** What a full thrust does at this speed. Only the speed counts. */

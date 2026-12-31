@@ -1,6 +1,5 @@
 package com.fluctlight.mc.command;
 
-import com.fluctlight.mc.FluctlightConfig;
 import com.fluctlight.mc.core.legion.BattlePlan;
 import com.fluctlight.mc.core.legion.Deed;
 import com.fluctlight.mc.core.legion.DeedLog;
@@ -45,8 +44,9 @@ import java.util.Locale;
 public final class FmarkCommand {
     private static final String KEY = "commands.flickermark.fmark.";
     private static final int DIRECTOR = 2;
-    private static final double CLEARS = 96.0;
-    private static final double BANNER_WITHIN = 64.0;
+    /** The largest armies are drawn up nearly two hundred blocks wide, and do not stay where they were. */
+    private static final double CLEARS = 256.0;
+    private static final double BANNER_WITHIN = 128.0;
     /** A refusal is what people ask about: for so long it is told before a charge that came after it. */
     private static final long REFUSAL_FIRST = 200L;
 
@@ -85,10 +85,10 @@ public final class FmarkCommand {
     private static LiteralArgumentBuilder<CommandSourceStack> start() {
         return Commands.literal("start")
                 .then(Commands.literal(NationId.CANDELIS.key())
-                        .then(Commands.argument("white", IntegerArgumentType.integer(1))
+                        .then(Commands.argument("white", IntegerArgumentType.integer(1, BattlePlan.MOST))
                                 .then(Commands.literal("vs")
                                         .then(Commands.literal(NationId.ORDVARG.key())
-                                                .then(orInValley(Commands.argument("black", IntegerArgumentType.integer(1)), false)
+                                                .then(orInValley(Commands.argument("black", IntegerArgumentType.integer(1, BattlePlan.MOST)), false)
                                                         .then(Commands.literal("at")
                                                                 .then(orInValley(Commands.argument("pos", BlockPosArgument.blockPos()), true))))))));
     }
@@ -105,11 +105,8 @@ public final class FmarkCommand {
         CommandSourceStack source = c.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = placed ? BlockPosArgument.getLoadedBlockPos(c, "pos") : BlockPos.containing(source.getPosition());
-        int askedWhite = IntegerArgumentType.getInteger(c, "white");
-        int askedBlack = IntegerArgumentType.getInteger(c, "black");
-        int most = most();
-        int white = Math.min(askedWhite, most);
-        int black = Math.min(askedBlack, most);
+        int white = IntegerArgumentType.getInteger(c, "white");
+        int black = IntegerArgumentType.getInteger(c, "black");
         Vec3 left;
         Vec3 right;
         if (valley) {
@@ -119,20 +116,18 @@ public final class FmarkCommand {
             liftOut(source.getEntity(), level);
         } else {
             Vec3 middle = Vec3.atBottomCenterOf(at);
-            left = middle.add(-BattlePlan.APART / 2.0, 0.0, 0.0);
-            right = middle.add(BattlePlan.APART / 2.0, 0.0, 0.0);
+            double half = BattlePlan.apartFor(Math.max(white, black)) / 2.0;
+            left = middle.add(-half, 0.0, 0.0);
+            right = middle.add(half, 0.0, 0.0);
         }
-        BattleMuster.Side candelis = BattleMuster.draw(level, NationId.CANDELIS, white, left, right, BattlePlan.ABREAST);
-        BattleMuster.Side ordvarg = BattleMuster.draw(level, NationId.ORDVARG, black, right, left, BattlePlan.ABREAST);
+        BattleMuster.Side candelis = BattleMuster.draw(level, NationId.CANDELIS, white, left, right, BattlePlan.abreastFor(white, valley));
+        BattleMuster.Side ordvarg = BattleMuster.draw(level, NationId.ORDVARG, black, right, left, BattlePlan.abreastFor(black, valley));
         int standing = candelis.soldiers().size() + ordvarg.soldiers().size();
         if (standing == 0) {
             throw NO_ROOM.create();
         }
         BattleMuster.meet(candelis, ordvarg);
         source.sendSuccess(() -> Component.translatable(KEY + "battle.start", candelis.soldiers().size(), ordvarg.soldiers().size()), true);
-        if (white < askedWhite || black < askedBlack) {
-            source.sendSuccess(() -> Component.translatable(KEY + "battle.capped", most), false);
-        }
         int missing = candelis.withoutPlace() + ordvarg.withoutPlace();
         if (missing > 0) {
             source.sendSuccess(() -> Component.translatable(KEY + "battle.without_place", missing), false);
@@ -145,15 +140,6 @@ public final class FmarkCommand {
         if (who != null && who.level() == level && !who.isSpectator() && !level.noCollision(who)) {
             who.teleportTo(who.getX(), level.getHeight(Heightmap.Types.MOTION_BLOCKING, who.getBlockX(), who.getBlockZ()), who.getZ());
         }
-    }
-
-    /** Per side, by what the server is set up to bear. */
-    private static int most() {
-        return switch (FluctlightConfig.performanceTier()) {
-            case STANDARD -> BattlePlan.MOST_STANDARD;
-            case HIGH -> BattlePlan.MOST_HIGH;
-            case UNLEASHED -> BattlePlan.MOST_UNLEASHED;
-        };
     }
 
     /** @return how many stand still now, horses, bolts and banners included */

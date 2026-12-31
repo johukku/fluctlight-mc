@@ -2,6 +2,7 @@ package com.fluctlight.mc.server;
 
 import com.fluctlight.mc.FluctlightConfig;
 import com.fluctlight.mc.FluctlightConfig.PerformanceTier;
+import com.fluctlight.mc.core.legion.BattleRelief;
 import com.fluctlight.mc.core.mind.PathBudgetQueue;
 import com.fluctlight.mc.core.mind.PathLane;
 import com.fluctlight.mc.core.mind.Sight;
@@ -29,6 +30,9 @@ import java.util.UUID;
  * - Looks at the ground when a path is walked in a straighter line: <= 96 / tick
  * - First-sight reflexes: <= 16 / tick
  *
+ * With more than {@link BattleRelief#FROM} soldiers under arms all of these grow evenly with their number, up to five
+ * times as much and never beyond the ceilings below. They are caps as hard as the others, and nothing gets past them.
+ *
  * Tier-1 cast wolf limits:
  * - Max 4 active cast wolves per player
  * - Max 16 active cast wolves server-wide
@@ -37,12 +41,22 @@ public final class ServerTickBudgets {
     private static final int MAX_FLOOR_CHECKS = 96;
     private static final int MAX_REFLEXES = 16;
 
+    // What a great battle may make of these numbers at most: how many times as much, and never more than that
+    private static final double RELIEF = 5.0;
+    private static final int LOS_CEILING = 320;
+    private static final int PATHFIND_CEILING = 30;
+    private static final int LOD0_CEILING = 120;
+    private static final int FLOOR_CEILING = 480;
+    private static final int REFLEX_CEILING = 48;
+
     public static final int MAX_CAST_PER_PLAYER = 4;
     public static final int MAX_CAST_GLOBAL = 16;
 
     private static long currentTick = Long.MIN_VALUE;
     /** Read once per tick, so that a change of the config never splits one. */
     private static PerformanceTier tier = PerformanceTier.HIGH;
+    /** Under arms in all worlds together, as of the beginning of this tick. */
+    private static int soldiers;
     private static int losUsed;
     private static int lod0Used;
     private static boolean coverClipUsed;
@@ -56,12 +70,14 @@ public final class ServerTickBudgets {
     private ServerTickBudgets() {
     }
 
-    public static void beginTick(long tick) {
+    /** @param underArms how many soldiers there are in all worlds together */
+    public static void beginTick(long tick, int underArms) {
         if (tick != currentTick) {
             currentTick = tick;
+            soldiers = underArms;
             tier = FluctlightConfig.performanceTier();
             resetUsed();
-            PATHFINDS.setCapacity(tier.pathfinds);
+            PATHFINDS.setCapacity(pathfindsPerTick());
             PATHFINDS.beginTick(tick);
         }
     }
@@ -75,20 +91,33 @@ public final class ServerTickBudgets {
     }
 
     public static int losPerTick() {
-        return tier.lineOfSight;
+        return BattleRelief.relieved(tier.lineOfSight, soldiers, RELIEF, LOS_CEILING);
     }
 
     /** Everyday perception may not use up the raycasts that attacks and rescues need. */
     private static int ambientLosPerTick() {
-        return tier.lineOfSight * 2 / 3;
+        return losPerTick() * 2 / 3;
     }
 
     public static int pathfindsPerTick() {
-        return tier.pathfinds;
+        return BattleRelief.relieved(tier.pathfinds, soldiers, RELIEF, PATHFIND_CEILING);
     }
 
     public static int lod0UpdatesPerTick() {
-        return tier.lod0;
+        return BattleRelief.relieved(tier.lod0, soldiers, RELIEF, LOD0_CEILING);
+    }
+
+    public static int floorChecksPerTick() {
+        return BattleRelief.relieved(MAX_FLOOR_CHECKS, soldiers, RELIEF, FLOOR_CEILING);
+    }
+
+    private static int reflexesPerTick() {
+        return BattleRelief.relieved(MAX_REFLEXES, soldiers, RELIEF, REFLEX_CEILING);
+    }
+
+    /** For those who have a small number of their own per tick: the same, grown like everything else here. */
+    public static int inBattle(int base) {
+        return BattleRelief.relieved(base, soldiers, RELIEF, Integer.MAX_VALUE);
     }
 
     /**
@@ -129,7 +158,7 @@ public final class ServerTickBudgets {
 
     /** Asks to look at so many places on the ground at once, or not at all. */
     public static boolean tryConsumeFloorChecks(int cells) {
-        if (floorChecksUsed + cells > MAX_FLOOR_CHECKS) {
+        if (floorChecksUsed + cells > floorChecksPerTick()) {
             return false;
         }
         floorChecksUsed += cells;
@@ -138,7 +167,7 @@ public final class ServerTickBudgets {
 
     /** One first-sight reflex. */
     public static boolean tryConsumeReflex() {
-        if (reflexesUsed >= MAX_REFLEXES) {
+        if (reflexesUsed >= reflexesPerTick()) {
             return false;
         }
         reflexesUsed++;
@@ -226,6 +255,7 @@ public final class ServerTickBudgets {
         CAST_WOLF_TO_OWNER.clear();
         OWNER_TO_CAST_WOLVES.clear();
         currentTick = Long.MIN_VALUE;
+        soldiers = 0;
         resetUsed();
         PATHFINDS.clear();
     }

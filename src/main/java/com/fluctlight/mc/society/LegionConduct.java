@@ -210,7 +210,41 @@ public final class LegionConduct extends MonsterConduct {
 
     @Override
     protected boolean engages(ServerLevel level, LivingEntity enemy, long now) {
+        if (isHeard(soldier, enemy) && !foe.knownWithin(now, HEARD_AGAIN)) {
+            UUID id = enemy.getUUID();
+            foe.hear(id.getMostSignificantBits(), id.getLeastSignificantBits(), enemy.getX(), enemy.getY(), enemy.getZ(), now);
+        }
         return foe.knownWithin(now, KNOWN_FOR);
+    }
+
+    // ---- In a great battle ----------------------------------------------------------------------------
+
+    /** Hundreds of people in iron are heard long before they are seen, and nobody loses them for being a few rows farther back. */
+    private static final double HEARD_FROM = 128.0;
+    private static final double MARCHES_FROM = 96.0;
+    private static final long HEARD_AGAIN = 20L;
+
+    /** Whether this enemy is one of so many that a soldier knows where to go without seeing them. */
+    public static boolean isHeard(RetainerEntity soldier, LivingEntity enemy) {
+        return enemy instanceof RetainerEntity && soldier.level() instanceof ServerLevel level && soldier.distanceToSqr(enemy) <= HEARD_FROM * HEARD_FROM
+                && LegionField.of(level).isGreatBattle() && RealmTreaties.isOpposed(soldier, enemy);
+    }
+
+    /** Whom someone goes for who sees no enemy, while a great battle goes on right before or beside it. Null if there is none. */
+    public static LivingEntity towardTheNoise(RetainerEntity soldier) {
+        if (!(soldier.level() instanceof ServerLevel level)) {
+            return null;
+        }
+        LegionField field = LegionField.of(level);
+        return field.battles().holds(soldier.getX(), soldier.getZ(), level.getGameTime()) && field.isGreatBattle()
+                ? field.nearestOpponent(soldier, MARCHES_FROM) : null;
+    }
+
+    /** Somebody who serves a realm has come into this world. */
+    public static void report(RetainerEntity soldier) {
+        if (soldier.level() instanceof ServerLevel level) {
+            LegionField.of(level).expect();
+        }
     }
 
     @Override
@@ -377,6 +411,11 @@ public final class LegionConduct extends MonsterConduct {
     public boolean hasRefused(LivingEntity who, long now) {
         UUID id = who.getUUID();
         return refusal.holds(id.getMostSignificantBits(), id.getLeastSignificantBits(), order, lambda(SocietyDirector.heart(mob), who), now);
+    }
+
+    /** Whether it strikes this one in passing, without a second thought: an enemy, and nobody it would think twice about. */
+    boolean strikesInPassing(LivingEntity who, long now) {
+        return isFoe(who) && lambda(SocietyDirector.heart(mob), who) < VisorPolicy.TRUST && !hasRefused(who, now);
     }
 
     void noteChange(Morale.Change change, long now) {

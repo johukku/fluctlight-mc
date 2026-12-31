@@ -447,7 +447,7 @@ public final class FluctlightServerHandler {
     /** Before the entities tick, so that their AI and the Post handler below share one budget window. */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onServerTickStart(ServerTickEvent.Pre event) {
-        ServerTickBudgets.beginTick(event.getServer().getTickCount());
+        ServerTickBudgets.beginTick(event.getServer().getTickCount(), SocietyDirector.soldiersUnderArms());
     }
 
     @SubscribeEvent
