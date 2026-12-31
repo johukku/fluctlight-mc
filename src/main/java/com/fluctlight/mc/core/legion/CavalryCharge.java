@@ -178,6 +178,15 @@ public final class CavalryCharge {
         }
     }
 
+    /** Time stood still for so long: what it was in the middle of goes on where it was. */
+    public void postpone(long ticks) {
+        stageAt += ticks;
+        gallopAt += ticks;
+        if (shatteredAt != NEVER) {
+            shatteredAt += ticks;
+        }
+    }
+
     /** Lost the horse, or the war is over. The next horse is a fresh one; a broken lance stays broken until the next reforming. */
     public void reset() {
         stage = Stage.IDLE;

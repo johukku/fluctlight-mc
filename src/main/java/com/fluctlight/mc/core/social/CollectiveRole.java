@@ -17,7 +17,9 @@ public enum CollectiveRole {
     FLANKER(4),
     /** Stays with someone who needs it. */
     GUARDIAN(5),
-    FOLLOWER(6);
+    FOLLOWER(6),
+    /** Goes for the fallen banner, and carries it from then on. */
+    BEARER(7);
 
     private final byte id;
 

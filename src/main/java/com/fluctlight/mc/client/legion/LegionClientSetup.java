@@ -2,6 +2,7 @@ package com.fluctlight.mc.client.legion;
 
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.registry.ModEntities;
 import com.fluctlight.mc.registry.ModItems;
 import net.minecraft.client.renderer.item.ItemProperties;
@@ -20,7 +21,9 @@ public final class LegionClientSetup {
 
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         for (LegionClass c : LegionClass.values()) {
-            event.registerEntityRenderer(ModEntities.typeOf(c), context -> new LegionRenderer(context, c));
+            if (c.nation() != NationId.NONE) {
+                event.registerEntityRenderer(ModEntities.typeOf(c), context -> new LegionRenderer(context, c));
+            }
         }
         event.registerEntityRenderer(ModEntities.WHITE_WARHORSE.get(), WarhorseRenderer::new);
         event.registerEntityRenderer(ModEntities.REALM_BOLT.get(), RealmBoltRenderer::new);

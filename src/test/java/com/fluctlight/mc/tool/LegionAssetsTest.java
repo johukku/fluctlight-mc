@@ -1,6 +1,7 @@
 package com.fluctlight.mc.tool;
 
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -47,9 +48,10 @@ class LegionAssetsTest {
     @Test
     void soldiersAndTheirArmsHaveNames() throws IOException {
         for (JsonObject words : languages()) {
-            for (LegionClass c : LegionClass.values()) {
-                assertTrue(words.has("entity.flickermark." + c.key()), c.key());
+            for (String soldier : soldiers()) {
+                assertTrue(words.has("entity.flickermark." + soldier), soldier);
             }
+            assertTrue(words.has("entity.flickermark.battle_banner"));
             assertTrue(words.has("entity.flickermark.white_warhorse"));
             assertTrue(words.has("entity.flickermark.realm_bolt"));
             for (String item : items()) {
@@ -112,9 +114,9 @@ class LegionAssetsTest {
 
     @Test
     void everySoldierHasItsFourSkins() throws IOException {
-        for (LegionClass c : LegionClass.values()) {
+        for (String soldier : soldiers()) {
             for (String layer : new String[]{"", "_glow", "_filigree", "_mud"}) {
-                String name = "entity/legion/" + c.key() + layer;
+                String name = "entity/legion/" + soldier + layer;
                 BufferedImage skin = image(name);
                 assertEquals(128, skin.getWidth(), name);
                 assertEquals(128, skin.getHeight(), name);
@@ -221,12 +223,27 @@ class LegionAssetsTest {
             out.add(soldier + "_spawn_egg");
         }
         assertTrue(out.containsAll(arms()), out.toString());
-        assertEquals(LegionClass.values().length + 1, out.stream().filter(i -> i.endsWith("_spawn_egg")).count(), out.toString());
+        assertEquals(soldiers().size() + 1, out.stream().filter(i -> i.endsWith("_spawn_egg")).count(), out.toString());
+        return out;
+    }
+
+    /** One for each class, and two for the one that both armies have. */
+    private static List<String> soldiers() {
+        List<String> out = new ArrayList<>();
+        for (LegionClass c : LegionClass.values()) {
+            if (c.nation() == NationId.NONE) {
+                out.add(c.key(NationId.CANDELIS));
+                out.add(c.key(NationId.ORDVARG));
+            } else {
+                out.add(c.key());
+            }
+        }
         return out;
     }
 
     private static List<String> arms() {
-        return List.of("lampbearer_lance", "lampbearer_longsword", "vigil_shield", "obsidian_shield", "irongate_halberd", "obsidian_cleaver", "silent_crossbow");
+        return List.of("lampbearer_lance", "lampbearer_longsword", "vigil_shield", "obsidian_shield", "irongate_halberd", "obsidian_cleaver", "silent_crossbow",
+                "candelis_great_banner", "ordvarg_great_banner");
     }
 
     private static List<JsonObject> languages() throws IOException {

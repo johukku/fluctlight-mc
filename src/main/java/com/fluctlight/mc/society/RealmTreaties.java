@@ -53,6 +53,12 @@ public final class RealmTreaties {
         return relation == RelationPolicy.Relation.FRIEND || relation == RelationPolicy.Relation.PROTECTED;
     }
 
+    /** Whether their nations are at war with each other, whatever these two may think of that. */
+    public static boolean isOpposed(Mob soldier, LivingEntity other) {
+        return RelationPolicy.of(LEDGER, nationOf(soldier), nationOf(other), RelationPolicy.Kind.SOLDIER, 0.0f, false)
+                == RelationPolicy.Relation.HOSTILE;
+    }
+
     /** Whether these two can belong to one squad. Soldiers serve with their own nation only, and never with raiders. */
     public static boolean serveTogether(Mob one, Mob other) {
         if (one instanceof RetainerEntity a) {

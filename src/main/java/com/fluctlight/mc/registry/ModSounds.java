@@ -57,6 +57,9 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_WARHORSE_SNORT = voice("legion.warhorse_snort");
     public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_WARHORSE_REAR = voice("legion.warhorse_rear");
     public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_KNEEL = voice("legion.kneel");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_BANNER_SLIP = voice("legion.banner_slip");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_BANNER_FALL = voice("legion.banner_fall");
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_BANNER_RAISE = voice("legion.banner_raise");
 
     private ModSounds() {
     }
