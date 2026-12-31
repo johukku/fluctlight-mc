@@ -111,6 +111,18 @@
 - **300対300**: `/fmark battle start` の人数は、性能設定に関係なく片側1000人まで指定できる。人数が多いほど横に広く並ぶ（300人なら横に9隊）。
 - **大人数のときの処理量** (`core/legion/BattleRelief`): 戦う兵が60人を超えると、1 tick あたりの視線判定や経路探索の上限を人数に応じて増やす。最大で5倍までで、決まった上限は超えない。
 
+## 旗を選ぶ村 (v0.7.5)
+
+村が、自分の経験をもとに掲げる国旗を決める。強制的なイベントや税はなく、村のブロックは一つも変えない。
+
+- **領域の地図** (`core/realm/RealmAtlas`): ワールドシードだけで決まる 512 ブロック単位のシャイアと、12×12 シャイアのマーチ。白と黒の土地は、原点付近の 450〜700m で接する。海かどうかは 1 tick に 24 か所ずつ調べ、チャンクは生成しない。プレイヤーがいないマーチでは日付が進まない。
+- **村の心** (`core/realm/SettlementMind`): 起きた出来事（救援、食料、見捨て、徴発、加害）を台帳に記録し、夜明けごとに既存の `evaluateNightChoice` で判断する。同じ出来事は二度数えない。旗は満旗、傾旗、半旗、降旗の順に下がり、半旗は最低2日続く。
+- **村の旗竿** (`entity/legion/BannerStandEntity`): ブロックではなくエンティティで、1つの村に必ず1本。上端の小さな三角旗は村の色で、国が変わっても残る。占領下では、占領側の旗の下に破れた旗が残る。
+- **救援要請書と畳まれた旗**: 襲われた村の住人が書状を渡す。自国の兵に渡せば救援に向かい、相手国の兵に渡せば保護を求めることになる。自分で村を守ってもよい。約束した国が2日以内に来なければ、見捨てられたと記録される。静かに降ろされた旗は、元の国の兵に返せる。
+- **納得しない村人** (`society/Dissent`): 旗が変わっても、最大3人は元の国への思いを持ち続ける。新しい兵から顔を背け、元の国の負傷兵にこっそりパンを渡し、大胆な者は夜のうちに村を出る。
+- **裾の一針**: 村で手当てを受けたり、村を守ったりした兵の外套に、その村の色の糸が一列残る。所属が変わっても消えない。
+- **コマンド**: `/fmark nation list`、`/fmark nation info <国>`、`/fmark village info` は誰でも使える。`/fmark village incident <aid|food|neglect|requisition|harm> <国>`、`/fmark village defect <国> <cause|prepare|force> [preview]`、`/fmark village writ` は権限レベル2。`preview` は村の状態を変えずに、旗が変わるまでの日数を表示する。
+
 ## ドキュメント
 
 - [docs/SPEC_MVP.md](docs/SPEC_MVP.md) — MVP 設計仕様書・数理モデル正本
@@ -121,12 +133,14 @@
 ```text
 src/main/java/com/fluctlight/mc/
 ├── core/        # 純Java数理コア（Minecraft非依存・JUnit対象）
-│   └── mind/    # 純Java認知コア（知覚 → 意図の決定）
+│   ├── mind/    # 純Java認知コア（知覚 → 意図の決定）
+│   └── realm/   # 領域の地図・村の心・出来事の台帳
 ├── attachment/  # NeoForge Data Attachment 永続化
 ├── ai/          # FluctlightOverrideGoal / Mob・Villager 創発フック / BrainIntentHooks
 │   └── body/    # Cortex / FluctlightCortexGoal / BodyController（体の唯一の書き手）/ CombatActuator / RidingDirector
 ├── mixin/       # Brain系Mob介入・Goalの一時停止・所有者ワープの制限
 ├── world/       # SpatialMobGrid / Beacon・Prism トラッカー / 大旗の台帳 / 双門の谷
+├── realm/       # 村の発見と保存・旗竿・書状の受け渡し
 ├── command/     # /fmark
 ├── server/      # FluctlightServerHandler / GimmickServerEvents
 ├── network/     # S2C 差分同期・RewriteEffect パケット
