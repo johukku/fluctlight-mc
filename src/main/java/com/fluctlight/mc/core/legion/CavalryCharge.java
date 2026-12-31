@@ -2,8 +2,9 @@ package com.fluctlight.mc.core.legion;
 
 /**
  * One charge with the lance, from the line to the line: form up, lower the visor, trot, gallop, strike, ride through,
- * form up again. The lance takes one man and is gone; the others are only thrown down; nobody stops in the crowd. A
- * halberd that stands in front ends it there and then.
+ * wheel around, and again. The first man takes the whole thrust, whoever stands beside the way a sweep of the shaft, and
+ * nobody stops in the crowd. The lance stays whole through all of that. Only a halberd that stands in front breaks it, and
+ * ends the charge there and then.
  *
  * Holds the clock and the rules. Where the horse goes and who is hit is found out elsewhere.
  */
@@ -11,7 +12,16 @@ public final class CavalryCharge {
     public enum Stage { IDLE, FORM, VISOR, TROT, GALLOP, IMPACT, BREAKTHROUGH, REFORM, HALTED }
 
     /** What becomes of someone the horse reaches. */
-    public enum Contact { NONE, IMPALE, KNOCK_DOWN, HALTED }
+    public enum Contact {
+        NONE,
+        /** The first one of this pass takes the point. */
+        IMPALE,
+        /** Any later one of the same pass takes the shaft. */
+        SWEEP,
+        /** There is no lance, only the horse. */
+        KNOCK_DOWN,
+        HALTED
+    }
 
     public static final long FORM_MAX = 60L;
     /** A second and a half between the visors and the first step: everyone can see what is coming. */
@@ -22,9 +32,10 @@ public final class CavalryCharge {
     public static final long GALLOP_MAX = 140L;
     public static final long IMPACT_TICKS = 6L;
     public static final long BREAKTHROUGH_MAX = 80L;
-    public static final long REFORM_TICKS = 200L;
+    /** To wheel around and come together. Long enough to be seen, too short for anyone to come after them. */
+    public static final long REFORM_TICKS = 60L;
     public static final long HALTED_TICKS = 60L;
-    public static final int MAX_CHARGES = 3;
+    public static final int MAX_CHARGES = 6;
 
     /** Blocks per tick: 12.4 in a second. */
     public static final double TOP_SPEED = 0.62;
@@ -33,9 +44,12 @@ public final class CavalryCharge {
     public static final double PIERCING_SPEED = 0.36;
     public static final double TURN_AT_TOP = 3.0;
     public static final double TURN_AT_REST = 14.0;
-    public static final double CLEAR_DISTANCE = 20.0;
+    /** So far from the last enemy it stops riding on and turns. */
+    public static final double CLEAR_DISTANCE = 18.0;
     public static final double KNOCK_RADIUS = 2.2;
     public static final float LANCE_DAMAGE = 18.0f;
+    /** What is left of that for those who only get the shaft. */
+    public static final float SWEEP_SHARE = 0.5f;
 
     public static final double BRACE_RANGE = 12.0;
     public static final long BRACE_SET = 8L;
@@ -120,7 +134,7 @@ public final class CavalryCharge {
             case REFORM -> {
                 if (age >= REFORM_TICKS) {
                     if (charges < MAX_CHARGES) {
-                        lanceSpent = false; // someone hands up a new one
+                        lanceSpent = false; // couched again, or someone hands up a new one
                     } else {
                         spendLance(now); // the horse is done: from here on it is the sword
                     }
@@ -128,7 +142,7 @@ public final class CavalryCharge {
                 }
             }
             case IDLE -> {
-                // Came back from a saved world, or lost its horse, with a broken shaft in hand.
+                // Came back from a saved world, or lost its horse, or was boxed in: with the sword in hand.
                 if (lanceSpent && charges < MAX_CHARGES) {
                     enter(Stage.REFORM, now);
                 }
@@ -138,7 +152,8 @@ public final class CavalryCharge {
     }
 
     /**
-     * The horse reaches someone.
+     * The lance, or the horse if there is none, reaches someone. That nobody is reached twice in one pass is up to
+     * whoever asks.
      *
      * @param speed  how fast it really is, in blocks per tick
      * @param braced whether that one has a halberd standing against it, see {@link #isBracedAgainst}
@@ -151,19 +166,21 @@ public final class CavalryCharge {
             halt(now);
             return Contact.HALTED;
         }
-        if (!(speed >= PIERCING_SPEED)) {
+        if (!tramples(speed)) {
             return Contact.NONE;
         }
-        if (!pierced && !lanceSpent) {
-            pierced = true;
-            spendLance(now);
-            enter(Stage.IMPACT, now);
-            return Contact.IMPALE;
+        if (lanceSpent) {
+            return Contact.KNOCK_DOWN;
         }
-        return Contact.KNOCK_DOWN;
+        if (pierced) {
+            return Contact.SWEEP;
+        }
+        pierced = true;
+        enter(Stage.IMPACT, now);
+        return Contact.IMPALE;
     }
 
-    /** Horse and rider stand. The lance is no good after that either. A second halberd does not make it any longer. */
+    /** Horse and rider stand. The lance breaks, and nowhere else. A second halberd does not make it any longer. */
     public void halt(long now) {
         if (stage != Stage.HALTED) {
             spendLance(now);
@@ -215,6 +232,11 @@ public final class CavalryCharge {
 
     public long stageAge(long now) {
         return now - stageAt;
+    }
+
+    /** Whether the lance has found someone in this pass. */
+    public boolean hasPierced() {
+        return pierced;
     }
 
     public boolean isLanceSpent() {
@@ -271,9 +293,23 @@ public final class CavalryCharge {
         return TURN_AT_REST + (TURN_AT_TOP - TURN_AT_REST) * share;
     }
 
-    /** What the lance does at this speed. Only the speed counts. */
+    /** Whether a horse this fast throws over whoever stands in its way, and a lance on it does more than push. */
+    public static boolean tramples(double speed) {
+        return speed >= PIERCING_SPEED;
+    }
+
+    /** What the lance does to someone it reaches like this. Nobody is hurt by the horse alone. */
+    public static float damageOf(Contact contact, double speed) {
+        return switch (contact) {
+            case IMPALE -> lanceDamage(speed);
+            case SWEEP -> lanceDamage(speed) * SWEEP_SHARE;
+            case NONE, KNOCK_DOWN, HALTED -> 0.0f;
+        };
+    }
+
+    /** What a full thrust does at this speed. Only the speed counts. */
     public static float lanceDamage(double speed) {
-        return speed >= PIERCING_SPEED ? (float) (LANCE_DAMAGE * Math.min(1.0, speed / TOP_SPEED)) : 0.0f;
+        return tramples(speed) ? (float) (LANCE_DAMAGE * Math.min(1.0, speed / TOP_SPEED)) : 0.0f;
     }
 
     /**

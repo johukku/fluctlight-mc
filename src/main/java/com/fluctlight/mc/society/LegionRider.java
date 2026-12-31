@@ -15,6 +15,7 @@ import com.fluctlight.mc.registry.ModSounds;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -23,8 +24,9 @@ import net.minecraft.world.phys.AABB;
 import java.util.List;
 
 /**
- * A lancer in the saddle: keeps the clock of its {@link CavalryCharge}, holds the reins, and finds out whom the horse
- * has reached. Between two charges it falls back into line, or fights with the sword if the enemy does not let it.
+ * A lancer in the saddle: keeps the clock of its {@link CavalryCharge}, holds the reins, and finds out whom the lance and
+ * the horse have reached. It strikes in passing and never stops for anyone: through them, clear of them on the other side,
+ * around, together again, and back. Only if it is boxed in does it take the sword, and only until it has cut its way out.
  *
  * The horse has moved by the time its rider thinks: what is looked at is the way it came in this very tick, and the
  * reins are for the next one.
@@ -36,16 +38,25 @@ final class LegionRider {
     private static final long JOINING = 6L;
     private static final float FACING = 8.0f;
     private static final double IN_PLACE = 1.2;
-    /** So long after the impact the hand lets go of the shaft. */
-    private static final long LETS_GO = 10L;
     private static final long UNSEATED = 40L;
     private static final long UNLED = 3L;
+    /** So far to the side of the way the point still finds someone. */
     private static final double LANCE_BESIDE = 1.5;
+    /** Whoever is this far behind already is not worth the shaft. */
+    private static final double SWEPT_BEHIND = 0.8;
     private static final double OTHER_WITHIN = 8.0;
     private static final double AVOIDS_POINT = 6.0;
     private static final long GAINS_FOR = 70L;
+    /** The least it needs for a charge that pierces. */
     private static final double GAINS = 10.5;
-    private static final double RIDE_OFF = 0.40;
+    /** This far from the nearest enemy it feels free to turn around and come together with the others. */
+    private static final double RALLIES_AT = 16.0;
+    private static final double RIDE_OFF = 0.44;
+    private static final double TURNS_ABOUT = 0.15;
+    /** Ways out, as degrees from straight away from the enemy, in the order in which they are tried. */
+    private static final float[] WAYS_OUT = {0.0f, 45.0f, -45.0f, 90.0f, -90.0f};
+    /** Found no way out: it fights for so long before it looks again. */
+    private static final long BOXED_IN = 30L;
     private static final double SWORD_PACE = 0.34;
     private static final long PASSES_FOR = 18L;
     private static final double BESIDE = 1.3;
@@ -63,7 +74,9 @@ final class LegionRider {
     private final RetainerEntity soldier;
     private final CavalryCharge charge = new CavalryCharge();
     private final HerdTactics.Spot spot = new HerdTactics.Spot();
+    /** Whom the horse has thrown over, and whom the lance has struck, in this pass. Nobody gets either twice. */
     private final IntSet thrown = new IntOpenHashSet();
+    private final IntSet struck = new IntOpenHashSet();
 
     private WarhorseEntity horse;
     /** The one the lance is meant for. */
@@ -76,6 +89,8 @@ final class LegionRider {
 
     private long drawAt = NEVER;
     private long gainsUntil = NEVER;
+    private int wayOut;
+    private long boxedUntil = NEVER;
     private long passesUntil = NEVER;
     private int passSide = 1;
     private long relentedUntil = NEVER;
@@ -190,50 +205,76 @@ final class LegionRider {
             return;
         }
         double d = Math.sqrt(steed.distanceToSqr(foe));
-        if (!soldier.isLanceSpent()) {
-            if (charge.stage() == Stage.IDLE && d >= TOO_CLOSE && d <= FARTHEST && seesFriendAhead(level, steed, foe, now)) {
-                veer(steed, now);
-                return;
-            }
-            if (charge.stage() == Stage.IDLE && d >= TOO_CLOSE && d <= FARTHEST && charge.begin(now)) {
+        boolean idle = charge.stage() == Stage.IDLE;
+        if (idle && charge.isSpent()) {
+            takeSword(now); // the horse has had enough
+            swordRide(level, steed, foe, d, now);
+            return;
+        }
+        boolean couches = !soldier.isLanceSpent();
+        if (couches && idle && d >= TOO_CLOSE && d <= FARTHEST && seesFriendAhead(level, steed, foe, now)) {
+            veer(steed, now);
+            return;
+        }
+        if (couches && d > FARTHEST) {
+            self.body.walkTo(foe.getX(), foe.getY(), foe.getZ(), 1.2, FARTHEST - 8.0, PathLane.COMPANION, now);
+            return;
+        }
+        if (!couches) {
+            strikeInPassing(level, steed, now);
+        }
+        double nearest = Math.min(d, self.menaceDistance(now));
+        if (rideOut(steed, foe, nearest, idle ? GAINS : RALLIES_AT, now)) {
+            return;
+        }
+        if (couches) {
+            if (idle && d >= TOO_CLOSE && charge.begin(now)) {
                 mark = foe;
-                gainsUntil = NEVER;
                 formUp(level, steed, foe, now);
                 return;
             }
-            if (d > FARTHEST) {
-                self.body.walkTo(foe.getX(), foe.getY(), foe.getZ(), 1.2, FARTHEST - 8.0, PathLane.COMPANION, now);
+            if (nearest >= TOO_CLOSE) {
+                fallIn(level, steed, foe, true, now); // comes about with the others, and holds nobody up
                 return;
             }
-            if (rideOff(steed, foe, d, now)) {
-                return;
-            }
-            takeSword(now);
+            takeSword(now); // boxed in
         }
-        if (charge.isSpent() || d < SWORD_WITHIN || now < passesUntil) {
+        if (d < SWORD_WITHIN || now < passesUntil) {
             swordRide(level, steed, foe, d, now);
         } else {
-            fallIn(level, steed, foe, true, now); // holds nobody up
+            fallIn(level, steed, foe, true, now);
         }
     }
 
-    /** Makes room for a charge. @return false if there is none to be had */
-    private boolean rideOff(WarhorseEntity steed, LivingEntity foe, double distance, long now) {
-        if (distance >= GAINS) {
-            gainsUntil = NEVER;
-            steed.gallop(yaw(steed, foe.getX(), foe.getZ()), 0.0, now);
-            return true;
+    /**
+     * Away from them, by whichever way is open, until there is room to come about.
+     *
+     * @return false if there is room enough, or no way out for now
+     */
+    private boolean rideOut(WarhorseEntity steed, LivingEntity foe, double nearest, double enough, long now) {
+        if (nearest >= enough) {
+            gainsUntil = boxedUntil = NEVER;
+            return false;
+        }
+        if (now < boxedUntil) {
+            return false;
         }
         if (gainsUntil == NEVER) {
             gainsUntil = now + GAINS_FOR;
+            wayOut = 0;
         }
         float away = yaw(steed, 2.0 * steed.getX() - foe.getX(), 2.0 * steed.getZ() - foe.getZ());
-        boolean turned = Mth.degreesDifferenceAbs(steed.getYRot(), away) < 30.0f;
-        if (now >= gainsUntil || turned && !steed.isLaneOpen(3.0 + steed.pace() * 6.0)) {
+        float heading = away + WAYS_OUT[wayOut];
+        float off = Mth.degreesDifferenceAbs(steed.getYRot(), heading);
+        if (off < 20.0f && !steed.isLaneOpen(3.0 + steed.pace() * 6.0)) {
+            wayOut++;
+        }
+        if (now >= gainsUntil || wayOut == WAYS_OUT.length) {
             gainsUntil = NEVER;
+            boxedUntil = now + BOXED_IN;
             return false;
         }
-        steed.gallop(away, RIDE_OFF, now);
+        steed.gallop(away + WAYS_OUT[wayOut], off < 75.0f ? RIDE_OFF : TURNS_ABOUT, now);
         return true;
     }
 
@@ -347,7 +388,7 @@ final class LegionRider {
         }
         steed.gallop(heading + aroundFriends(steed), charge.paceWanted(now), now);
         laneOpen = steed.isLaneOpen(look);
-        fromFoes = mark == null ? CavalryCharge.CLEAR_DISTANCE : Math.sqrt(steed.distanceToSqr(mark));
+        fromFoes = Math.min(self.menaceDistance(now), mark == null ? CavalryCharge.CLEAR_DISTANCE : Math.sqrt(steed.distanceToSqr(mark)));
     }
 
     /** One of its own on foot in the way: a little to the side. */
@@ -398,7 +439,8 @@ final class LegionRider {
         mark = null;
         inLine = false;
         thrown.clear();
-        drawAt = gainsUntil = passesUntil = relentedUntil = NEVER;
+        struck.clear();
+        drawAt = gainsUntil = boxedUntil = passesUntil = relentedUntil = NEVER;
         soldier.setChargeStage(Stage.IDLE);
     }
 
@@ -445,6 +487,7 @@ final class LegionRider {
             case VISOR -> {
                 mark = choose(level, steed, line);
                 thrown.clear();
+                struck.clear();
                 inLine = false;
                 laneOpen = true;
                 self.deeds().add(Deed.CHARGED, now);
@@ -531,8 +574,10 @@ final class LegionRider {
             }
         }
         if (!charge.isLanceSpent()) {
-            pierce(near, steed, fx, fz, now);
-            return; // the others are for the next tick: the horse is not there yet
+            wieldLance(near, steed, fx, fz, now);
+        }
+        if (!CavalryCharge.tramples(steed.pace())) {
+            return;
         }
         for (LivingEntity e : near) {
             double wx = e.getX() - steed.xo;
@@ -543,8 +588,7 @@ final class LegionRider {
             double dx = wx - fx * along;
             double dz = wz - fz * along;
             if (e.isPassenger() || e instanceof WarhorseEntity || thrown.contains(e.getId())
-                    || dx * dx + dz * dz > CavalryCharge.KNOCK_RADIUS * CavalryCharge.KNOCK_RADIUS || !self.isFoe(e)
-                    || charge.meet(now, steed.pace(), false) != Contact.KNOCK_DOWN) {
+                    || dx * dx + dz * dz > CavalryCharge.KNOCK_RADIUS * CavalryCharge.KNOCK_RADIUS || !self.isFoe(e)) {
                 continue;
             }
             thrown.add(e.getId());
@@ -553,37 +597,95 @@ final class LegionRider {
         strikeInPassing(level, steed, now);
     }
 
-    private void pierce(List<LivingEntity> near, WarhorseEntity steed, double fx, double fz, long now) {
-        if (steed.pace() < CavalryCharge.PIERCING_SPEED || !self.isFree(now)) {
+    /**
+     * The point for the first one straight ahead, the shaft for all whom it passes after that. A blow begins while they
+     * are still out of reach: when it lands, the horse has brought them there.
+     */
+    private void wieldLance(List<LivingEntity> near, WarhorseEntity steed, double fx, double fz, long now) {
+        WeaponBeat beat = soldier.weaponBeat();
+        if (beat.isPassing() && !soldier.isBeatOver(now)) {
+            if (beat.isHitTick(soldier.beatAge(now))) {
+                land(beat, near, steed, fx, fz, now);
+            }
             return;
         }
-        LivingEntity victim = null;
-        double nearest = Double.MAX_VALUE;
+        if (!CavalryCharge.tramples(steed.pace()) || !self.isFree(now)) {
+            return;
+        }
+        boolean beside = false;
         for (LivingEntity e : near) {
-            double dx = e.getX() - steed.getX();
-            double dz = e.getZ() - steed.getZ();
-            double along = dx * fx + dz * fz;
-            if (along <= 0.0 || along >= nearest || Math.abs(fx * dz - fz * dx) > LANCE_BESIDE || e instanceof WarhorseEntity
-                    || !soldier.isWithinMeleeAttackRange(e) || !self.isFoe(e)) {
+            if (!mayStrike(e, steed)) {
                 continue;
             }
-            LegionConduct theirs = e instanceof Mob m ? LegionConduct.of(m) : null;
-            if (theirs != null && theirs.isBracedAgainst(steed)) {
-                continue;
+            double along = along(e, fx, fz);
+            double off = Math.abs(beside(e, fx, fz));
+            if (!charge.hasPierced() && along > 0.0 && off <= LANCE_BESIDE) {
+                if (along - steed.pace() * WeaponBeat.LANCE_THRUST.firstHit() <= soldier.reach()) {
+                    soldier.startBeat(WeaponBeat.LANCE_THRUST, now);
+                }
+                return; // the point is for this one, and nothing else is begun before
             }
-            nearest = along;
-            victim = e;
+            double then = along - steed.pace() * WeaponBeat.LANCE_SWEEP.firstHit();
+            beside |= then > -SWEPT_BEHIND && then * then + off * off <= soldier.reach() * soldier.reach();
         }
-        if (victim == null || !self.sees(victim, now) || charge.meet(now, steed.pace(), false) != Contact.IMPALE) {
+        if (beside) {
+            soldier.startBeat(WeaponBeat.LANCE_SWEEP, now);
+        }
+    }
+
+    private void land(WeaponBeat beat, List<LivingEntity> near, WarhorseEntity steed, double fx, double fz, long now) {
+        LivingEntity first = null;
+        double least = Double.MAX_VALUE;
+        for (LivingEntity e : near) {
+            double along = along(e, fx, fz);
+            double off = Math.abs(beside(e, fx, fz));
+            if (!mayStrike(e, steed) || !soldier.isWithinMeleeAttackRange(e)) {
+                continue;
+            }
+            if (beat == WeaponBeat.LANCE_SWEEP) {
+                if (Math.toDegrees(Math.atan2(off, along)) <= beat.halfArc()) {
+                    strike(e, steed, now);
+                }
+            } else if (along > 0.0 && along < least && off <= LANCE_BESIDE) {
+                least = along;
+                first = e;
+            }
+        }
+        if (first != null) {
+            strike(first, steed, now);
+        }
+    }
+
+    private void strike(LivingEntity victim, WarhorseEntity steed, long now) {
+        if (!self.sees(victim, now)) {
             return;
         }
-        soldier.startBeat(WeaponBeat.LANCE_IMPACT, now);
-        soldier.setBlowDamage(CavalryCharge.lanceDamage(steed.pace()));
+        float damage = CavalryCharge.damageOf(charge.meet(now, steed.pace(), false), steed.pace());
+        if (damage <= 0.0f) {
+            return;
+        }
+        struck.add(victim.getId());
+        soldier.setBlowDamage(damage);
         self.hurt(victim);
         soldier.setBlowDamage(0.0f);
-        soldier.setLanceSpent(true); // only now: until here it struck with the lance
-        self.sound(ModSounds.LEGION_LANCE_SHATTER, 1.2f);
-        drawAt = now + LETS_GO;
+        soldier.playSound(SoundEvents.PLAYER_ATTACK_STRONG, 1.0f, 0.7f);
+    }
+
+    private boolean mayStrike(LivingEntity e, WarhorseEntity steed) {
+        if (e instanceof WarhorseEntity || struck.contains(e.getId()) || !self.isFoe(e)) {
+            return false;
+        }
+        LegionConduct theirs = e instanceof Mob m ? LegionConduct.of(m) : null;
+        return theirs == null || !theirs.isBracedAgainst(steed);
+    }
+
+    /** How far ahead of the rider, and how far to the right. */
+    private double along(LivingEntity e, double fx, double fz) {
+        return (e.getX() - soldier.getX()) * fx + (e.getZ() - soldier.getZ()) * fz;
+    }
+
+    private double beside(LivingEntity e, double fx, double fz) {
+        return fx * (e.getZ() - soldier.getZ()) - fz * (e.getX() - soldier.getX());
     }
 
     /** Upon a halberd that stands. */
@@ -592,6 +694,7 @@ final class LegionRider {
         soldier.setLanceSpent(true);
         self.sound(ModSounds.LEGION_LANCE_SHATTER, 1.0f);
         self.stagger(UNSEATED, now);
+        soldier.startBeat(WeaponBeat.LANCE_IMPACT, now);
         drawAt = now + UNSEATED;
         point.receive(steed, soldier, now);
     }

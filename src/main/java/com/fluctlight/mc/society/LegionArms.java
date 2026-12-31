@@ -2,6 +2,7 @@ package com.fluctlight.mc.society;
 
 import com.fluctlight.mc.ai.body.BodyController;
 import com.fluctlight.mc.core.legion.CavalryCharge;
+import com.fluctlight.mc.core.legion.FormationDoctrine;
 import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.VolleyDrill;
 import com.fluctlight.mc.core.legion.WeaponBeat;
@@ -89,6 +90,83 @@ abstract class LegionArms {
     final boolean blow(LivingEntity enemy, long now) {
         return self.isRested(now) && soldier.isWithinMeleeAttackRange(enemy) && self.sees(enemy, now)
                 && self.begin(soldier.legionClass().blow(), enemy, now);
+    }
+
+    // ---- In the line ----------------------------------------------------------------------------------
+
+    /** So far to either side of where the line looks an enemy is before it, and not beside or behind it. */
+    private static final double BEFORE_THE_LINE = 80.0;
+
+    /**
+     * The nearest enemy before the line that its weapon reaches from its place, or with a step no longer than the leash.
+     * Whoever rides past is struck if they come this near, and let go if they do not.
+     *
+     * @param place where it stands in the line
+     */
+    final LivingEntity before(LegionLine line, HerdTactics.Spot place, LivingEntity enemy, double leash) {
+        LivingEntity best = null;
+        double nearest = Double.MAX_VALUE;
+        for (int i = -1; i < self.strangerCount(); i++) {
+            LivingEntity foe = i < 0 ? enemy : self.foeNearby(i);
+            if (foe == null || Math.abs(foe.getY() - soldier.getY()) > 3.0) {
+                continue;
+            }
+            double dx = foe.getX() - place.x;
+            double dz = foe.getZ() - place.z;
+            double d = Math.sqrt(dx * dx + dz * dz);
+            boolean ahead = d < 0.5 || (dx * line.faceX() + dz * line.faceZ()) / d >= Math.cos(Math.toRadians(BEFORE_THE_LINE));
+            // Nobody takes a step after someone on a horse that runs
+            double leave = isRunning(foe) ? 0.0 : leash;
+            if (ahead && d < nearest && !Double.isNaN(FormationDoctrine.Profile.stepOut(d, soldier.reach(), leave))) {
+                nearest = d;
+                best = foe;
+            }
+        }
+        return best;
+    }
+
+    /** On a horse, and the horse is not standing. */
+    static boolean isRunning(LivingEntity who) {
+        return who.getVehicle() instanceof WarhorseEntity steed && steed.pace() > STANDS;
+    }
+
+    /** Slower than this a horse has been stopped. */
+    private static final double STANDS = 0.10;
+    /** From the edge of its reach it comes this much nearer, so that the blow does not fall short. */
+    private static final double SURELY = 0.5;
+
+    /**
+     * Stands in its place, or as far out of it toward someone as the leash allows and the weapon needs.
+     *
+     * @param toward null if there is no reason to leave the place
+     * @return whether it stands in its place and looks where the line looks
+     */
+    final boolean keepPlace(LegionLine line, HerdTactics.Spot place, LivingEntity toward, double leash, LivingEntity enemy, double speed, long now) {
+        double step = 0.0;
+        if (toward != null) {
+            double dx = toward.getX() - place.x;
+            double dz = toward.getZ() - place.z;
+            double d = Math.max(1.0e-3, Math.sqrt(dx * dx + dz * dz));
+            step = Math.min(leash, Math.max(0.0, d - soldier.reach() + SURELY));
+            place.x += dx / d * step;
+            place.z += dz / d * step;
+        }
+        boolean there = self.goTo(place.x, place.z, toward == null ? enemy : toward, speed, now);
+        if (!there || step > 0.0) {
+            return false;
+        }
+        self.turnTo(LegionConduct.yawOf(line.faceX(), line.faceZ()), 12.0f);
+        return true;
+    }
+
+    /** Has just come to a line that others hold: it waits for its place, and does not run ahead of them. */
+    final boolean awaitsPlace(LegionLine line, LivingEntity enemy, long now) {
+        if (!line.isHeld()) {
+            return false;
+        }
+        body.hold(now);
+        blow(enemy, now);
+        return true;
     }
 
     /** Up when there is something to stop, and out of the way of its own blade. */
@@ -213,26 +291,29 @@ abstract class LegionArms {
             double distance = distanceTo(at);
             long age = line.drillAge(now);
             boolean drills = age >= 0L && age < VolleyDrill.CLOSES_AT + 4L;
-            if (line.bolts() == 0 && distance < BRAWLS_WITHIN && !drills) {
-                line.leave(soldier);
-                stepped = false;
+            line.reportShield(self, enemy, at, now);
+            if (!line.isHeld() && line.bolts() == 0 && distance < BRAWLS_WITHIN && !drills) {
+                stepped = false; // nobody left to hold a line with
                 guard(distance, false, now);
                 blow(enemy, now);
                 self.approach(enemy, at, 1.8, Math.max(1.0, speed), now);
                 return;
             }
-            line.reportShield(soldier, at.x, at.z, now);
-            guard(distance, line.bolts() > 0, now);
+            guard(distance, line.bolts() > 0 || line.hearsHooves(), now);
             if (drills) {
                 drill(line, age, now);
                 return;
             }
             stepped = false;
-            boolean there = line.shieldPlace(soldier, spot) && self.goTo(spot.x, spot.z, enemy, Math.max(1.0, speed), now);
-            if (there) {
-                self.turnTo(LegionConduct.yawOf(line.faceX(), line.faceZ()), 12.0f);
+            if (!line.shieldPlace(soldier, spot)) {
+                body.hold(now); // has just come, and nobody makes room for it yet
+                blow(enemy, now);
+                return;
             }
-            if (!blow(enemy, now) && there && distance > NO_DRILL_WITHIN && line.isDrillDue(now) && self.isRested(now)) {
+            double leash = line.profile().frontPursuitLeash();
+            LivingEntity near = before(line, spot, enemy, leash);
+            boolean there = keepPlace(line, spot, near, leash, enemy, Math.max(1.0, speed), now);
+            if (!(near != null && blow(near, now)) && there && distance > NO_DRILL_WITHIN && line.isDrillDue(now) && self.isRested(now)) {
                 line.knock(soldier, now);
                 tap(now);
             }
@@ -276,7 +357,7 @@ abstract class LegionArms {
         private static final double KNEELS_WITHIN = 0.9;
         private static final long RELOAD = 50L;
         private static final long CRANK_AFTER = 12L;
-        /** So often it may find the way blocked before it looks for another place on its own. */
+        /** So often it may find the way blocked before it looks for another place on its own. Behind a wall it never does. */
         private static final int PATIENCE = 2;
         private static final long ON_ITS_OWN = 60L;
         /** Shields that are near but not in its line yet get so long to come. */
@@ -299,18 +380,26 @@ abstract class LegionArms {
             boolean shooting = soldier.weaponBeat() == WeaponBeat.CROSSBOW_SHOT && !soldier.isBeatOver(now);
             if (shooting) {
                 body.hold(now);
-                line.reportBolt(soldier, false, at.x, at.z, now);
+                line.reportBolt(self, false, enemy, at, now);
                 return;
             }
             if (distance < HANDS_ON) {
                 self.kneel(false);
+                if (line.shields() > 0) {
+                    // Whoever got through the wall is met where it stands: the others need it back in its place
+                    line.reportBolt(self, false, enemy, at, now);
+                    if (!blow(enemy, now) && line.boltPlace(soldier, spot)) {
+                        keepPlace(line, spot, null, 0.0, enemy, 1.0, now);
+                    }
+                    return;
+                }
                 line.leave(soldier);
                 if (!blow(enemy, now) && !(distance < 2.0 && self.backOff(enemy, 1.5, 1.0, now))) {
                     body.hold(now);
                 }
                 return;
             }
-            if (now < aloneUntil) {
+            if (now < aloneUntil && line.shields() == 0) {
                 self.kneel(false);
                 line.leave(soldier);
                 self.approach(enemy, at, 7.0, speed, now);
@@ -327,7 +416,7 @@ abstract class LegionArms {
                 }
                 ready = there && now >= loadedAt;
             }
-            line.reportBolt(soldier, ready, at.x, at.z, now);
+            line.reportBolt(self, ready, enemy, at, now);
             if (!ready) {
                 return;
             }
@@ -384,6 +473,8 @@ abstract class LegionArms {
         private static final double KEEPS = 3.0;
         private static final double TOO_NEAR = 2.2;
         private static final double HOOVES_WITHIN = 28.0;
+        /** One that has set its halberd lets go when the horse is this much farther away than it was then. */
+        private static final double TURNED_AWAY = 3.0;
         private static final double COMES_WITHIN = 3.5;
         /** Planted no sooner than so long before the horse arrives: nobody can turn while it stands. */
         private static final double ARRIVES_IN = 45.0;
@@ -414,10 +505,24 @@ abstract class LegionArms {
                 body.hold(now);
                 return;
             }
+            LegionLine line = self.line(level, now);
+            line.reportHalberd(self, enemy, at, now);
             double distance = distanceTo(at);
-            boolean waits = distance > 2.5 && comer(level, HOOVES_WITHIN) != null;
+            boolean waits = distance > 2.5 && comer(level, line, HOOVES_WITHIN) != null;
+            if (line.halberdPlace(soldier, spot)) {
+                // Over and between the shields, from where it stands: nobody else can keep the horses off them
+                LivingEntity near = waits ? null : before(line, spot, enemy, 0.0);
+                keepPlace(line, spot, null, 0.0, enemy, Math.max(1.0, speed), now);
+                if (near != null) {
+                    blow(near, now);
+                }
+                return;
+            }
             if (waits) {
                 body.hold(now); // a thrust now, and the point would be somewhere else when the horse is here
+                return;
+            }
+            if (awaitsPlace(line, enemy, now)) {
                 return;
             }
             blow(enemy, now);
@@ -432,8 +537,11 @@ abstract class LegionArms {
                 if (soldier.isBraceActive() && !soldier.isNoAi()) {
                     soldier.setBraceActive(false);
                 }
-                LegionConduct next = now < againAt || self.isStaggered(now) || soldier.isPassenger() ? null : comer(level, CavalryCharge.BRACE_RANGE);
-                if (next == null || steedOf(next).distanceTo(soldier) > ARRIVES_IN * steedOf(next).pace()) {
+                if (LegionField.of(level).chargers().isEmpty() || now < againAt || self.isStaggered(now) || soldier.isPassenger()) {
+                    return;
+                }
+                LegionConduct next = calledFor(level, self.line(level, now), now);
+                if (next == null) {
                     return;
                 }
                 self.dropBlow(now);
@@ -446,14 +554,19 @@ abstract class LegionArms {
                 soldier.startBeat(WeaponBeat.HALBERD_BRACE, now);
             }
             long age = now - plantedAt;
+            LegionLine line = self.line(level, now);
             WarhorseEntity steed = steedOf(comer);
-            boolean gone = steed == null || !comer.isCharging() || !self.isFoe(comer.soldier) || steed.distanceTo(soldier) > CavalryCharge.BRACE_RANGE + 3.0;
-            boolean comes = !gone && comesHere(steed);
+            boolean gone = steed == null || !comer.isCharging() || !self.isFoe(comer.soldier)
+                    || !line.profile().bracesAt(steed.distanceTo(soldier) - TURNED_AWAY);
+            boolean comes = !gone && comesHere(line, steed);
             if (gone || now >= releaseAt || !comes && releaseAt == Long.MAX_VALUE || age > STANDS_AT_MOST || age > STANDS_FOR && steed.pace() < 0.05) {
                 release(now);
                 return;
             }
             body.hold(now);
+            if (comes && line.halberdPlace(soldier, spot)) {
+                line.keepHedge(comer, now);
+            }
             if (age < CavalryCharge.BRACE_SET) {
                 fixedYaw = self.yawTo(steed.getX(), steed.getZ());
                 self.turnTo(fixedYaw, 30.0f);
@@ -472,14 +585,24 @@ abstract class LegionArms {
             return rider == null ? null : rider.soldier.steed();
         }
 
-        /** The nearest horse that is ridden at it or right past it. */
-        private LegionConduct comer(ServerLevel level, double within) {
+        /** Against whom it goes down now: a horse it has seen itself, or one that somebody else of the hedge has. */
+        private LegionConduct calledFor(ServerLevel level, LegionLine line, long now) {
+            LegionConduct next = comer(level, line, line.profile().braceTriggerDistance());
+            if (next != null && steedOf(next).distanceTo(soldier) <= ARRIVES_IN * steedOf(next).pace()) {
+                return next;
+            }
+            next = line.halberdPlace(soldier, spot) ? line.hedgeAgainst(now) : null;
+            return next != null && self.isFoe(next.soldier) && self.isTurnedTo(steedOf(next), NOTICES) && comesHere(line, steedOf(next)) ? next : null;
+        }
+
+        /** The nearest horse that is ridden at it or its line, or right past. */
+        private LegionConduct comer(ServerLevel level, LegionLine line, double within) {
             LegionConduct best = null;
             double nearest = within * within;
             for (LegionConduct c : LegionField.of(level).chargers()) {
                 WarhorseEntity steed = c.soldier.steed();
                 double d = steed.distanceToSqr(soldier);
-                if (d < nearest && steed.pace() > 0.05 && self.isFoe(c.soldier) && comesHere(steed) && self.isTurnedTo(steed, NOTICES)) {
+                if (d < nearest && steed.pace() > 0.05 && self.isFoe(c.soldier) && comesHere(line, steed) && self.isTurnedTo(steed, NOTICES)) {
                     nearest = d;
                     best = c;
                 }
@@ -487,13 +610,15 @@ abstract class LegionArms {
             return best;
         }
 
-        private boolean comesHere(WarhorseEntity steed) {
+        /** In a hedge the whole line is meant: all of them go down for one horse, and stand until it is past them all. */
+        private boolean comesHere(LegionLine line, WarhorseEntity steed) {
             double yaw = Math.toRadians(steed.getYRot());
             double fx = -Math.sin(yaw);
             double fz = Math.cos(yaw);
             double dx = soldier.getX() - steed.getX();
             double dz = soldier.getZ() - steed.getZ();
-            return dx * fx + dz * fz > -0.5 && Math.abs(fx * dz - fz * dx) < COMES_WITHIN;
+            return dx * fx + dz * fz > -0.5 && (Math.abs(fx * dz - fz * dx) < COMES_WITHIN
+                    || line.halberdPlace(soldier, spot) && line.isRiddenAtLine(steed, COMES_WITHIN));
         }
 
         private void release(long now) {
@@ -518,18 +643,66 @@ abstract class LegionArms {
 
     // ---- Black: the cleaver ---------------------------------------------------------------------------
 
+    /**
+     * In a line it is the one who goes out: to whoever the wall and the points have stopped, one blow or two, and back.
+     * What runs is left to the others.
+     */
     private static final class Cleaver extends LegionArms {
+        private static final double SNAPS_BACK = 1.25;
+
         Cleaver(LegionConduct self) {
             super(self);
         }
 
         @Override
         void fight(ServerLevel level, LivingEntity enemy, Vec3 at, double speed, long now) {
-            if (!soldier.isBeatOver(now) || distanceTo(at) <= soldier.reach() - 0.3 && blow(enemy, now)) {
+            LegionLine line = self.line(level, now);
+            line.reportReserve(self, enemy, at, now);
+            if (!soldier.isBeatOver(now)) {
                 body.hold(now); // the weight of the blade keeps it where it is
                 return;
             }
+            if (line.reservePlace(soldier, spot)) {
+                double leash = line.profile().reserveLeashRadius();
+                LivingEntity caught = caught(level, enemy, leash);
+                if (caught != null && distanceTo(caught.position()) <= soldier.reach() - 0.1 && blow(caught, now)) {
+                    body.hold(now);
+                    return;
+                }
+                keepPlace(line, spot, caught, leash, enemy, Math.max(SNAPS_BACK, speed), now);
+                return;
+            }
+            if (awaitsPlace(line, enemy, now)) {
+                return;
+            }
+            if (distanceTo(at) <= soldier.reach() - 0.3 && blow(enemy, now)) {
+                body.hold(now);
+                return;
+            }
             self.approach(enemy, at, soldier.reach() - 0.9, Math.max(1.0, speed), now);
+        }
+
+        /** The nearest to its place of those who stand, on foot or on a horse that was stopped, and within the leash. */
+        private LivingEntity caught(ServerLevel level, LivingEntity enemy, double leash) {
+            LivingEntity best = nearer(null, enemy, leash);
+            for (int i = 0; i < self.strangerCount(); i++) {
+                best = nearer(best, self.foeNearby(i), leash);
+            }
+            for (LegionConduct c : LegionField.of(level).chargers()) {
+                if (c.soldier.chargeStage() == CavalryCharge.Stage.HALTED && self.isFoe(c.soldier)) {
+                    best = nearer(best, c.soldier, leash);
+                }
+            }
+            return best;
+        }
+
+        private LivingEntity nearer(LivingEntity best, LivingEntity other, double leash) {
+            if (other == null || isRunning(other)) {
+                return best;
+            }
+            double d = Math.hypot(other.getX() - spot.x, other.getZ() - spot.z);
+            return Double.isNaN(FormationDoctrine.Profile.stepOut(d, soldier.reach() - SURELY, leash))
+                    || best != null && d >= Math.hypot(best.getX() - spot.x, best.getZ() - spot.z) ? best : other;
         }
     }
 
@@ -551,14 +724,30 @@ abstract class LegionArms {
 
         @Override
         void fight(ServerLevel level, LivingEntity enemy, Vec3 at, double speed, long now) {
+            LegionLine line = self.line(level, now);
             double distance = distanceTo(at);
-            guard(distance, false, now);
-            blow(enemy, now);
+            guard(distance, line.hearsHooves(), now);
             if (now >= lookAt) {
                 lookAt = now + LOOKS_AGAIN;
                 findWard(now);
             }
-            if (ward == null || !ward.isAlive()) {
+            boolean wards = ward != null && ward.isAlive();
+            if (wards) {
+                line.leave(soldier);
+            } else {
+                line.reportShield(self, enemy, at, now);
+                if (line.isHeld() && line.shieldPlace(soldier, spot)) {
+                    double leash = line.profile().frontPursuitLeash();
+                    LivingEntity near = before(line, spot, enemy, leash);
+                    keepPlace(line, spot, near, leash, enemy, Math.max(1.0, speed), now);
+                    if (near != null) {
+                        blow(near, now);
+                    }
+                    return;
+                }
+            }
+            blow(enemy, now);
+            if (!wards) {
                 self.approach(enemy, at, 1.9, Math.max(1.0, speed), now);
                 return;
             }
@@ -622,6 +811,8 @@ abstract class LegionArms {
 
         @Override
         void fight(ServerLevel level, LivingEntity enemy, Vec3 at, double speed, long now) {
+            LegionLine line = self.line(level, now);
+            line.reportBolt(self, false, enemy, at, now);
             double distance = distanceTo(at);
             if (!soldier.isBeatOver(now)) {
                 body.hold(now);
@@ -650,6 +841,10 @@ abstract class LegionArms {
                     return;
                 }
                 side = -side;
+            }
+            if (line.shields() > 0 && line.boltPlace(soldier, spot)) {
+                keepPlace(line, spot, null, 0.0, enemy, Math.max(1.0, speed), now); // behind the shields is far enough away
+                return;
             }
             if (distance < NEAREST - 1.0 && self.backOff(enemy, 2.0, 1.0, now)) {
                 return;

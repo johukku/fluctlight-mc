@@ -93,6 +93,8 @@ final class KnightPreview {
             p.beatAge = WeaponBeat.BOW_SHOT.firstHit() - 0.5f;
         }));
         all.add(beats("beat_impact", lancer, true, new float[]{0.5f, 1.5f, 5.0f}, WeaponBeat.LANCE_IMPACT));
+        all.add(passing("pass_thrust", new float[]{0.0f, 1.1f, 2.0f, 4.0f}, WeaponBeat.LANCE_THRUST));
+        all.add(passing("pass_sweep", new float[]{2.9f, 4.0f, 5.1f, 7.0f}, WeaponBeat.LANCE_SWEEP));
         all.add(beats("beat_draw", lancer, true, new float[]{1.2f, 2.5f, 3.5f, 4.8f}, WeaponBeat.SWORD_DRAW));
         all.add(beats("beat_slash_saddle", lancer, true, new float[]{3.4f, 5.0f, 6.0f, 7.0f, 9.0f}, WeaponBeat.LONGSWORD_SLASH));
         all.add(beats("beat_slash", LegionClass.VIGIL_SHIELD, false, new float[]{3.4f, 5.0f, 6.0f, 7.0f, 9.0f, 15.0f}, WeaponBeat.LONGSWORD_SLASH));
@@ -160,6 +162,19 @@ final class KnightPreview {
             })));
         }
         return new ModelPreview.Subject(name, 1.5f, 4.2f, shots);
+    }
+
+    /** What the lance does at a full gallop. */
+    private static ModelPreview.Subject passing(String name, float[] ages, WeaponBeat beat) {
+        List<ModelPreview.Shot> shots = new ArrayList<>();
+        for (float age : ages) {
+            shots.add(mounted(beat + " " + age, false, SteedPreview.moving(Gait.GALLOP, 1.0f, 0.15f), pose(LegionClass.LAMPBEARER_LANCER, p -> {
+                charge(p);
+                p.beat = beat;
+                p.beatAge = age;
+            })));
+        }
+        return new ModelPreview.Subject(name, 1.6f, 6.4f, shots);
     }
 
     /** With the lance couched a little behind the middle, so that its point stays in the picture. */

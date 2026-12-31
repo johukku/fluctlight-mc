@@ -35,6 +35,7 @@ final class CavalrySkirmishSim {
         int trials;
         int whiteWins;
         int impaled;
+        int swept;
         int thrownDown;
         int halted;
         int fallenWhite;
@@ -45,8 +46,8 @@ final class CavalrySkirmishSim {
         @Override
         public String toString() {
             double n = trials;
-            return String.format("white wins %d/%d, per battle: impaled %.1f, thrown down %.1f, halted %.1f, fallen %.1f / %.1f",
-                    whiteWins, trials, impaled / n, thrownDown / n, halted / n, fallenWhite / n, fallenBlack / n);
+            return String.format("white wins %d/%d, per battle: impaled %.1f, swept %.1f, thrown down %.1f, halted %.1f, fallen %.1f / %.1f",
+                    whiteWins, trials, impaled / n, swept / n, thrownDown / n, halted / n, fallenWhite / n, fallenBlack / n);
         }
     }
 
@@ -347,10 +348,12 @@ final class CavalrySkirmishSim {
             if (contact == CavalryCharge.Contact.IMPALE) {
                 tally.impaled++;
                 tally.mostImpaledInOneCharge = Math.max(tally.mostImpaledInOneCharge, ++r.impaledNow);
-                hurt(foe, CavalryCharge.lanceDamage(r.speed));
+            } else if (contact == CavalryCharge.Contact.SWEEP) {
+                tally.swept++;
             } else {
                 tally.thrownDown++;
             }
+            hurt(foe, CavalryCharge.damageOf(contact, r.speed));
             foe.courage -= 0.10;
             frighten(foe, 0.02);
         }
@@ -481,6 +484,9 @@ final class CavalrySkirmishSim {
 
     private void hurt(Fighter f, double damage) {
         if (f.gone) {
+            return;
+        }
+        if (damage <= 0.0) {
             return;
         }
         // Vanilla armor without toughness.
