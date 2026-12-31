@@ -18,7 +18,8 @@ class FormationDoctrineTest {
     void everySquadIsDrilledAgainstHorses() {
         assertSame(FormationDoctrine.ANTI_CAVALRY, FormationDoctrine.DEFAULT);
         assertFalse(FormationDoctrine.DEFAULT.isReserved());
-        assertArrayEquals(new FormationDoctrine[]{FormationDoctrine.ANTI_CAVALRY, FormationDoctrine.ANTI_CHAMPION, FormationDoctrine.OPEN_LINE},
+        assertArrayEquals(new FormationDoctrine[]{FormationDoctrine.ANTI_CAVALRY, FormationDoctrine.ANTI_CHAMPION, FormationDoctrine.OPEN_LINE,
+                        FormationDoctrine.RING_FORMATION, FormationDoctrine.DEFEAT_IN_DETAIL},
                 FormationDoctrine.values());
     }
 
@@ -49,6 +50,29 @@ class FormationDoctrineTest {
         assertTrue(champion.flankAdvance() > 0.0 && champion.kitingDistance() > 0.0);
         assertEquals(0.0, CAVALRY.flankAdvance());
         assertEquals(0.0, CAVALRY.kitingDistance());
+    }
+
+    @Test
+    void theNumbersDecideWhatItDoes() {
+        for (int shields = 0; shields <= 6; shields++) {
+            assertSame(FormationDoctrine.ANTI_CAVALRY, FormationDoctrine.against(ForceBalance.EVEN, shields));
+            assertSame(FormationDoctrine.DEFEAT_IN_DETAIL, FormationDoctrine.against(ForceBalance.DISADVANTAGE, shields));
+            assertSame(shields >= 3 ? FormationDoctrine.RING_FORMATION : FormationDoctrine.ANTI_CAVALRY,
+                    FormationDoctrine.against(ForceBalance.ADVANTAGE, shields), shields + " shields");
+            for (ForceBalance balance : ForceBalance.values()) {
+                assertFalse(FormationDoctrine.against(balance, shields).isReserved(), "nobody has asked for that one yet");
+            }
+        }
+    }
+
+    @Test
+    void aRingLetsNobodyGoAndFewAgainstManyGoFar() {
+        Profile ring = FormationDoctrine.RING_FORMATION.profile();
+        Profile detail = FormationDoctrine.DEFEAT_IN_DETAIL.profile();
+        assertTrue(ring.frontPursuitLeash() <= CAVALRY.frontPursuitLeash() && ring.reserveLeashRadius() <= CAVALRY.reserveLeashRadius());
+        assertTrue(detail.reserveLeashRadius() >= 2.0 * CAVALRY.reserveLeashRadius());
+        assertTrue(detail.frontPursuitLeash() <= 1.0, "the shields are what the others come back to");
+        assertTrue(ring.bracesAt(14.0) && detail.bracesAt(14.0));
     }
 
     @ParameterizedTest

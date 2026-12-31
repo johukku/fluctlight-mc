@@ -141,6 +141,65 @@ class CavalryChargeTest {
     }
 
     @Test
+    void theShaftNeedsNoThrustBeforeIt() {
+        CavalryCharge idle = new CavalryCharge();
+        assertEquals(Contact.NONE, idle.sweep(FAST));
+        long[] now = new long[1];
+        CavalryCharge charge = galloping(now);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(Contact.SWEEP, charge.sweep(FAST));
+        }
+        assertEquals(Contact.NONE, charge.sweep(CavalryCharge.PIERCING_SPEED - 0.001));
+        assertFalse(charge.hasPierced(), "the point is still there for whoever stands in the way");
+        assertEquals(Stage.GALLOP, charge.stage());
+        assertEquals(Contact.IMPALE, charge.meet(now[0], FAST, false));
+        assertEquals(Contact.SWEEP, charge.sweep(FAST));
+        charge.halt(now[0] + 1L);
+        assertEquals(Contact.NONE, charge.sweep(FAST), "a broken one sweeps nobody");
+    }
+
+    @Test
+    void aSweepFindsWhoeverIsOnItsSide() {
+        for (int side = -1; side <= 1; side += 2) {
+            for (double out : new double[]{1.0, 2.5, 4.0}) {
+                assertTrue(CavalryCharge.isSwept(side, 0.0, out * side, 0.0), out + " to " + side);
+                assertFalse(CavalryCharge.isSwept(side, 0.0, -out * side, 0.0), out + " on the other side of " + side);
+            }
+            assertTrue(CavalryCharge.isSwept(side, 3.0, 2.0 * side, 0.0) && CavalryCharge.isSwept(side, -1.0, 2.0 * side, 0.0));
+            assertTrue(CavalryCharge.isSwept(side, 3.0, 0.0, 0.0), "straight ahead is on every side");
+            assertFalse(CavalryCharge.isSwept(side, -3.5, 0.5 * side, 0.0), "behind the horse");
+            assertFalse(CavalryCharge.isSwept(side, 0.0, 4.4 * side, 0.0), "too far");
+            assertTrue(CavalryCharge.isSwept(side, 0.0, 4.4 * side, 0.5), "a broad one is nearer");
+        }
+        assertFalse(CavalryCharge.isSwept(0, 1.0, 1.0, 0.0));
+        assertTrue(CavalryCharge.SWEEP_REACH >= 3.8 && CavalryCharge.SWEEP_REACH <= 4.4);
+    }
+
+    @Test
+    void itGoesToWhereMoreOfThemAre() {
+        assertEquals(1, CavalryCharge.sweepSide(3, 1, -2.0));
+        assertEquals(-1, CavalryCharge.sweepSide(1, 2, 2.0));
+        assertEquals(1, CavalryCharge.sweepSide(2, 2, 0.0));
+        assertEquals(1, CavalryCharge.sweepSide(1, 1, 0.4));
+        assertEquals(-1, CavalryCharge.sweepSide(1, 1, -0.4));
+    }
+
+    @Test
+    void theHorseWeighsMoreOnAShieldTheFasterItIs() {
+        assertEquals(0.0f, CavalryCharge.trampleDamage(CavalryCharge.PIERCING_SPEED - 0.001, true));
+        assertEquals(0.0f, CavalryCharge.trampleDamage(Double.NaN, true));
+        float before = 0.0f;
+        for (double v = CavalryCharge.PIERCING_SPEED; v <= FAST; v += 0.02) {
+            float shield = CavalryCharge.trampleDamage(v, true);
+            assertTrue(shield > before && shield > CavalryCharge.trampleDamage(v, false), "at " + v);
+            before = shield;
+        }
+        assertEquals(CavalryCharge.TRAMPLE_SHIELD_DAMAGE, CavalryCharge.trampleDamage(FAST * 2.0, true));
+        assertEquals(CavalryCharge.TRAMPLE_DAMAGE, CavalryCharge.trampleDamage(FAST, false));
+        assertTrue(CavalryCharge.TRAMPLE_SHIELD_DAMAGE < CavalryCharge.LANCE_DAMAGE, "the lance is still the lance");
+    }
+
+    @Test
     void theSameLanceRidesAgainAndAgain() {
         CavalryCharge charge = new CavalryCharge();
         long t = 0L;

@@ -20,7 +20,7 @@ class WeaponPoseTest {
     private static final double BLADE = 20.0;
 
     @ParameterizedTest
-    @EnumSource(value = WeaponBeat.class, names = {"LONGSWORD_SLASH", "CLEAVE", "LANCE_SWEEP"})
+    @EnumSource(value = WeaponBeat.class, names = {"LONGSWORD_SLASH", "CLEAVE", "LANCE_SWEEP_RIGHT", "LANCE_SWEEP_LEFT"})
     void cutIsFastestWhenItHits(WeaponBeat beat) {
         assertEquals(beat.firstHit(), ageOfFastestTip(beat), 1.0, beat + " cuts at another time than it hits");
     }
@@ -40,6 +40,45 @@ class WeaponPoseTest {
         }
         assertEquals(beat.firstHit(), at, 1.0, beat + " is out at another time than it hits");
         assertTrue(longest > start + 6.0, beat + " hardly moves");
+    }
+
+    /** Drawn up across the body, down through everyone on its side, and out behind them: one slanting line, not a push. */
+    @ParameterizedTest
+    @EnumSource(value = WeaponBeat.class, names = {"LANCE_SWEEP_RIGHT", "LANCE_SWEEP_LEFT"})
+    void aSweepComesFromHighOnTheOtherSideOrTheShoulderAndGoesLowOnItsOwn(WeaponBeat beat) {
+        int side = beat.side();
+        double highest = 0.0;
+        for (float age = 0.0f; age < beat.firstHit(); age += STEP) {
+            highest = Math.min(highest, sample(beat, age).weaponX);
+        }
+        assertTrue(highest < -1.1, beat + " is not drawn up: " + highest);
+        int[] hits = beat.hitTicks();
+        for (int i = 1; i < hits.length; i++) {
+            WeaponPose.Joints j = sample(beat, hits[i]);
+            assertTrue(j.weaponY * side > 0.6, beat + " strikes to the wrong side at " + hits[i] + ": " + j.weaponY);
+            assertTrue(Math.abs(tip(j)[0]) > BLADE / 2.0, beat + " does not reach out at " + hits[i]);
+            assertTrue(j.weaponX > sample(beat, hits[i - 1]).weaponX + 0.2, beat + " does not come down at " + hits[i]);
+        }
+        WeaponPose.Joints after = sample(beat, hits[hits.length - 1] + 2.0f);
+        assertTrue(after.weaponY * side > 1.6 && after.weaponX > 0.3, beat + " stops short: " + after.weaponY + ", " + after.weaponX);
+    }
+
+    /** The horse looks ahead between the hands: whenever the shaft is over the neck, it is well above it. */
+    @ParameterizedTest
+    @EnumSource(value = WeaponBeat.class, names = {"LANCE_SWEEP_RIGHT", "LANCE_SWEEP_LEFT"})
+    void aSweepIsClearOfTheNeckOnBothSides(WeaponBeat beat) {
+        float before = 0.0f;
+        for (float age = STEP; age < beat.duration(); age += STEP) {
+            WeaponPose.Joints j = sample(beat, age);
+            if (j.rest < 0.5f && Math.abs(j.weaponY) < 0.35f || before * j.weaponY < 0.0f) {
+                assertTrue(j.weaponX < -0.5f, beat + " goes through the neck at " + age + ": " + j.weaponX);
+            }
+            // It is carried on the right, and comes down to there on the right
+            if (j.rest >= 0.5f && age > beat.duration() / 2.0f) {
+                assertTrue(j.weaponY >= 0.0f, beat + " comes back across the neck at " + age);
+            }
+            before = j.weaponY;
+        }
     }
 
     @Test
