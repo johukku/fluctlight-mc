@@ -7,8 +7,10 @@ import com.fluctlight.mc.ai.body.SafeGround;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.legion.CavalryCharge;
+import com.fluctlight.mc.core.legion.CavalryPosture;
 import com.fluctlight.mc.core.legion.Deed;
 import com.fluctlight.mc.core.legion.DeedLog;
+import com.fluctlight.mc.core.legion.ForceBalance;
 import com.fluctlight.mc.core.legion.FormationDoctrine;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.OrderRefusal;
@@ -466,6 +468,11 @@ public final class LegionConduct extends MonsterConduct {
         }
     }
 
+    /** Whether its lance is lowered at this one. */
+    boolean isAimingAt(LivingEntity who) {
+        return rider != null && rider.isAimingAt(who);
+    }
+
     int companySize() {
         return companySize;
     }
@@ -826,7 +833,7 @@ public final class LegionConduct extends MonsterConduct {
 
     /**
      * Someone who stands in the way of a horse is thrown to the side, and has other things to do for a while than to
-     * strike. It hurts nobody.
+     * strike. What the weight of the horse does to them is up to its rider, see {@link LegionRider}.
      */
     static void knockDown(LivingEntity who, double aheadX, double aheadZ, int side, long now) {
         LegionConduct theirs = who instanceof Mob m ? of(m) : null;
@@ -1133,12 +1140,44 @@ public final class LegionConduct extends MonsterConduct {
         return line(level, now).doctrine();
     }
 
+    /** What its squad made of the numbers at the last count. */
+    public ForceBalance balance(ServerLevel level, long now) {
+        return line(level, now).balance();
+    }
+
+    /** How the riders of its squad go about it. */
+    public CavalryPosture posture(ServerLevel level, long now) {
+        return line(level, now).posture();
+    }
+
+    /** The enemy its squad deals with first, null if there is none or it would not touch them. */
+    public LivingEntity focus(ServerLevel level, long now) {
+        return line(level, now).focusFor(this, now);
+    }
+
+    /** Where the riders of its squad have agreed to strike. */
+    public LivingEntity breach(ServerLevel level, long now) {
+        return line(level, now).breach(now);
+    }
+
     /** Its place in the line on foot at the moment, at its own height. Null if it has none. */
     public Vec3 post(ServerLevel level, long now) {
         LegionLine line = line(level, now);
         HerdTactics.Spot place = new HerdTactics.Spot();
         boolean has = line.shieldPlace(mob, place) || line.halberdPlace(mob, place) || line.boltPlace(mob, place) || line.reservePlace(mob, place);
         return has ? new Vec3(place.x, mob.getY(), place.z) : null;
+    }
+
+    /** Where it looks when it stands in its place. */
+    public Vec3 outlook(ServerLevel level, long now) {
+        LegionLine line = line(level, now);
+        Vec3 post = post(level, now);
+        HerdTactics.Spot place = new HerdTactics.Spot();
+        if (post != null) {
+            place.x = post.x;
+            place.z = post.z;
+        }
+        return post == null ? null : new Vec3(line.faceX(place), 0.0, line.faceZ(place));
     }
 
     /** Where the line on foot of its squad looks. */

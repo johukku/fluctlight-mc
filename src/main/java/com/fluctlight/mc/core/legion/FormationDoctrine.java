@@ -2,11 +2,11 @@ package com.fluctlight.mc.core.legion;
 
 /**
  * What a squad on foot has been drilled for: how close it stands, how far anyone may leave the line, and when it sets
- * its halberds. Numbers only; {@link FormationLayout} turns them into places, and who stands there is found out
- * elsewhere.
+ * its halberds. Numbers only; {@link FormationLayout} and {@link RingLayout} turn them into places, and who stands there
+ * is found out elsewhere.
  */
 public enum FormationDoctrine {
-    /** Shoulder to shoulder, points between the shields, and nobody runs after a horse. What every squad does today. */
+    /** Shoulder to shoulder, points between the shields, and nobody runs after a horse. What every squad begins with. */
     ANTI_CAVALRY(new Profile(1.0, 1.2, 2.4, 5.0, 0.8, VolleyDrill.CYCLE, 14.0, 0.0, 0.0), false),
     /**
      * Reserved: against one enemy who is worth a whole squad. Loose, so that no single blow takes three of them, the
@@ -15,7 +15,14 @@ public enum FormationDoctrine {
      */
     ANTI_CHAMPION(new Profile(2.2, 2.4, 6.0, 7.0, 1.6, 110L, 10.0, 3.5, 9.0), true),
     /** Room for everyone's own weapon, against infantry that is no better ordered. */
-    OPEN_LINE(new Profile(1.7, 1.5, 3.0, 6.5, 2.5, VolleyDrill.CYCLE, 12.0, 0.0, 0.0), false);
+    OPEN_LINE(new Profile(1.7, 1.5, 3.0, 6.5, 2.5, VolleyDrill.CYCLE, 12.0, 0.0, 0.0), false),
+    /** Many against few who ride around them: a circle that looks everywhere, see {@link RingLayout}. Nobody leaves it for long. */
+    RING_FORMATION(new Profile(1.0, 0.8, 2.0, 4.0, 0.6, VolleyDrill.CYCLE, 14.0, 0.0, 0.0), false),
+    /**
+     * Few against many: the shields stand together and take the blows, and everyone else goes for the one enemy who has
+     * strayed, see {@link FocusChoice}. The great blades and the points may go far for that.
+     */
+    DEFEAT_IN_DETAIL(new Profile(1.0, 1.2, 2.4, 12.0, 0.8, VolleyDrill.CYCLE, 14.0, 0.0, 0.0), false);
 
     /** What a squad is drilled for unless somebody says otherwise. */
     public static final FormationDoctrine DEFAULT = ANTI_CAVALRY;
@@ -26,6 +33,15 @@ public enum FormationDoctrine {
     FormationDoctrine(Profile profile, boolean reserved) {
         this.profile = profile;
         this.reserved = reserved;
+    }
+
+    /** What the black legions do about these numbers. Too few shields for a ring stay a line. */
+    public static FormationDoctrine against(ForceBalance balance, int shields) {
+        return switch (balance) {
+            case EVEN -> ANTI_CAVALRY;
+            case ADVANTAGE -> shields >= RingLayout.LEAST_SHIELDS ? RING_FORMATION : ANTI_CAVALRY;
+            case DISADVANTAGE -> DEFEAT_IN_DETAIL;
+        };
     }
 
     public Profile profile() {

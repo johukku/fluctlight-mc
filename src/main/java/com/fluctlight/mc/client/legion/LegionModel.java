@@ -500,7 +500,8 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
             joints.weaponY += 0.55f * (1.0f - rest); // past the horse's neck, not through it
         }
         r.set(r.x * rest + joints.rightArmX, r.y * rest + joints.rightArmY, r.z * rest + joints.rightArmZ, r.elbow * rest + joints.rightElbow);
-        l.set(l.x * rest + joints.leftArmX, l.y * rest + joints.leftArmY, l.z * rest + joints.leftArmZ, l.elbow * rest + joints.leftElbow);
+        float reins = p.riding && beat.isSweep() ? 1.0f : rest; // the left hand has the horse, whatever the right one does
+        l.set(l.x * reins + joints.leftArmX, l.y * reins + joints.leftArmY, l.z * reins + joints.leftArmZ, l.elbow * reins + joints.leftElbow);
         w.set(w.pitch * rest + joints.weaponX, w.yaw * rest + joints.weaponY, w.roll * rest + joints.weaponZ);
 
         if (shieldArm && !p.unarmed) {

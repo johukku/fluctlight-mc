@@ -2,8 +2,8 @@ package com.fluctlight.mc.core.legion;
 
 /**
  * One charge with the lance, from the line to the line: form up, lower the visor, trot, gallop, strike, ride through,
- * wheel around, and again. The first man takes the whole thrust, whoever stands beside the way a sweep of the shaft, and
- * nobody stops in the crowd. The lance stays whole through all of that. Only a halberd that stands in front breaks it, and
+ * wheel around, and again. The first man takes the whole thrust, whoever stands beside the way a sweep of the shaft,
+ * whoever stands in it the horse itself, and nobody stops in the crowd. The lance stays whole through all of that. Only a halberd that stands in front breaks it, and
  * ends the charge there and then.
  *
  * Holds the clock and the rules. Where the horse goes and who is hit is found out elsewhere.
@@ -50,6 +50,14 @@ public final class CavalryCharge {
     public static final float LANCE_DAMAGE = 18.0f;
     /** What is left of that for those who only get the shaft. */
     public static final float SWEEP_SHARE = 0.5f;
+    /** From the saddle, with the whole arm and the whole shaft: from center to center, and only on the side it goes to. */
+    public static final double SWEEP_REACH = 4.2;
+    /** Whoever is this little across to the other side is still in the way of the shaft. */
+    private static final double ACROSS = 0.6;
+    /** Half a ton at a gallop, for those it only throws aside... */
+    public static final float TRAMPLE_DAMAGE = 5.0f;
+    /** ...and for those who stand against it with a shield: they do not give way, and take all of it. */
+    public static final float TRAMPLE_SHIELD_DAMAGE = 8.0f;
 
     public static final double BRACE_RANGE = 12.0;
     public static final long BRACE_SET = 8L;
@@ -180,6 +188,15 @@ public final class CavalryCharge {
         return Contact.IMPALE;
     }
 
+    /**
+     * The shaft reaches someone beside the way, whether the point has found anyone before or not. The point stays free
+     * for whoever stands in it.
+     */
+    public Contact sweep(double speed) {
+        boolean rides = stage == Stage.TROT || stage == Stage.GALLOP || stage == Stage.IMPACT || stage == Stage.BREAKTHROUGH;
+        return rides && !lanceSpent && tramples(speed) ? Contact.SWEEP : Contact.NONE;
+    }
+
     /** Horse and rider stand. The lance breaks, and nowhere else. A second halberd does not make it any longer. */
     public void halt(long now) {
         if (stage != Stage.HALTED) {
@@ -298,7 +315,40 @@ public final class CavalryCharge {
         return speed >= PIERCING_SPEED;
     }
 
-    /** What the lance does to someone it reaches like this. Nobody is hurt by the horse alone. */
+    /** What the horse itself does to someone it runs into at this speed, a lance or none. */
+    public static float trampleDamage(double speed, boolean shield) {
+        float most = shield ? TRAMPLE_SHIELD_DAMAGE : TRAMPLE_DAMAGE;
+        return tramples(speed) ? (float) (most * Math.min(1.0, speed / TOP_SPEED)) : 0.0f;
+    }
+
+    /**
+     * Whether a sweep to this side finds someone.
+     *
+     * @param side   see {@link WeaponBeat#side}
+     * @param along  how far ahead of the rider they are, less than 0 if behind
+     * @param beside how far to the right, less than 0 if to the left
+     * @param wide   how much of them there is beyond the width of a man
+     */
+    public static boolean isSwept(int side, double along, double beside, double wide) {
+        double out = beside * side;
+        double reach = SWEEP_REACH + Math.max(0.0, wide);
+        return side != 0 && out >= -ACROSS && along * along + beside * beside <= reach * reach
+                && Math.toDegrees(Math.atan2(Math.max(0.0, out), along)) <= WeaponBeat.sweepTo(side).halfArc();
+    }
+
+    /**
+     * To which side the lance goes: where more of them are. If there are as many on both, to that of the one the charge
+     * is for.
+     *
+     * @param right      how many the sweep would find on the right
+     * @param markBeside how far to the right the one the charge is for is, or was last
+     * @return 1 for the right, -1 for the left
+     */
+    public static int sweepSide(int right, int left, double markBeside) {
+        return right != left ? right > left ? 1 : -1 : markBeside >= 0.0 ? 1 : -1;
+    }
+
+    /** What the lance does to someone it reaches like this. What the horse does comes on top, see {@link #trampleDamage}. */
     public static float damageOf(Contact contact, double speed) {
         return switch (contact) {
             case IMPALE -> lanceDamage(speed);
