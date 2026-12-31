@@ -1,5 +1,6 @@
 package com.fluctlight.mc;
 
+import com.fluctlight.mc.command.FmarkCommand;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.network.FluctlightNetworking;
 import com.fluctlight.mc.registry.ModBlockEntities;
@@ -8,6 +9,7 @@ import com.fluctlight.mc.registry.ModCreativeTabs;
 import com.fluctlight.mc.registry.ModEntities;
 import com.fluctlight.mc.registry.ModItems;
 import com.fluctlight.mc.registry.ModSounds;
+import com.fluctlight.mc.registry.ModStructures;
 import com.fluctlight.mc.server.FluctlightServerHandler;
 import com.fluctlight.mc.society.RealmTreaties;
 import com.mojang.logging.LogUtils;
@@ -43,12 +45,14 @@ public class FluctlightMod {
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
         ModSounds.SOUNDS.register(modEventBus);
+        ModStructures.register(modEventBus);
 
         LegacyNames.adoptServerConfig(FMLPaths.CONFIGDIR.get());
         modContainer.registerConfig(ModConfig.Type.SERVER, FluctlightConfig.SPEC);
         modEventBus.addListener(FluctlightNetworking::registerPayloads);
         modEventBus.addListener(ModEntities::createAttributes);
         NeoForge.EVENT_BUS.register(new FluctlightServerHandler());
+        NeoForge.EVENT_BUS.addListener(FmarkCommand::register);
         // The next world opened in the same session begins with treaties of its own
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> RealmTreaties.ledger().reset());
 
