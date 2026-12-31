@@ -21,19 +21,28 @@ public final class LegionClientSetup {
 
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         for (LegionClass c : LegionClass.values()) {
-            if (c.nation() != NationId.NONE) {
-                event.registerEntityRenderer(ModEntities.typeOf(c), context -> new LegionRenderer(context, c));
+            for (NationId homeland : homelands(c)) {
+                event.registerEntityRenderer(ModEntities.typeOf(c, homeland), context -> new LegionRenderer(context, c, homeland));
             }
         }
+        event.registerEntityRenderer(ModEntities.BATTLE_BANNER.get(), BattleBannerRenderer::new);
         event.registerEntityRenderer(ModEntities.WHITE_WARHORSE.get(), WarhorseRenderer::new);
         event.registerEntityRenderer(ModEntities.REALM_BOLT.get(), RealmBoltRenderer::new);
     }
 
     public static void registerLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
         for (LegionClass c : LegionClass.values()) {
-            event.registerLayerDefinition(LegionRenderer.layer(c), () -> LegionModel.createBodyLayer(c));
+            for (NationId homeland : homelands(c)) {
+                event.registerLayerDefinition(LegionRenderer.layer(c, homeland), () -> LegionModel.createBodyLayer(c, homeland));
+            }
         }
+        event.registerLayerDefinition(GreatBannerModel.LAYER, GreatBannerModel::createBodyLayer);
         event.registerLayerDefinition(WarhorseRenderer.LAYER, WarhorseModel::createBodyLayer);
+    }
+
+    /** The nations that have soldiers of this kind. */
+    private static NationId[] homelands(LegionClass c) {
+        return c.nation() == NationId.NONE ? new NationId[]{NationId.CANDELIS, NationId.ORDVARG} : new NationId[]{c.nation()};
     }
 
     /** What the item models ask about the stack and its holder. Not thread-safe: enqueue it. */

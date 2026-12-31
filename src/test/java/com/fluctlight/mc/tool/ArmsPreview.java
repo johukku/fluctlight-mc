@@ -33,7 +33,7 @@ import java.util.function.Consumer;
 public final class ArmsPreview {
     private static final String MODELS = "src/main/resources/assets/flickermark/models/item/";
     private static final String[] WEAPONS = {"lampbearer_lance", "lampbearer_longsword", "vigil_shield", "obsidian_shield",
-            "irongate_halberd", "obsidian_cleaver", "silent_crossbow"};
+            "irongate_halberd", "obsidian_cleaver", "silent_crossbow", "candelis_great_banner", "ordvarg_great_banner"};
     private static final float IDLE = (float) (-Math.PI / 10);
 
     private ArmsPreview() {
@@ -58,6 +58,9 @@ public final class ArmsPreview {
                 shot("cleaver", true, stage -> soldier(stage, item, "obsidian_cleaver", item, "obsidian_shield")),
                 shot("crossbow", false, stage -> soldier(stage, aim, "silent_crossbow_arrow", null, null)),
                 shot("shield raised", true, stage -> soldier(stage, block, "obsidian_shield_blocking", null, null)))));
+        out.add(new ModelPreview.Subject("arms_banner", 2.4f, 5.6f, List.of(
+                shot("white", false, stage -> soldier(stage, item, "candelis_great_banner", null, null)),
+                shot("black", false, stage -> soldier(stage, item, "ordvarg_great_banner", null, null)))));
         // Close looks at single arms, for whoever paints them: -Dpreview.zoom=vigil_shield,silent_crossbow
         List<String> zoomed = List.of(System.getProperty("preview.zoom", "").split(","));
         for (String weapon : WEAPONS) {
@@ -114,7 +117,7 @@ public final class ArmsPreview {
         int[] scales = {32, 48, 128};
         int cell = 136;
         int row = 192;
-        BufferedImage sheet = new BufferedImage(cell * 6, 2 * row, BufferedImage.TYPE_INT_RGB);
+        BufferedImage sheet = new BufferedImage(cell * 6, (names.size() + 5) / 6 * row, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = sheet.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         g.setColor(new Color(0xC6C6C6));
@@ -162,10 +165,11 @@ public final class ArmsPreview {
 
     private static BufferedImage ownEyes() {
         String[] models = {"lampbearer_lance", "lampbearer_lance_couched", "lampbearer_longsword", "irongate_halberd", "obsidian_cleaver", "silent_crossbow",
-                "silent_crossbow_arrow", "vigil_shield", "vigil_shield_blocking", "obsidian_shield", "obsidian_shield_blocking", "silent_crossbow_pulling_2"};
+                "silent_crossbow_arrow", "vigil_shield", "vigil_shield_blocking", "obsidian_shield", "obsidian_shield_blocking", "silent_crossbow_pulling_2",
+                "candelis_great_banner", "ordvarg_great_banner"};
         int w = 400;
         int h = 240;
-        BufferedImage sheet = new BufferedImage(w * 3, h * 4, BufferedImage.TYPE_INT_RGB);
+        BufferedImage sheet = new BufferedImage(w * 3, h * ((models.length + 2) / 3), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = sheet.createGraphics();
         for (int n = 0; n < models.length; n++) {
             PreviewStage stage = new PreviewStage(w, h, 180.0f, 0.0f, 0.0f, 2.0f, false);

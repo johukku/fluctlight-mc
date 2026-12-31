@@ -1,5 +1,6 @@
 package com.fluctlight.mc.tool;
 
+import com.fluctlight.mc.core.legion.NationId;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -59,8 +60,11 @@ public final class ArmsPainter {
         cleaver();
         crossbow();
         realmBolt();
+        greatBanner(NationId.CANDELIS);
+        greatBanner(NationId.ORDVARG);
         for (String soldier : new String[]{"lampbearer_lancer", "vigil_shield", "bell_archer", "obsidian_vanguard", "irongate_halberdier",
-                "obsidian_cleaver", "silent_volley", "white_warhorse"}) {
+                "obsidian_cleaver", "silent_volley", "white_warhorse",
+                "candelis_standard_bearer", "ordvarg_standard_bearer"}) {
             JsonObject egg = new JsonObject();
             egg.addProperty("parent", "minecraft:item/template_spawn_egg");
             write(soldier + "_spawn_egg", egg);
@@ -920,6 +924,164 @@ public final class ArmsPainter {
         c.outline(0x060509);
         c.flip();
         c.save(name);
+    }
+
+    // ---- The great banners ----------------------------------------------------------------------------
+
+    /** What a soldier carries, a quarter smaller, because a model may not be larger; the hand that holds it makes up for that. */
+    private static void greatBanner(NationId nation) throws IOException {
+        boolean white = nation == NationId.CANDELIS;
+        String name = nation.key() + "_great_banner";
+        int[] metal = white ? GOLD : COPPER;
+        double k = 0.75;
+        double bar = -16.0 + 52.0 * k;
+        Forge f = new Forge(name, 2);
+        f.rod(-16.0, -13.5, 0.8, s -> cylinder(metal, s, 0.62f));
+        f.rod(-13.5, -6.0, 0.65, s -> wrap(s, white ? NAVY : LEATHER, metal));
+        f.rod(-6.0, -5.5, 0.8, s -> cylinder(metal, s, 0.72f));
+        // In two lengths, for a strip as high as the whole texture would leave no room for the bar
+        f.rod(-5.5, 10.5, 0.65, s -> cylinder(white ? WHITE : IRON, s, white ? 0.82f : 0.42f));
+        f.rod(10.5, 26.5, 0.65, s -> cylinder(white ? WHITE : IRON, s, white ? 0.82f : 0.42f));
+        f.box(-1.0, bar - 0.5, 6.8, 17.0, bar + 0.5, 7.8, s -> (s.i + 1) % 9 < 2 && s.columns > 3 ? ramp(metal, 0.72f, s) : ramp(white ? WHITE : IRON, (white ? 0.85f : 0.45f) - 0.15f * s.j, s));
+        f.box(7.0, bar - 1.0, 6.65, 9.0, bar + 1.0, 8.9, s -> ramp(metal, s.isEdge() ? 0.72f : 0.55f, s));
+        for (int side = -1; side <= 1; side += 2) {
+            double end = 8.0 + 9.4 * side;
+            f.box(end - 0.75, bar - 0.75, 6.6, end + 0.75, bar + 0.75, 8.1, s -> ramp(metal, s.isEdge() ? 0.66f : 0.85f, s));
+            // The cords that carry the ends of the bar
+            f.box(side < 0 ? -1.2 : 8.0, 26.0, 7.5, side < 0 ? 8.0 : 17.2, 26.3, 7.8, s -> ramp(white ? GOLD : IRON, s.i % 2 == 0 ? 0.75f : 0.4f, s)).turn('z', -22.5 * side, 8.0, 26.15, 7.65);
+            if (white) {
+                f.box(end - 0.5, bar - 7.5, 6.85, end + 0.5, bar - 0.75, 7.85, s -> s.j < 2 ? ramp(GOLD, 0.9f, s) : s.j == 2 ? ramp(NAVY, 0.5f, s) : ramp(GOLD, 0.68f - 0.18f * s.i, s));
+            } else {
+                int salt = 41 + side;
+                Sketch rag = new Sketch(end - 1.0, bar - 17.5, 4, 34, 2);
+                rag.paint((x, y) -> y < 20 + 14 * grain(x, 3, salt) ? 1 : 0);
+                rag.shade((x, y, d) -> BannerPainter.cloth(nation, 9.6f, 2.0f + (y + x * 3) % 28 * 0.6f, false));
+                f.sheet(rag, 7.3, 7.4);
+            }
+        }
+        // The same cloth as the one on the field, thread for thread
+        Sketch cloth = new Sketch(8.0 - 8.25, bar - 22.5, 33, 45, 2);
+        IntBinaryOperator thread = (x, y) -> BannerPainter.cloth(nation, (x - 16) / 2.0f / (float) k, (y + 0.5f) / 2.0f / (float) k, false);
+        cloth.paint((x, y) -> thread.applyAsInt(x, y) >>> 24);
+        cloth.shade((x, y, d) -> thread.applyAsInt(x, y));
+        f.sheet(cloth, 6.55, 6.7);
+        if (white) {
+            f.rod(26.5, 27.25, 1.5, s -> cylinder(GOLD, s, 0.7f));
+            f.rod(27.25, 29.5, 0.75, ArmsPainter::flame).glow();
+            for (int c = 0; c < 4; c++) {
+                double x = 8.0 + ((c & 1) == 0 ? -1.15 : 1.15);
+                double z = 8.0 + (c < 2 ? -1.15 : 1.15);
+                f.box(x - 0.25, 27.25, z - 0.25, x + 0.25, 29.5, z + 0.25, s -> ramp(GOLD, s.j < 2 ? 0.9f : 0.6f, s));
+            }
+            f.rod(29.5, 30.25, 1.6, s -> cylinder(GOLD, s, 0.8f));
+            f.rod(30.25, 31.0, 0.85, s -> cylinder(GOLD, s, 0.6f));
+            f.rod(31.0, 32.0, 0.35, s -> ramp(GOLD, 0.95f, s));
+        } else {
+            f.box(4.0, 26.5, 7.2, 12.0, 27.25, 8.8, s -> ramp(COPPER, 0.66f - 0.15f * s.j, s));
+            Sketch grate = new Sketch(4.75, 27.25, 13, 8, 2);
+            grate.paint((x, y) -> x % 3 == 0 || y == 3 || y == 6 ? y > 1 || x % 3 == 0 ? 1 : 0 : 0);
+            grate.shade((x, y, d) -> tone(y == 3 || y == 6 ? COPPER : IRON, y == 0 ? 1.0f : 0.72f));
+            f.sheet(grate, 7.75, 8.25);
+            f.rod(27.25, 32.0, 0.35, s -> ramp(IRON, s.j < 2 ? 1.0f : 0.7f, s));
+            for (int side = -1; side <= 1; side += 2) {
+                double x = 8.0 + 3.5 * side;
+                f.box(x - 0.6, 27.25, 7.4, x + 0.6, 31.0, 8.6, s -> s.j == 0 || s.side == Spot.UP ? ramp(COPPER, 0.8f, s) : ramp(OBSIDIAN, 0.65f - 0.2f * s.i, s));
+            }
+        }
+        f.write(new Hold()
+                .hand("thirdperson_righthand", 68, 0, 0, 1.3333, -8.0, 0.0, -1.5, 1.0)
+                .hand("firstperson_righthand", -4, 158, 0, 0.5, -6.0, 2.0, 0.5, -5.0)
+                .put("ground", 0, 0, 90, 0, 2, 0, 0.45)
+                .put("fixed", 0, 0, 0, 0, 0, 0, 0.6)
+                .put("head", 0, 0, 0, 0, 14, 0, 1.0));
+        write(name, twoFaced(name, name + "_in_hand", null));
+
+        // In the inventory it stands upright, all cloth: a pole would be a line like any other
+        Canvas c = new Canvas();
+        for (int y = 1; y < 31; y++) {
+            c.set(15, y, tone(white ? WHITE : IRON, white ? 0.95f : 0.75f));
+            c.set(16, y, tone(white ? WHITE : IRON, white ? 0.6f : 0.42f));
+        }
+        for (int y = 7; y < 27; y++) {
+            for (int x = 6; x < 26; x++) {
+                c.set(x, y, iconCloth(white, x - 15.5f, y - 7));
+            }
+        }
+        for (int x = 4; x < 28; x++) {
+            c.set(x, 5, tone(metal, x % 5 == 0 ? 0.95f : 0.75f));
+            c.set(x, 6, tone(metal, 0.45f));
+        }
+        for (int y = 7; y < 13; y++) {
+            for (int x : new int[]{4, 27}) {
+                c.set(x, y, white ? tone(GOLD, y == 8 ? 0.3f : 0.7f) : tone(RUNE, 0.35f - 0.03f * y));
+            }
+        }
+        if (white) {
+            for (int y = 0; y < 5; y++) {
+                for (int x = 14; x < 18; x++) {
+                    c.set(x, y, y == 0 && (x == 14 || x == 17) ? 0 : y == 0 || y == 4 ? tone(GOLD, 0.8f) : tone(LAMP, x == 14 || x == 17 ? 0.35f : 0.9f));
+                }
+            }
+        } else {
+            for (int y = 0; y < 5; y++) {
+                for (int x = 12; x < 20; x++) {
+                    c.set(x, y, y == 4 || y == 2 ? tone(COPPER, 0.65f) : x == 12 || x == 19 || x % 3 == 0 ? tone(IRON, 0.85f) : 0);
+                }
+            }
+        }
+        c.outline(white ? 0x232A40 : 0x0A090D);
+        c.save(name);
+    }
+
+    private static final String[] WHEEL_ICON = {
+            "...######...",
+            "..#..##..#..",
+            ".#...##...#.",
+            "#....OO....#",
+            "#...OOOO...#",
+            "####OLLO####",
+            "####OLLO####",
+            "#...OOOO...#",
+            "#...####...#",
+            ".#...##...#.",
+            "..#..##..#..",
+            "...######..."};
+    private static final String[] GATE_ICON = {
+            ".....##.....",
+            "...##..##...",
+            "#.#..##..#.#",
+            "###.####.###",
+            "##.#I##I#.##",
+            "##.IrIIrI.##",
+            "##.IIIIII.##",
+            "##.IrIIrI.##",
+            "##.IrIIrI.##",
+            "##.IIIIII.##",
+            "##.rrrrrr.##",
+            "############"};
+
+    private static int iconCloth(boolean white, float x, int y) {
+        float across = Math.abs(x);
+        float hem = white ? 14.5f + Math.min(4.5f, across * 0.6f) : 14.0f + 6.0f * grain((int) (x + 20.0f) / 2, 5, 43);
+        if (y > hem) {
+            return 0;
+        }
+        char sign = y >= 2 && y < 14 && across < 6.0f ? (white ? WHEEL_ICON : GATE_ICON)[y - 2].charAt((int) (x + 6.0f)) : '.';
+        float fold = 0.08f * (float) Math.sin(x * 1.1f + 0.6f);
+        if (white) {
+            return switch (sign) {
+                case '#' -> tone(GOLD, 0.62f - 0.02f * (x + y - 8));
+                case 'O' -> tone(LAMP, 0.4f);
+                case 'L' -> tone(LAMP, 0.95f);
+                default -> across > 9.0f || y > hem - 1.0f ? tone(GOLD, 0.7f) : across > 7.8f && across < 9.0f ? tone(NAVY, 0.75f) : tone(WHITE, 0.86f + fold);
+            };
+        }
+        return switch (sign) {
+            case '#' -> tone(COPPER, 0.62f - 0.02f * (x + y - 8));
+            case 'I' -> tone(IRON, 0.9f);
+            case 'r' -> tone(RUNE, 0.12f);
+            default -> across > 7.0f ? tone(RUNE, 0.26f + fold) : tone(IRON, 0.22f + fold);
+        };
     }
 
     private static void realmBolt() throws IOException {

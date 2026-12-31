@@ -39,6 +39,11 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
     private static final float VISOR_LIFT = 1.22f;
     /** Heads are built in whole pixels and shown a little smaller: that makes a hero of a doll. */
     private static final float HEAD = 0.9f;
+    /** The cup on the belt in which the foot of a great banner rests, from the hips. */
+    private static final Vector3f SLING = new Vector3f(-2.9f, 0.4f, -4.6f);
+    /** Where the pole is held, from its foot upward. */
+    private static final float LOWER_GRIP = 5.5f;
+    private static final float UPPER_GRIP = 11.0f;
     private static final int[] SKINS = {0xFFFFE9DC, 0xFFF7D9C4, 0xFFE6BE9E, 0xFFCB9A74, 0xFFA57450, 0xFF7C5238};
     private static final int[] HAIRS = {0xFFF1E3C2, 0xFFD9B877, 0xFFA8713F, 0xFF6A4227, 0xFF3A2A24, 0xFFC9CCD6, 0xFF9E4A2C, 0xFF24222C};
 
@@ -86,6 +91,11 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
     private final Quaternionf hipsTurn = new Quaternionf();
     private final Quaternionf chestTurn = new Quaternionf();
     private final Vector3f hipsAt = new Vector3f();
+
+    // The foot of the great banner, and how its pole is turned, in the same space
+    private final Vector3f bannerAt = new Vector3f();
+    private final Quaternionf bannerTurn = new Quaternionf();
+    private final BannerPose bannerPose = new BannerPose();
 
     /** One arm and one leg. */
     private static final class Side {
@@ -207,10 +217,15 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
     }
 
     public static LayerDefinition createBodyLayer(LegionClass c) {
+        return createBodyLayer(c, c.nation());
+    }
+
+    /** For those that both armies have, the one that serves this nation. */
+    public static LayerDefinition createBodyLayer(LegionClass c, NationId homeland) {
         MeshDefinition mesh = new MeshDefinition();
         Map<String, PartDefinition> bones = LegionRig.build(mesh);
         SkinAtlas skin = new SkinAtlas(128, 128);
-        if (c.nation() == NationId.CANDELIS) {
+        if (homeland == NationId.CANDELIS) {
             CandelisKit.dress(c, bones, skin);
         } else {
             OrdvargKit.dress(c, bones, skin);
@@ -228,8 +243,9 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
     /** Puts every bone where this pose wants it. */
     public void pose(LegionPose p) {
         root.getAllParts().forEach(ModelPart::resetPose);
-        WeaponBeat beat = p.beat != WeaponBeat.HALBERD_BRACE && p.beat.isOver((long) p.beatAge) ? WeaponBeat.NONE : p.beat;
-        float brace = p.brace;
+        boolean carrying = p.banner != NationId.NONE;
+        WeaponBeat beat = carrying || p.beat != WeaponBeat.HALBERD_BRACE && p.beat.isOver((long) p.beatAge) ? WeaponBeat.NONE : p.beat;
+        float brace = carrying ? 0.0f : p.brace;
         if (beat == WeaponBeat.HALBERD_BRACE) {
             brace = Math.max(brace, clamp01(p.beatAge / beat.duration()));
         }
@@ -237,6 +253,15 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
             WeaponPose.sample(WeaponBeat.HALBERD_BRACE, brace * WeaponBeat.HALBERD_BRACE.duration(), joints);
         } else {
             WeaponPose.sample(beat, p.beatAge, joints);
+        }
+        float low = carrying ? smooth(p.bannerLift / 90.0f) : 0.0f;
+        float knee = p.riding ? 0.0f : Math.max(p.kneel, low);
+        if (knee > 0.0f) {
+            joints.sink += 5.6f * knee;
+            joints.chestX += 0.62f * knee;
+        }
+        if (carrying) {
+            joints.chestY += 0.30f * (1.0f - low); // the left shoulder comes forward, or its hand would not get there
         }
         boolean sideArm = holdsSidearm(p, beat);
         float walk = p.riding ? 0.0f : clamp01(p.limbSwingAmount * 1.6f);
@@ -258,6 +283,7 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
         head.xScale = head.yScale = head.zScale = HEAD;
         visor.xRot = -(1.0f - p.visor) * VISOR_LIFT;
         plates(p);
+        scabbard.xRot += 0.72f * knee; // its end would be in the ground
         cloth(p, walk);
         show(p, beat, sideArm);
     }
@@ -265,7 +291,7 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
     private void trunk(LegionPose p, float walk, float stride, float phase, float breath) {
         float cos = Mth.cos(stride * TAU);
         float sin = Mth.sin(stride * TAU);
-        boolean heavy = p.legionClass.nation() == NationId.ORDVARG;
+        boolean heavy = p.homeland == NationId.ORDVARG;
         if (p.riding) {
             // Forward over the withers when it gets fast; the back swallows what the saddle does
             hips.y -= p.bounce;
@@ -275,7 +301,7 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
             chest.yRot = joints.chestY - 0.10f * p.couch;
             chest.zRot = joints.chestZ;
         } else {
-            float guard = p.legionClass.carriesShield() ? p.shield : 0.0f;
+            float guard = shieldUp(p);
             float idle = 1.0f - walk;
             hips.y += walk * (0.95f + (heavy ? 0.65f : 0.45f) * Mth.cos(stride * 2.0f * TAU)) + 0.25f + joints.sink + guard * 1.2f;
             hips.z -= joints.lunge;
@@ -314,7 +340,7 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
         tilt *= walk;
         lift += Math.max(0.0f, tilt) * 4.2f + Math.max(0.0f, -tilt) * 1.4f;
         float still = 1.0f - walk;
-        float spread = joints.sink * 0.75f + (p.legionClass.carriesShield() ? p.shield * 1.6f : 0.0f);
+        float spread = joints.sink * 0.75f + shieldUp(p) * 1.6f;
         float standZ = side.sign < 0 ? 0.7f * still + spread * 1.1f - joints.lunge * 0.05f : -0.7f * still - spread * 0.9f - joints.lunge * 1.55f;
         float x = side.sign * (2.25f + 0.35f * still + joints.sink * 0.12f) + hips.x * 0.35f * walk;
         // The rear heel leaves the ground when the body goes down over it
@@ -356,7 +382,52 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
 
     // ---- Arms and what they hold ----------------------------------------------------------------------
 
+    private static float shieldUp(LegionPose p) {
+        return p.legionClass.carriesShield() && p.banner == NationId.NONE ? p.shield : 0.0f;
+    }
+
+    /** Both hands on the pole, its foot in the sling, and the sling on the belt: on foot and in the saddle alike. */
+    private void carryBanner(LegionPose p, float walk, float swing, float breath) {
+        float low = smooth(p.bannerLift / 90.0f);
+        Vector3f sling = hipsTurn.transform(new Vector3f(SLING)).add(hipsAt);
+        // From the ground it comes up beside the right knee, foot first
+        Vector3f below = p.riding ? new Vector3f(sling).add(-3.0f, 1.0f, 1.0f) : new Vector3f(-6.4f, SOLE - 5.6f, 1.2f);
+        bannerAt.set(sling).lerp(below, low);
+        float ahead = p.bannerLift * RAD + (0.05f + 0.03f * walk + 0.006f * breath + 0.05f * p.haste) * (1.0f - low);
+        bannerTurn.rotationZ((-0.055f + 0.02f * swing) * (1.0f - low)).rotateX(ahead);
+        Vector3f lower = bannerTurn.transform(new Vector3f(0.0f, -LOWER_GRIP, 0.0f)).add(bannerAt);
+        Vector3f upper = bannerTurn.transform(new Vector3f(0.0f, -UPPER_GRIP, 0.0f)).add(bannerAt);
+        reach(right, lower, new Vector3f(-0.9f, 0.35f, 0.5f)).apply(right);
+        reach(left, upper, new Vector3f(0.7f, 0.8f, 0.1f)).apply(left);
+        // Fists around the pole and not beside it
+        turnTo(right.hand, handFrame(right), new Quaternionf(bannerTurn).rotateX(-(float) Math.PI / 2.0f + 0.5f));
+        turnTo(left.hand, handFrame(left), new Quaternionf(bannerTurn).rotateX(-(float) Math.PI / 2.0f + 0.5f));
+    }
+
+    /** From the space of the whole body to the foot of the banner that this soldier holds. */
+    public void toBanner(PoseStack poses) {
+        poses.translate(bannerAt.x / 16.0f, bannerAt.y / 16.0f, bannerAt.z / 16.0f);
+        poses.mulPose(bannerTurn);
+    }
+
+    /** What the cloth of that banner does. Whatever blows into the cloak from the front blows into it as well. */
+    public BannerPose bannerPose(LegionPose p) {
+        BannerPose b = bannerPose;
+        b.nation = p.banner;
+        b.time = p.windTime;
+        b.place = p.windPlace;
+        b.push = p.cloak == null ? p.haste : clamp01((p.cloak.pitch(1, p.partialTick) + p.cloak.pitch(0, p.partialTick) - 0.25f) * 0.9f);
+        b.rush = 0.0f;
+        b.lying = 0.0f;
+        b.hang = BannerPose.hang(p.bannerLift * RAD, SOLE - bannerAt.y + (p.riding ? 16.0f : 0.0f));
+        return b;
+    }
+
     private void arms(LegionPose p, WeaponBeat beat, float brace, boolean sideArm, float walk, float stride, float breath) {
+        if (p.banner != NationId.NONE) {
+            carryBanner(p, walk, Mth.cos(stride * TAU) * walk, breath);
+            return;
+        }
         LegionClass c = p.legionClass;
         float rest = joints.rest;
         float swing = Mth.cos(stride * TAU) * walk;
@@ -391,7 +462,7 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
             holdUpright(r, w, p, walk, swing, breath);
             bothHands = true;
             leftGrip = 9.0f;
-        } else if (c == LegionClass.VIGIL_SHIELD) {
+        } else if (c == LegionClass.VIGIL_SHIELD || c == LegionClass.STANDARD_BEARER) {
             r.set(0.12f + 0.40f * swing, 0.0f, 0.20f, -0.42f - 0.2f * walk);
             w.set(0.54f + 0.08f * swing, 0.14f, 0.0f);
             r.x -= 0.25f * p.shield;
@@ -432,7 +503,7 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
         l.set(l.x * rest + joints.leftArmX, l.y * rest + joints.leftArmY, l.z * rest + joints.leftArmZ, l.elbow * rest + joints.leftElbow);
         w.set(w.pitch * rest + joints.weaponX, w.yaw * rest + joints.weaponY, w.roll * rest + joints.weaponZ);
 
-        if (shieldArm) {
+        if (shieldArm && !p.unarmed) {
             holdShield(l, s, p, walk, swing, breath);
         }
         if (c == LegionClass.BELL_ARCHER && beat == WeaponBeat.BOW_SHOT) {
@@ -443,10 +514,15 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
             Vector3f at = hipsTurn.transform(new Vector3f(scabbard.x - 0.3f, scabbard.y - 2.0f, scabbard.z - 1.6f)).add(hipsAt);
             r.toward(reach(right, at, new Vector3f(-0.6f, 0.7f, -0.2f)), smooth(1.4f - Math.abs(p.beatAge - WeaponPose.GRASP) / 1.1f));
         }
+        if (p.unarmed && p.kneel > 0.0f) {
+            // Both hands go down to what lies there
+            r.toward(reach(right, new Vector3f(-3.4f, SOLE - 6.0f, hips.z - 7.5f), new Vector3f(-0.8f, 0.3f, 0.6f)), p.kneel);
+            l.toward(reach(left, new Vector3f(1.8f, SOLE - 6.0f, hips.z - 9.0f), new Vector3f(0.8f, 0.3f, 0.6f)), p.kneel);
+        }
         r.apply(right);
         Quaternionf aim = w.turn();
         turnTo(right.hand, handFrame(right), aim);
-        if (bothHands) {
+        if (bothHands && !p.unarmed) {
             float held = c == LegionClass.IRONGATE_HALBERDIER ? Math.max(1.0f - rest, brace) : 1.0f;
             Vector3f grip = aim.transform(new Vector3f(0.0f, 0.0f, -leftGrip)).add(handAt(right));
             l.toward(reach(left, grip, new Vector3f(0.7f, 0.8f, 0.2f)), smooth(held));
@@ -568,6 +644,14 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
         bolt.visible = spanned;
         // Behind a lifted visor nobody looks out: the glow would be a second pair of eyes on the brow
         slit.visible = p.visor >= 0.5f;
+        if (p.unarmed || p.banner != NationId.NONE) {
+            for (ModelPart arm : new ModelPart[]{weapon, stub, sword, arrow, shield, bow}) {
+                arm.visible = false;
+            }
+            hilt.visible = slung.visible = true;
+        } else {
+            shield.visible = bow.visible = true;
+        }
         weaponString.z += beat == WeaponBeat.CROSSBOW_SHOT ? 3.0f * joints.draw : 3.0f;
 
         int who = p.individual ^ p.individual >>> 16;
@@ -577,7 +661,8 @@ public class LegionModel extends HierarchicalModel<RetainerEntity> {
         hairTint = HAIRS[Math.floorMod(who >>> 9, HAIRS.length)];
         faces.forEach(f -> f.visible = false);
         hairs.forEach(h -> h.visible = false);
-        if (c.visored() && p.visor > 0.98f) {
+        boolean openFaced = c == LegionClass.STANDARD_BEARER && p.homeland == NationId.CANDELIS;
+        if (c.visored() && !openFaced && p.visor > 0.98f) {
             face = -1;
         }
     }

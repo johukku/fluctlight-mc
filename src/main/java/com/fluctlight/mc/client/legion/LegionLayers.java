@@ -1,6 +1,5 @@
 package com.fluctlight.mc.client.legion;
 
-import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -35,11 +34,11 @@ final class LegionLayers extends RenderLayer<RetainerEntity, LegionModel> {
     private final ResourceLocation mud;
     private final ResourceLocation glow;
 
-    LegionLayers(RenderLayerParent<RetainerEntity, LegionModel> parent, LegionClass c, ResourceManager resources) {
+    LegionLayers(RenderLayerParent<RetainerEntity, LegionModel> parent, String key, ResourceManager resources) {
         super(parent);
-        seams = seams(c, resources);
-        mud = present(LegionRenderer.texture(c, "_mud"), resources);
-        glow = present(LegionRenderer.texture(c, "_glow"), resources);
+        seams = seams(key, resources);
+        mud = present(LegionRenderer.texture(key, "_mud"), resources);
+        glow = present(LegionRenderer.texture(key, "_glow"), resources);
     }
 
     private static ResourceLocation present(ResourceLocation texture, ResourceManager resources) {
@@ -47,8 +46,8 @@ final class LegionLayers extends RenderLayer<RetainerEntity, LegionModel> {
     }
 
     /** One picture holds all three levels; the card should not have to choose for every pixel, so each gets its own. */
-    private static ResourceLocation[] seams(LegionClass c, ResourceManager resources) {
-        ResourceLocation all = LegionRenderer.texture(c, "_filigree");
+    private static ResourceLocation[] seams(String key, ResourceManager resources) {
+        ResourceLocation all = LegionRenderer.texture(key, "_filigree");
         if (resources.getResource(all).isEmpty()) {
             return null;
         }
@@ -62,7 +61,7 @@ final class LegionLayers extends RenderLayer<RetainerEntity, LegionModel> {
                         some.setPixelRGBA(x, y, color >>> 24 >= 255 - 85 * (level - 1) ? color | 0xFF000000 : 0);
                     }
                 }
-                out[level - 1] = LegionRenderer.texture(c, "_filigree/" + level);
+                out[level - 1] = LegionRenderer.texture(key, "_filigree/" + level);
                 Minecraft.getInstance().getTextureManager().register(out[level - 1], new DynamicTexture(some));
             }
             return out;
