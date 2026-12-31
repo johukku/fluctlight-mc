@@ -107,7 +107,7 @@ public final class BattleMuster {
     }
 
     /** One squad from the first tick on. If the officer found no place, the next one leads. */
-    private static void enroll(ServerLevel level, List<RetainerEntity> mates) {
+    public static void enroll(ServerLevel level, List<RetainerEntity> mates) {
         if (mates.isEmpty()) {
             return;
         }

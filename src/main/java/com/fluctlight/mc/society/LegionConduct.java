@@ -9,6 +9,7 @@ import com.fluctlight.mc.core.IntentCommand;
 import com.fluctlight.mc.core.legion.CavalryCharge;
 import com.fluctlight.mc.core.legion.Deed;
 import com.fluctlight.mc.core.legion.DeedLog;
+import com.fluctlight.mc.core.legion.FormationDoctrine;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.legion.OrderRefusal;
 import com.fluctlight.mc.core.legion.RelationPolicy;
@@ -475,6 +476,16 @@ public final class LegionConduct extends MonsterConduct {
         return mate != null && mate.isAlive() && !mate.isRemoved() && mate.level() == mob.level() ? mate : null;
     }
 
+    int strangerCount() {
+        return strangerCount;
+    }
+
+    /** Someone near who is not of its side, or null if it would not hurt them now. */
+    LivingEntity foeNearby(int i) {
+        LivingEntity other = strangers[i];
+        return other != null && !other.isRemoved() && isFoe(other) ? other : null;
+    }
+
     /** Distance to the nearest enemy it knows of. */
     double menaceDistance(long now) {
         double nearest = Double.MAX_VALUE;
@@ -702,8 +713,8 @@ public final class LegionConduct extends MonsterConduct {
             aimed = null;
             return;
         }
-        if (beat == WeaponBeat.LANCE_IMPACT) {
-            return; // the lance has done its work by then
+        if (beat == WeaponBeat.LANCE_IMPACT || beat.isPassing()) {
+            return; // that is between the horse and the lance, see LegionRider
         }
         if (aimed != null && age < beat.firstHit()) {
             if (age <= beat.firstHit() - AIM_IS_SET) {
@@ -794,16 +805,13 @@ public final class LegionConduct extends MonsterConduct {
         return now < staggeredUntil;
     }
 
-    /** Loses its footing: no blow, no guard and no drill for so long. */
+    /** Loses its footing: no blow, no guard and no drill for so long. Its place in the line is kept for it. */
     void stagger(long ticks, long now) {
         staggeredUntil = Math.max(staggeredUntil, now + ticks);
         body.stagger(now + ticks);
         dropBlow(now);
         arms().drop(now);
         kneel(false);
-        if (mob.level() instanceof ServerLevel level) {
-            line(level, now).leave(mob);
-        }
     }
 
     /** The shield is torn aside. */
@@ -1118,6 +1126,25 @@ public final class LegionConduct extends MonsterConduct {
 
     public boolean isKneeling() {
         return kneels;
+    }
+
+    /** What its squad has been drilled for. */
+    public FormationDoctrine doctrine(ServerLevel level, long now) {
+        return line(level, now).doctrine();
+    }
+
+    /** Its place in the line on foot at the moment, at its own height. Null if it has none. */
+    public Vec3 post(ServerLevel level, long now) {
+        LegionLine line = line(level, now);
+        HerdTactics.Spot place = new HerdTactics.Spot();
+        boolean has = line.shieldPlace(mob, place) || line.halberdPlace(mob, place) || line.boltPlace(mob, place) || line.reservePlace(mob, place);
+        return has ? new Vec3(place.x, mob.getY(), place.z) : null;
+    }
+
+    /** Where the line on foot of its squad looks. */
+    public Vec3 lineFacing(ServerLevel level, long now) {
+        LegionLine line = line(level, now);
+        return new Vec3(line.faceX(), 0.0, line.faceZ());
     }
 
     /** Ticks since the first knock of the drill its squad is in. */

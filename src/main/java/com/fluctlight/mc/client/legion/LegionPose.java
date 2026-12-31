@@ -23,7 +23,7 @@ public final class LegionPose {
     public float visor;
     public boolean riding;
     public boolean lanceSpent;
-    /** 0 upright to 1 couched. */
+    /** 0 upright to 1 couched, see {@link #isLevel}. */
     public float couch;
     /** 0 at ease to 1 raised. */
     public float shield;
@@ -55,4 +55,13 @@ public final class LegionPose {
     /** For the cloth of the banner, see {@link BannerPose}. */
     public float windTime;
     public float windPlace;
+
+    /** Whether a lance is held level: from the first bound of the gallop until its rider is through on the other side. */
+    static boolean isLevel(boolean riding, boolean lanceSpent, CavalryCharge.Stage stage) {
+        return riding && switch (stage) {
+            case GALLOP, IMPACT -> true;
+            case BREAKTHROUGH -> !lanceSpent;
+            default -> false;
+        };
+    }
 }

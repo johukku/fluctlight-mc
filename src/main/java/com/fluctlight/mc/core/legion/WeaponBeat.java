@@ -6,7 +6,7 @@ package com.fluctlight.mc.core.legion;
  */
 public enum WeaponBeat {
     NONE(0, 0, 0.0),
-    /** The lance strikes by itself when the horse arrives; this is the jolt that goes through the rider. */
+    /** The lance has run upon a halberd that stands, and breaks: this is the jolt that goes through the rider. */
     LANCE_IMPACT(1, 10, 10.0, 0),
     /** The hand leaves the broken shaft and draws the sword. Hurts nobody. */
     SWORD_DRAW(2, 6, 0.0),
@@ -20,7 +20,11 @@ public enum WeaponBeat {
     /** Two knocks of the shield's foot on the ground: the wall is about to open. */
     SHIELD_TAP(8, 14, 0.0, 4, 10),
     CROSSBOW_SHOT(9, 16, 0.0, 4),
-    BOW_SHOT(10, 26, 0.0, 20);
+    BOW_SHOT(10, 26, 0.0, 20),
+    /** From the couched lance at whoever comes up straight ahead, at a gallop. Short: the horse is there at once. */
+    LANCE_THRUST(11, 7, 30.0, 2),
+    /** In one swing from beside the stirrup to before the horse's head, for everyone who is passed by. */
+    LANCE_SWEEP(12, 10, 120.0, 4);
 
     private final byte id;
     private final int duration;
@@ -73,6 +77,11 @@ public enum WeaponBeat {
     /** Ticks after the last blow in which it can neither strike nor guard. */
     public int recovery() {
         return hitTicks.length == 0 ? 0 : duration - hitTicks[hitTicks.length - 1] - 1;
+    }
+
+    /** Struck from a galloping horse: the rider sees to it that it lands, not the drill of those on foot. */
+    public boolean isPassing() {
+        return this == LANCE_THRUST || this == LANCE_SWEEP;
     }
 
     public static WeaponBeat fromId(int id) {

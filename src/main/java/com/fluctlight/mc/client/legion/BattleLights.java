@@ -207,7 +207,8 @@ public final class BattleLights {
             w.couch = Mth.approach(w.couch, isLevel(w.who) ? 1.0f : 0.0f, COUCHING);
         }
         boolean spent = w.who.isLanceSpent();
-        if (spent && !w.lanceSpent && w.distanceSq < DETAIL_SQ && bursts < MAX_BURSTS) {
+        // Laid down for the sword it is whole: it breaks on a halberd only
+        if (spent && !w.lanceSpent && w.who.chargeStage() == CavalryCharge.Stage.HALTED && w.distanceSq < DETAIL_SQ && bursts < MAX_BURSTS) {
             bursts++;
             shatter(mc, level, w, sparse ? 3 : 1);
         }
@@ -411,8 +412,7 @@ public final class BattleLights {
     // ---- Where things are -----------------------------------------------------------------------------
 
     private static boolean isLevel(RetainerEntity who) {
-        CavalryCharge.Stage stage = who.chargeStage();
-        return stage == CavalryCharge.Stage.GALLOP || stage == CavalryCharge.Stage.IMPACT;
+        return LegionPose.isLevel(who.isPassenger(), who.isLanceSpent(), who.chargeStage());
     }
 
     /** A place on the shaft, so many blocks before the hand: upright at rest, level in the charge. */

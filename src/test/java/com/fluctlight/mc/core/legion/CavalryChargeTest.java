@@ -49,7 +49,7 @@ class CavalryChargeTest {
             }
         }
         assertEquals(List.of(Stage.FORM, Stage.VISOR, Stage.TROT, Stage.GALLOP, Stage.IMPACT, Stage.BREAKTHROUGH, Stage.REFORM, Stage.IDLE), seen);
-        assertEquals(List.of(100L, 100L, 130L, 150L, 200L, 206L, 207L, 407L), at);
+        assertEquals(List.of(100L, 100L, 130L, 150L, 200L, 206L, 207L, 267L), at);
     }
 
     private static boolean stageIsOut(CavalryCharge charge) {
@@ -109,17 +109,54 @@ class CavalryChargeTest {
     }
 
     @Test
-    void theLanceTakesOneManAndTheHorseThrowsDownTheRest() {
+    void thePointIsForTheFirstAndTheShaftForTheRest() {
         long[] now = new long[1];
         CavalryCharge charge = galloping(now);
         long t = now[0] + CavalryCharge.GALLOP_RAMP;
+        assertFalse(charge.hasPierced());
         assertEquals(Contact.IMPALE, charge.meet(t, FAST, false));
+        assertTrue(charge.hasPierced());
         assertEquals(Stage.IMPACT, charge.stage());
         for (int i = 0; i < 20; i++) {
-            assertEquals(Contact.KNOCK_DOWN, charge.meet(t + i, FAST, false));
+            assertEquals(Contact.SWEEP, charge.meet(t + i, FAST, false));
             charge.step(t + i, true, true, true, 3.0);
+            assertTrue(charge.paceWanted(t + i) > CavalryCharge.PIERCING_SPEED, "nobody stops for a blow");
+            assertFalse(charge.isLanceSpent(), "it goes through them whole");
         }
         assertEquals(Stage.BREAKTHROUGH, charge.stage());
+    }
+
+    @Test
+    void withoutALanceThereIsOnlyTheHorse() {
+        long[] now = new long[1];
+        CavalryCharge charge = galloping(now);
+        charge.setLanceSpent(true);
+        assertEquals(Contact.KNOCK_DOWN, charge.meet(now[0], FAST, false));
+        assertEquals(Stage.GALLOP, charge.stage());
+        assertEquals(0.0f, CavalryCharge.damageOf(Contact.KNOCK_DOWN, FAST));
+        assertEquals(0.0f, CavalryCharge.damageOf(Contact.HALTED, FAST));
+        assertEquals(CavalryCharge.LANCE_DAMAGE, CavalryCharge.damageOf(Contact.IMPALE, FAST));
+        assertEquals(CavalryCharge.LANCE_DAMAGE * CavalryCharge.SWEEP_SHARE, CavalryCharge.damageOf(Contact.SWEEP, FAST));
+        assertEquals(0.0f, CavalryCharge.damageOf(Contact.SWEEP, CavalryCharge.PIERCING_SPEED - 0.001));
+    }
+
+    @Test
+    void theSameLanceRidesAgainAndAgain() {
+        CavalryCharge charge = new CavalryCharge();
+        long t = 0L;
+        for (int pass = 1; pass < CavalryCharge.MAX_CHARGES; pass++) {
+            assertTrue(charge.begin(t), "pass " + pass);
+            assertFalse(charge.hasPierced(), "every pass has a first one of its own");
+            t = until(charge, Stage.GALLOP, t) + CavalryCharge.GALLOP_RAMP;
+            assertEquals(Contact.IMPALE, charge.meet(t, FAST, false));
+            assertEquals(Contact.SWEEP, charge.meet(t + 1L, FAST, false));
+            long out = until(charge, Stage.REFORM, t);
+            t = until(charge, Stage.IDLE, out);
+            assertEquals(CavalryCharge.REFORM_TICKS, t - out);
+            assertFalse(charge.isLanceSpent() || charge.isDrawing(t), "no sword between two passes");
+        }
+        assertTrue(CavalryCharge.REFORM_TICKS >= 55L && CavalryCharge.REFORM_TICKS <= 70L);
+        assertTrue(CavalryCharge.CLEAR_DISTANCE >= 16.0 && CavalryCharge.CLEAR_DISTANCE <= 22.0);
     }
 
     @Test
@@ -188,7 +225,7 @@ class CavalryChargeTest {
         long[] now = new long[1];
         CavalryCharge charge = galloping(now);
         assertFalse(charge.isDrawing(now[0]));
-        charge.meet(now[0], FAST, false);
+        charge.meet(now[0], FAST, true); // nothing else takes the lance from it
         for (long i = 0L; i < 6L; i++) {
             assertTrue(charge.isDrawing(now[0] + i));
         }
@@ -197,7 +234,7 @@ class CavalryChargeTest {
     }
 
     @Test
-    void threeChargesAndThenOnlyTheSword() {
+    void sixChargesAndThenOnlyTheSword() {
         CavalryCharge charge = new CavalryCharge();
         long t = 0L;
         for (int i = 1; i <= CavalryCharge.MAX_CHARGES; i++) {
@@ -223,7 +260,7 @@ class CavalryChargeTest {
     @Test
     void aTiredHorseLaysDownEvenALanceThatNeverStruck() {
         CavalryCharge charge = new CavalryCharge();
-        charge.setChargesRidden(2);
+        charge.setChargesRidden(CavalryCharge.MAX_CHARGES - 1);
         charge.begin(0L);
         long t = until(charge, Stage.GALLOP, 0L);
         charge.breakOff(t);
@@ -276,7 +313,7 @@ class CavalryChargeTest {
         assertFalse(charge.isDrawing(5000L), "the sword has long been out");
         assertEquals(Stage.REFORM, charge.step(5000L, true, true, true, 40.0));
         assertEquals(5000L + CavalryCharge.REFORM_TICKS, until(charge, Stage.IDLE, 5001L));
-        assertTrue(charge.begin(5200L));
+        assertTrue(charge.begin(5000L + CavalryCharge.REFORM_TICKS));
     }
 
     @Test

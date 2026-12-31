@@ -1,27 +1,32 @@
 package com.fluctlight.mc.society;
 
+import com.fluctlight.mc.core.legion.CavalryCharge;
+import com.fluctlight.mc.core.legion.FormationDoctrine;
+import com.fluctlight.mc.core.legion.FormationLayout;
+import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.VolleyDrill;
 import com.fluctlight.mc.core.social.HerdTactics;
+import com.fluctlight.mc.entity.legion.RetainerEntity;
+import com.fluctlight.mc.entity.legion.WarhorseEntity;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.Vec3;
 
 /**
- * Where each soldier of one squad stands: the wall of shields across the way to the enemy, the crossbows behind it,
- * the riders beside each other, and the one beat they all keep. Everyone reports for itself and reads off its own
- * place; whoever falls silent has left the line.
+ * Where each soldier of one squad stands: the wall of shields across the way to the enemy, the halberds between and
+ * behind them, the shooters behind those, the great blades on the wings, the riders beside each other, and the one beat
+ * they all keep. Everyone reports for itself and reads off its own place; whoever falls silent has left the line. How
+ * close they stand and how far anyone may leave it is a matter of the {@link FormationDoctrine}.
  *
- * A wall opens in the middle only. The left half steps to the left and the right half to the right, half a pace each:
- * one shooter looks through the gap, the others past the two ends.
+ * The line turns as a whole and never faster than its ends can walk. It goes toward an enemy on foot, and toward none on
+ * a horse: those come by themselves.
  */
 final class LegionLine {
-    /** Shoulder to shoulder. */
-    static final double SHOULDER = 1.1;
     static final double STIRRUP = 1.9;
     /** Riders farther apart than this do not wait for each other. */
     static final double RIDERS_WITHIN = 12.0;
-    private static final double BEHIND = 1.4;
-    /** From an open wall's last shield to the first shooter beside it. */
-    private static final double PAST_THE_END = 1.6;
-    private static final double SHOOTERS_APART = 1.3;
     private static final double SHOOTING_DISTANCE = 11.0;
     private static final double SHOOTING_LIMIT = 17.0;
     private static final double AT_ARMS = 2.0;
@@ -29,6 +34,16 @@ final class LegionLine {
     /** A line whose people are this far from it is drawn up anew where they are. */
     private static final double SCATTERED = 6.0;
     private static final long REDRESS = 20L;
+    /** With horses on their way there is no time for that. */
+    private static final long REDRESS_IN_HASTE = 5L;
+    /** Degrees per tick: those on the outside walk that fast without falling behind. */
+    private static final double TURN = 2.0;
+    /** Hooves are heard from here. */
+    private static final double HEARS = 32.0;
+    /** A horse that will pass the end of the line this close is still an affair of the line. */
+    private static final double PASSES_WITHIN = 6.0;
+    /** So long after the last word of a halberd that stands the line stays as it is. */
+    private static final long HEDGE_STANDS = 3L;
     private static final long SILENT = 30L;
     private static final long DESERTED = 600L;
     private static final long NEVER = Long.MIN_VALUE / 2;
@@ -145,17 +160,40 @@ final class LegionLine {
         }
     }
 
+    private final FormationDoctrine doctrine = FormationDoctrine.DEFAULT;
     private final Row shields = new Row();
+    private final Row halberds = new Row();
     private final Row bolts = new Row();
+    private final Row reserves = new Row();
     private final Row riders = new Row();
     private long heardAt;
 
+    private FormationLayout layout = new FormationLayout(doctrine.profile(), 0, 0, 0, 0, true);
     private boolean drawnUp;
+    /** Whether shields stand in front, or only shooters. */
+    private boolean walled;
+    private long joinedAt = NEVER;
+    /** The middle of the front row. */
     private double x;
     private double z;
     private double faceX = 1.0;
     private double faceZ;
     private long dressAt;
+    private long turnedAt = NEVER;
+
+    // What was reported since the line was last dressed: where the enemies are, the near ones counting for more
+    private double foesX;
+    private double foesZ;
+    private double foesWeight;
+    private double onFootX;
+    private double onFootZ;
+    private double onFoot = Double.MAX_VALUE;
+
+    /** Horses on their way here, as of the last dressing: how far the nearest one was. */
+    private double hooves = Double.MAX_VALUE;
+    private LegionConduct hedgeAgainst;
+    private long hedgeAt = NEVER;
+
     private long knockedAt = NEVER;
     private Mob knocker;
     private long readySince = NEVER;
@@ -175,15 +213,31 @@ final class LegionLine {
         return now - heardAt > DESERTED;
     }
 
-    // ---- The wall -------------------------------------------------------------------------------------
+    FormationDoctrine doctrine() {
+        return doctrine;
+    }
 
-    void reportShield(Mob mob, double foeX, double foeZ, long now) {
-        dress(shields.report(mob, true, now), foeX, foeZ, now);
+    FormationDoctrine.Profile profile() {
+        return doctrine.profile();
+    }
+
+    // ---- The rows -------------------------------------------------------------------------------------
+
+    void reportShield(LegionConduct who, LivingEntity enemy, Vec3 at, long now) {
+        report(shields, who, true, enemy, at, now);
+    }
+
+    void reportHalberd(LegionConduct who, LivingEntity enemy, Vec3 at, long now) {
+        report(halberds, who, true, enemy, at, now);
+    }
+
+    void reportReserve(LegionConduct who, LivingEntity enemy, Vec3 at, long now) {
+        report(reserves, who, true, enemy, at, now);
     }
 
     /** @param loaded whether it could shoot as soon as the shields are out of the way */
-    void reportBolt(Mob mob, boolean loaded, double foeX, double foeZ, long now) {
-        dress(bolts.report(mob, loaded, now), foeX, foeZ, now);
+    void reportBolt(LegionConduct who, boolean loaded, LivingEntity enemy, Vec3 at, long now) {
+        report(bolts, who, loaded, enemy, at, now);
         if (!bolts.isAnyoneReady()) {
             readySince = NEVER;
         } else if (readySince == NEVER) {
@@ -191,10 +245,31 @@ final class LegionLine {
         }
     }
 
-    /** No longer in the wall: thrown over, or busy with someone. */
+    private void report(Row row, LegionConduct who, boolean ready, LivingEntity enemy, Vec3 at, long now) {
+        heardAt = now;
+        boolean changed = row.report(who.soldier, ready, now);
+        if (changed) {
+            joinedAt = now;
+        }
+        double d = square(at.x - who.soldier.getX()) + square(at.z - who.soldier.getZ());
+        double weight = 1.0 / (1.0 + d);
+        foesX += at.x * weight;
+        foesZ += at.z * weight;
+        foesWeight += weight;
+        if (d < onFoot && !(enemy.getVehicle() instanceof WarhorseEntity)) {
+            onFoot = d;
+            onFootX = at.x;
+            onFootZ = at.z;
+        }
+        dress(changed, who, now);
+    }
+
+    /** No longer in the line: it has a banner to carry, or someone to look after. */
     void leave(Mob mob) {
         shields.remove(mob);
+        halberds.remove(mob);
         bolts.remove(mob);
+        reserves.remove(mob);
     }
 
     int shields() {
@@ -203,6 +278,11 @@ final class LegionLine {
 
     int bolts() {
         return bolts.count;
+    }
+
+    /** Whether there is a line to hold at all, and not one soldier who has only itself. */
+    boolean isHeld() {
+        return shields.count > 0 && shields.count + halberds.count + bolts.count + reserves.count > 1;
     }
 
     /** Where the line looks. */
@@ -214,59 +294,131 @@ final class LegionLine {
         return faceZ;
     }
 
-    private void dress(boolean changed, double foeX, double foeZ, long now) {
-        heardAt = now;
-        if (now - knockedAt < VolleyDrill.CLOSES_AT + 4L || now < dressAt && !changed) {
-            return; // nobody changes places while bolts are flying
+    private void dress(boolean changed, LegionConduct who, long now) {
+        if (now - knockedAt < VolleyDrill.CLOSES_AT + 4L || isHedgeUp(now) || now < dressAt && !changed) {
+            return; // nobody changes places while bolts are flying, or with a horse upon them
         }
-        dressAt = now + REDRESS;
         shields.dismissTheSilent(now);
+        halberds.dismissTheSilent(now);
         bolts.dismissTheSilent(now);
+        reserves.dismissTheSilent(now);
         Row front = shields.count > 0 ? shields : bolts;
         if (front.count == 0) {
             drawnUp = false;
+            forgetFoes();
             return;
         }
+        layout = new FormationLayout(profile(), shields.count, halberds.count, bolts.count, reserves.count, opens());
         double meanX = front.meanX();
         double meanZ = front.meanZ();
-        if (drawnUp && square(meanX - x) + square(meanZ - z) > SCATTERED * SCATTERED) {
+        if (walled != (front == shields) || square(meanX - x) + square(meanZ - z) > SCATTERED * SCATTERED) {
+            walled = front == shields;
             drawnUp = false;
         }
         if (!drawnUp) {
             x = meanX;
             z = meanZ;
         }
-        double dx = foeX - x;
-        double dz = foeZ - z;
-        double distance = Math.sqrt(dx * dx + dz * dz);
-        if (distance > 0.5) {
-            faceX = dx / distance;
-            faceZ = dz / distance;
+        LegionConduct rider = listen(who);
+        dressAt = now + (rider == null ? REDRESS : REDRESS_IN_HASTE);
+        WarhorseEntity steed = rider == null ? null : rider.soldier.steed();
+        turn(steed == null ? foesX / foesWeight : steed.getX(), steed == null ? foesZ / foesWeight : steed.getZ(), now);
+        advance(front, rider != null);
+        forgetFoes();
+        drawnUp = true;
+        shields.sortAlong(rightX(), rightZ());
+        halberds.sortAlong(rightX(), rightZ());
+        bolts.sortAlong(rightX(), rightZ());
+        reserves.sortAlong(rightX(), rightZ());
+    }
+
+    private void forgetFoes() {
+        foesX = foesZ = foesWeight = 0.0;
+        onFoot = Double.MAX_VALUE;
+    }
+
+    /** Only tower shields make way for a volley. Bows shoot from beside the wall. */
+    private boolean opens() {
+        return shields.count == 0 || shields.who[0] instanceof RetainerEntity first && first.legionClass() == LegionClass.OBSIDIAN_VANGUARD;
+    }
+
+    /** The nearest horse that is ridden at this line, or is about to be. Null if there is none. */
+    private LegionConduct listen(LegionConduct who) {
+        LegionConduct nearest = null;
+        hooves = Double.MAX_VALUE;
+        for (LegionConduct c : LegionField.of((ServerLevel) who.soldier.level()).chargers()) {
+            WarhorseEntity steed = c.soldier.steed();
+            double d = Math.hypot(steed.getX() - x, steed.getZ() - z);
+            if (d < HEARS && d < hooves && c.soldier.chargeStage() != CavalryCharge.Stage.HALTED && who.isFoe(c.soldier)
+                    && isRiddenAtLine(steed, PASSES_WITHIN)) {
+                hooves = d;
+                nearest = c;
+            }
         }
+        return nearest;
+    }
+
+    /** Whether this horse, going on as it does, meets the line or passes its ends no farther away than this. */
+    boolean isRiddenAtLine(WarhorseEntity steed, double aside) {
+        double yaw = Math.toRadians(steed.getYRot());
+        double fx = -Math.sin(yaw);
+        double fz = Math.cos(yaw);
+        double dx = x - steed.getX();
+        double dz = z - steed.getZ();
+        return dx * fx + dz * fz > 0.0 && Math.abs(fx * dz - fz * dx) < layout.halfFront() + aside;
+    }
+
+    /** All of them at once, around the middle of the formation, and no faster than its ends can follow. */
+    private void turn(double toX, double toZ, long now) {
+        double back = drawnUp ? layout.depth() / 2.0 : 0.0;
+        double middleX = x - faceX * back;
+        double middleZ = z - faceZ * back;
+        double dx = toX - middleX;
+        double dz = toZ - middleZ;
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        double most = drawnUp ? Math.toRadians(TURN * Math.min(now - turnedAt, REDRESS)) : Math.PI;
+        turnedAt = now;
+        if (distance <= 0.5) {
+            return;
+        }
+        double by = Mth.clamp(Math.atan2(faceX * dz - faceZ * dx, faceX * dx + faceZ * dz), -most, most);
+        double cos = Math.cos(by);
+        double sin = Math.sin(by);
+        double was = faceX;
+        faceX = was * cos - faceZ * sin;
+        faceZ = was * sin + faceZ * cos;
+        x = middleX + faceX * back;
+        z = middleZ + faceZ * back;
+    }
+
+    /** Toward the nearest enemy on foot, step by step. */
+    private void advance(Row front, boolean charged) {
+        double dx = onFootX - x;
+        double dz = onFootZ - z;
+        double distance = onFoot == Double.MAX_VALUE ? 0.0 : Math.sqrt(dx * dx + dz * dz);
         if (!drawnUp && front == shields && bolts.count > 0) {
-            // In front of the crossbows, wherever the shields have been until now
-            double ahead = Math.max(0.0, (bolts.meanX() - x) * faceX + (bolts.meanZ() - z) * faceZ + BEHIND);
-            ahead = Math.min(ahead, Math.max(0.0, distance - AT_ARMS));
+            // In front of the shooters, wherever the shields have been until now
+            double ahead = Math.max(0.0, (bolts.meanX() - x) * faceX + (bolts.meanZ() - z) * faceZ + profile().shooterRowOffset());
+            if (onFoot != Double.MAX_VALUE) {
+                ahead = Math.min(ahead, Math.max(0.0, distance - AT_ARMS));
+            }
             x += faceX * ahead;
             z += faceZ * ahead;
-        } else if (drawnUp && isDressed(front)) {
+        } else if (drawnUp && !charged && dx * faceX + dz * faceZ > 0.0 && isDressed(front)) {
             double keep = bolts.count == 0 ? AT_ARMS : distance > SHOOTING_LIMIT ? SHOOTING_DISTANCE : distance;
             double step = Math.min(MARCH, distance - keep);
             if (step > 0.3) {
-                x += faceX * step;
-                z += faceZ * step;
+                x += dx / distance * step;
+                z += dz / distance * step;
             }
         }
-        drawnUp = true;
-        shields.sortAlong(rightX(), rightZ());
-        bolts.sortAlong(rightX(), rightZ());
     }
 
     /** The slowest one sets the pace. */
     private boolean isDressed(Row row) {
         for (int i = 0; i < row.count; i++) {
-            double off = row == shields ? shieldOffset(i) : laneOffset(i);
-            if (square(row.who[i].getX() - x - rightX() * off) + square(row.who[i].getZ() - z - rightZ() * off) > 3.0 * 3.0) {
+            double side = row == shields ? layout.shieldSide(i) : layout.shooterSide(i);
+            if (square(row.who[i].getX() - x - rightX() * side) + square(row.who[i].getZ() - z - rightZ() * side) > 3.0 * 3.0) {
                 return false;
             }
         }
@@ -281,45 +433,38 @@ final class LegionLine {
         return faceX;
     }
 
-    private double shieldOffset(int i) {
-        return (i - (shields.count - 1) / 2.0) * SHOULDER;
-    }
-
-    /** The middle one behind the gap, the others past the left and the right end of the wall. Nobody crosses over. */
-    private double laneOffset(int i) {
-        int n = shields.count;
-        double gap = n == 0 ? 0.0 : (n / 2 - n / 2.0) * SHOULDER;
-        int middle = (bolts.count - 1) / 2;
-        if (i == middle) {
-            return gap;
-        }
-        double end = n == 0 ? SHOOTERS_APART : (n - 1) / 2.0 * SHOULDER + VolleyDrill.HALF_STEP + PAST_THE_END;
-        if (i > middle) {
-            return end + (i - middle - 1) * SHOOTERS_APART;
-        }
-        return (n == 1 ? gap - SHOOTERS_APART : -end) - (middle - i - 1) * SHOOTERS_APART;
+    private boolean place(double side, double back, HerdTactics.Spot out) {
+        out.x = x + rightX() * side - faceX * back;
+        out.z = z + rightZ() * side - faceZ * back;
+        return true;
     }
 
     /** @return false if it has no place in the wall */
     boolean shieldPlace(Mob mob, HerdTactics.Spot out) {
         int i = shields.indexOf(mob);
-        if (i < 0 || !drawnUp) {
-            return false;
-        }
-        out.x = x + rightX() * shieldOffset(i);
-        out.z = z + rightZ() * shieldOffset(i);
-        return true;
+        return isPlaced(i, layout.shields()) && place(layout.shieldSide(i), 0.0, out);
+    }
+
+    /** @return false if there is no wall for it to stand behind */
+    boolean halberdPlace(Mob mob, HerdTactics.Spot out) {
+        int i = halberds.indexOf(mob);
+        return isPlaced(i, layout.halberds()) && shields.count > 0 && place(layout.halberdSide(i), profile().halberdRowOffset(), out);
     }
 
     boolean boltPlace(Mob mob, HerdTactics.Spot out) {
         int i = bolts.indexOf(mob);
-        if (i < 0 || !drawnUp) {
-            return false;
-        }
-        double back = shields.count == 0 ? 0.0 : BEHIND;
-        out.x = x + rightX() * laneOffset(i) - faceX * back;
-        out.z = z + rightZ() * laneOffset(i) - faceZ * back;
-        return true;
+        return isPlaced(i, layout.shooters()) && place(layout.shooterSide(i), shields.count == 0 ? 0.0 : profile().shooterRowOffset(), out);
+    }
+
+    /** @return false if there is no wall for it to stand beside */
+    boolean reservePlace(Mob mob, HerdTactics.Spot out) {
+        int i = reserves.indexOf(mob);
+        return isPlaced(i, layout.reserves()) && shields.count > 0 && place(layout.reserveSide(i), profile().halberdRowOffset(), out);
+    }
+
+    /** Whoever came while nobody could change places waits for the next dressing. */
+    private boolean isPlaced(int i, int places) {
+        return drawnUp && i >= 0 && i < places;
     }
 
     /** To which side this shield steps when the wall opens. */
@@ -333,11 +478,38 @@ final class LegionLine {
         return VolleyDrill.rankOf(Math.max(0, bolts.indexOf(mob)));
     }
 
+    // ---- Against horses -------------------------------------------------------------------------------
+
+    /** Whether horses were on their way here when the line was last dressed. */
+    boolean hearsHooves() {
+        return hooves < HEARS;
+    }
+
+    /** One halberd goes down, or still stands. All the others follow it, and the line stays where it is. */
+    void keepHedge(LegionConduct against, long now) {
+        hedgeAgainst = against;
+        hedgeAt = now;
+    }
+
+    boolean isHedgeUp(long now) {
+        return now - hedgeAt <= HEDGE_STANDS;
+    }
+
+    /** Against whom the hedge goes down; null if nobody has called for it. */
+    LegionConduct hedgeAgainst(long now) {
+        return isHedgeUp(now) && hedgeAgainst != null && hedgeAgainst.isCharging() ? hedgeAgainst : null;
+    }
+
     // ---- The drill ------------------------------------------------------------------------------------
 
-    /** Whether everything is in place for the next volley. Not everyone has to be: the slow ones miss this one. */
+    /**
+     * Whether everything is in place for the next volley. Not everyone has to be: the slow ones miss this one. But while
+     * soldiers still fall in there is none, for they could not take their places; and a wall that would still be open when
+     * the horses are here stays shut.
+     */
     boolean isDrillDue(long now) {
-        return VolleyDrill.isOver(drillAge(now)) && drawnUp && bolts.count > 0
+        return profile().isVolleyDue(drillAge(now)) && drawnUp && bolts.count > 0 && now - joinedAt >= REDRESS
+                && !isHedgeUp(now) && !profile().bracesAt(hooves - CavalryCharge.TOP_SPEED * REDRESS_IN_HASTE)
                 && (bolts.isEveryoneReady() || readySince != NEVER && now - readySince > REDRESS);
     }
 

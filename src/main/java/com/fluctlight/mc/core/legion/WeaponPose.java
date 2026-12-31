@@ -124,6 +124,20 @@ public final class WeaponPose {
                 k.add(new Key(end * 0.55f, Ease.SWING).right(0.20f, 0.10f, 0.12f, 0.15f).chest(0.10f, 0.08f, 0.0f).weapon(-0.15f, 0.1f, 0.1f).body(0.2f, 0.4f));
                 k.add(new Key(end, Ease.SWING));
             }
+            case LANCE_THRUST -> {
+                // Drawn back under the arm, and then the whole upper body goes out over the horse's neck with it
+                k.add(new Key(hit - 0.9f, Ease.SWING).right(0.80f, 0.0f, 0.24f, -1.75f).chest(-0.06f, 0.46f, 0.0f).weapon(0.03f, -0.10f, 0.0f).body(0.0f, -0.4f).rest(0.0f));
+                k.add(new Key(hit, Ease.STRIKE).right(-1.12f, -0.12f, 0.08f, -0.14f).chest(0.30f, -0.40f, 0.0f).weapon(0.09f, -0.06f, 0.0f).body(0.6f, 2.4f).rest(0.0f));
+                k.add(new Key(hit + 2.2f, Ease.SWING).right(-1.02f, -0.10f, 0.08f, -0.24f).chest(0.27f, -0.36f, 0.0f).weapon(0.10f, -0.05f, 0.0f).body(0.6f, 2.1f).rest(0.0f));
+                k.add(new Key(end, Ease.SWING));
+            }
+            case LANCE_SWEEP -> {
+                // Out to the side as far as the arm goes, and forward through everyone the horse runs past
+                k.add(new Key(hit - 1.1f, Ease.SWING).right(-0.55f, 0.75f, 0.55f, -0.65f).chest(-0.02f, 0.62f, 0.10f).weapon(-0.10f, 1.35f, 0.0f).body(0.2f, -0.4f).rest(0.0f));
+                k.add(new Key(hit + 1.1f, Ease.SWING).right(-0.95f, -0.25f, 0.12f, -0.30f).chest(0.20f, -0.46f, -0.06f).weapon(0.16f, -0.12f, 0.3f).body(0.6f, 1.8f).rest(0.0f));
+                k.add(new Key(hit + 2.8f, Ease.SWING).right(-0.90f, -0.28f, 0.12f, -0.38f).chest(0.18f, -0.44f, -0.05f).weapon(0.14f, -0.16f, 0.3f).body(0.6f, 1.6f).rest(0.0f));
+                k.add(new Key(end, Ease.SWING));
+            }
             case SWORD_DRAW -> {
                 // Across the body to the left hip, and out along the scabbard
                 k.add(new Key(GRASP, Ease.SWING).right(-0.62f, -0.95f, -0.10f, -1.25f).chest(0.10f, -0.42f, 0.05f).weapon(2.35f, -0.25f, 0.0f).rest(0.0f));

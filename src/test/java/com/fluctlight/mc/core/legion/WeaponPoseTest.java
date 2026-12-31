@@ -20,13 +20,13 @@ class WeaponPoseTest {
     private static final double BLADE = 20.0;
 
     @ParameterizedTest
-    @EnumSource(value = WeaponBeat.class, names = {"LONGSWORD_SLASH", "CLEAVE"})
+    @EnumSource(value = WeaponBeat.class, names = {"LONGSWORD_SLASH", "CLEAVE", "LANCE_SWEEP"})
     void cutIsFastestWhenItHits(WeaponBeat beat) {
         assertEquals(beat.firstHit(), ageOfFastestTip(beat), 1.0, beat + " cuts at another time than it hits");
     }
 
     @ParameterizedTest
-    @EnumSource(value = WeaponBeat.class, names = {"GLADIUS_STAB", "HALBERD_THRUST"})
+    @EnumSource(value = WeaponBeat.class, names = {"GLADIUS_STAB", "HALBERD_THRUST", "LANCE_THRUST"})
     void thrustIsLongestWhenItHits(WeaponBeat beat) {
         double longest = Double.NEGATIVE_INFINITY;
         double start = -tip(sample(beat, 0.0f))[2];

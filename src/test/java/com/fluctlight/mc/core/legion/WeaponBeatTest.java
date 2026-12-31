@@ -67,6 +67,17 @@ class WeaponBeatTest {
         assertEquals(12, WeaponBeat.CLEAVE.firstHit());
     }
 
+    @Test
+    void lancesStrikeInPassing() {
+        for (WeaponBeat beat : WeaponBeat.values()) {
+            assertEquals(beat == WeaponBeat.LANCE_THRUST || beat == WeaponBeat.LANCE_SWEEP, beat.isPassing(), beat.name());
+        }
+        // Both are begun and over while the horse is still among them: a squad is some six blocks deep
+        int both = WeaponBeat.LANCE_THRUST.duration() + WeaponBeat.LANCE_SWEEP.firstHit() - WeaponBeat.LANCE_THRUST.firstHit();
+        assertTrue(both * CavalryCharge.TOP_SPEED < 6.0, "through before the second blow lands: " + both);
+        assertTrue(WeaponBeat.LANCE_SWEEP.halfArc() > 90.0);
+    }
+
     /** They are saved and sent: a number that has been given out stays. */
     @Test
     void idsStayWhatTheyAre() {
@@ -79,7 +90,8 @@ class WeaponBeatTest {
         assertSame(WeaponBeat.NONE, WeaponBeat.fromId(-1));
         WeaponBeat[] order = {WeaponBeat.NONE, WeaponBeat.LANCE_IMPACT, WeaponBeat.SWORD_DRAW, WeaponBeat.LONGSWORD_SLASH,
                 WeaponBeat.GLADIUS_STAB, WeaponBeat.HALBERD_THRUST, WeaponBeat.HALBERD_BRACE, WeaponBeat.CLEAVE,
-                WeaponBeat.SHIELD_TAP, WeaponBeat.CROSSBOW_SHOT, WeaponBeat.BOW_SHOT};
+                WeaponBeat.SHIELD_TAP, WeaponBeat.CROSSBOW_SHOT, WeaponBeat.BOW_SHOT, WeaponBeat.LANCE_THRUST, WeaponBeat.LANCE_SWEEP};
+        assertEquals(order.length, WeaponBeat.values().length);
         for (int i = 0; i < order.length; i++) {
             assertEquals(i, order[i].id(), order[i].name());
         }

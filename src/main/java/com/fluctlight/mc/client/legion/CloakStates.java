@@ -1,6 +1,5 @@
 package com.fluctlight.mc.client.legion;
 
-import com.fluctlight.mc.core.legion.CavalryCharge;
 import com.fluctlight.mc.core.legion.CloakChain;
 import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.WeaponBeat;
@@ -142,9 +141,8 @@ final class CloakStates {
     private void ease(RetainerEntity soldier, boolean fresh, int ticks) {
         long now = soldier.level().getGameTime();
         WeaponBeat beat = soldier.weaponBeat();
-        CavalryCharge.Stage stage = soldier.chargeStage();
         float down = soldier.isVisorDown() ? 1.0f : 0.0f;
-        float level = soldier.isPassenger() && (stage == CavalryCharge.Stage.GALLOP || stage == CavalryCharge.Stage.IMPACT) ? 1.0f : 0.0f;
+        float level = LegionPose.isLevel(soldier.isPassenger(), soldier.isLanceSpent(), soldier.chargeStage()) ? 1.0f : 0.0f;
         float raised = soldier.isShieldRaised() || soldier.legionClass() == LegionClass.OBSIDIAN_VANGUARD && beat == WeaponBeat.SHIELD_TAP && !soldier.isBeatOver(now)
                 ? 1.0f : 0.0f;
         float set = soldier.isBraceActive() || beat == WeaponBeat.HALBERD_BRACE && soldier.beatAge(now) <= beat.duration() ? 1.0f : 0.0f;
