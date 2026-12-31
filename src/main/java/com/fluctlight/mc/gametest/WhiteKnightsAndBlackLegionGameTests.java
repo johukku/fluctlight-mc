@@ -56,7 +56,7 @@ public final class WhiteKnightsAndBlackLegionGameTests {
     // ---- Who hurt whom --------------------------------------------------------------------------------
 
     /** @param beat what the attacker was doing at that moment; NONE for everyone who is no soldier */
-    private record Blow(long at, LivingEntity victim, Entity attacker, Entity direct, WeaponBeat beat, float raw, float taken) {
+    record Blow(long at, LivingEntity victim, Entity attacker, Entity direct, WeaponBeat beat, float raw, float taken) {
         boolean by(Entity who) {
             return attacker == who;
         }
@@ -69,7 +69,7 @@ public final class WhiteKnightsAndBlackLegionGameTests {
     }
 
     /** Every wound since the test began. Tests run one after another. */
-    private static final List<Blow> BLOWS = new ArrayList<>();
+    static final List<Blow> BLOWS = new ArrayList<>();
     private static boolean listening;
 
     private static void onDamage(LivingDamageEvent.Post event) {
@@ -86,7 +86,7 @@ public final class WhiteKnightsAndBlackLegionGameTests {
     }
 
     /** All that the lance of this knight did: every wound that was none of its sword. */
-    private static List<Blow> lanceBlows(RetainerEntity knight) {
+    static List<Blow> lanceBlows(RetainerEntity knight) {
         return BLOWS.stream().filter(b -> b.by(knight) && b.beat != WeaponBeat.LONGSWORD_SLASH).toList();
     }
 
@@ -94,7 +94,7 @@ public final class WhiteKnightsAndBlackLegionGameTests {
         return e instanceof LivingEntity living ? RealmTreaties.nationOf(living) : NationId.NONE;
     }
 
-    private static void assertNobodyHurtTheirOwn(GameTestHelper test) {
+    static void assertNobodyHurtTheirOwn(GameTestHelper test) {
         for (Blow b : BLOWS) {
             NationId side = nationOf(b.attacker);
             test.assertFalse(side != NationId.NONE && side == nationOf(b.victim), "hurt their own: " + b);
@@ -103,7 +103,7 @@ public final class WhiteKnightsAndBlackLegionGameTests {
 
     // ---- The cast -------------------------------------------------------------------------------------
 
-    private static Arena stage(GameTestHelper test, long timeout) {
+    static Arena stage(GameTestHelper test, long timeout) {
         RealmTreaties.ledger().reset();
         if (!listening) {
             NeoForge.EVENT_BUS.addListener(WhiteKnightsAndBlackLegionGameTests::onDamage);
@@ -175,12 +175,12 @@ public final class WhiteKnightsAndBlackLegionGameTests {
     }
 
     /** For good: what the test is about does not fade while it runs. */
-    private static void bond(Mob self, LivingEntity other, float lambda) {
+    static void bond(Mob self, LivingEntity other, float lambda) {
         UUID id = other.getUUID();
         Arena.heart(self).forceSetLastingLambda(id.getMostSignificantBits(), id.getLeastSignificantBits(), lambda);
     }
 
-    private static double flatDistance(Vec3 a, Vec3 b) {
+    static double flatDistance(Vec3 a, Vec3 b) {
         return Math.hypot(a.x - b.x, a.z - b.z);
     }
 
@@ -189,14 +189,14 @@ public final class WhiteKnightsAndBlackLegionGameTests {
         return Math.min(Math.min(p.x, p.z), Math.min(SIDE - p.x, SIDE - p.z)) < margin;
     }
 
-    private static String name(Entity e) {
+    static String name(Entity e) {
         return e == null ? "nobody" : e.getType().toShortString() + "#" + e.getId();
     }
 
     // ---- What a soldier does --------------------------------------------------------------------------
 
     /** Follows one soldier and writes down everything that changes. Entities move before the tests look, so its clock is theirs. */
-    private static final class Watch {
+    static final class Watch {
         final Arena a;
         final RetainerEntity who;
         final List<CavalryCharge.Stage> stages = new ArrayList<>();
@@ -314,14 +314,14 @@ public final class WhiteKnightsAndBlackLegionGameTests {
         }
     }
 
-    private static String told(Watch... watches) {
+    static String told(Watch... watches) {
         return List.of(watches) + ", wounds " + BLOWS.subList(Math.max(0, BLOWS.size() - 12), BLOWS.size());
     }
 
     // ---- The charge -----------------------------------------------------------------------------------
 
     @GameTest(template = Arena.TEMPLATE, batch = "legion_charge", timeoutTicks = 900)
-    public static void whiteKnightDropsVisorChargesShattersLanceAndDrawsLongsword(GameTestHelper test) {
+    public static void whiteKnightDropsVisorChargesAndRidesThroughWithAWholeLance(GameTestHelper test) {
         Arena a = stage(test, 900L);
         Vec3 start = onLane(0.5);
         RetainerEntity knight = knight(a, start.x, start.z);
@@ -358,19 +358,21 @@ public final class WhiteKnightsAndBlackLegionGameTests {
                 test.assertTrue(Math.max(w.pace, w.paceBefore) >= CavalryCharge.PIERCING_SPEED - 0.02, "too slow to pierce: " + told(w));
                 return false;
             }
+            // Through him and on: the lance stays whole, the horse does not stop, and nobody reaches for a sword
             long since = w.now - struck[0];
-            test.assertTrue(knight.isLanceSpent(), "the lance is whole after the impact: " + told(w));
+            test.assertFalse(knight.isLanceSpent(), "the lance broke on someone without a halberd: " + told(w));
+            test.assertTrue(knight.getMainHandItem().is(ModItems.LAMPBEARER_LANCE.get()) && w.lastBeat(WeaponBeat.SWORD_DRAW) < 0L,
+                    "drew the sword with a whole lance: " + told(w));
             test.assertFalse(w.stage() == CavalryCharge.Stage.HALTED, "was halted by someone without a halberd: " + told(w));
             if (since <= CavalryCharge.IMPACT_TICKS) {
                 test.assertTrue(w.pace > 0.3 || isNearWall(a, horse, 3.0), "the horse stopped in the crowd: " + told(w));
             }
             List<Blow> pierced = lanceBlows(knight);
-            test.assertTrue(pierced.size() <= 1, "one lance, several blows: " + told(w));
-            return since >= 15L && pierced.size() == 1 && pierced.getFirst().victim == foe[0]
+            test.assertTrue(pierced.size() <= 1, "struck the same one twice in one pass: " + told(w));
+            return w.was(CavalryCharge.Stage.BREAKTHROUGH) && w.lastAt(CavalryCharge.Stage.REFORM) > struck[0]
+                    && pierced.size() == 1 && pierced.getFirst().victim == foe[0] && pierced.getFirst().beat == WeaponBeat.LANCE_THRUST
                     && pierced.getFirst().raw >= CavalryCharge.lanceDamage(CavalryCharge.PIERCING_SPEED) - 0.01f
-                    && Math.abs(pierced.getFirst().at - struck[0]) <= 2L
-                    && w.was(CavalryCharge.Stage.BREAKTHROUGH) && w.lastBeat(WeaponBeat.SWORD_DRAW) >= struck[0] - 1L
-                    && knight.getMainHandItem().is(ModItems.LAMPBEARER_LONGSWORD.get());
+                    && Math.abs(pierced.getFirst().at - struck[0]) <= 2L;
         }, () -> "struck at " + struck[0] + ", " + told(w));
     }
 
@@ -433,15 +435,17 @@ public final class WhiteKnightsAndBlackLegionGameTests {
         }
         double floor = a.at(0.0, Arena.GROUND, 0.0).y;
         Set<RetainerEntity> thrown = new HashSet<>();
+        boolean[] set = {false};
         long[] struck = {-1L};
         a.doneWhen(() -> {
             w.look();
             test.assertFalse(w.stage() == CavalryCharge.Stage.HALTED, "halted by halberds that look elsewhere: " + told(w));
             if (struck[0] < 0L && w.was(CavalryCharge.Stage.IMPACT)) {
                 struck[0] = w.now;
-                test.assertTrue(line.get(0).isBraceActive() && line.get(1).isBraceActive(), "the halberds were not set: " + told(w));
+                test.assertTrue(set[0], "the halberds were not set: " + told(w));
             }
             if (struck[0] < 0L) {
+                set[0] = line.get(0).isBraceActive() && line.get(1).isBraceActive(); // the horse may be upon them in the same tick as the lance
                 return false;
             }
             for (RetainerEntity man : line) {
@@ -451,11 +455,14 @@ public final class WhiteKnightsAndBlackLegionGameTests {
                     thrown.add(man);
                 }
             }
-            List<Blow> pierced = lanceBlows(knight);
-            test.assertTrue(pierced.size() <= 1, "one lance, several blows: " + told(w));
+            // The point for the first one; whoever gets the shaft after that gets it once
+            List<Blow> pierced = lanceBlows(knight).stream().filter(b -> b.at <= struck[0] + 20L).toList();
+            test.assertTrue(pierced.stream().map(Blow::victim).distinct().count() == pierced.size(), "struck twice in one pass: " + told(w));
+            test.assertTrue(pierced.stream().filter(b -> b.beat == WeaponBeat.LANCE_THRUST).count() <= 1L, "two points: " + told(w));
             if (pierced.isEmpty() || w.now < struck[0] + 20L) {
                 return false;
             }
+            test.assertTrue(pierced.getFirst().beat == WeaponBeat.LANCE_THRUST && !knight.isLanceSpent(), "not with the point: " + told(w));
             LivingEntity victim = pierced.getFirst().victim;
             // One by the lance, and at least two more on the ground, one of them out of a mind that wanted to stand
             return line.contains(victim) && thrown.stream().filter(man -> man != victim).count() >= 2L

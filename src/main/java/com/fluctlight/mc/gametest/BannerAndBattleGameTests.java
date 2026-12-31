@@ -437,7 +437,7 @@ public final class BannerAndBattleGameTests {
     }
 
     /** Flat land beside the arenas; the onlooker comes along, and the chunks stay awake. */
-    private static BlockPos openLand(Arena a, int away, int chunks, boolean stay) {
+    static BlockPos openLand(Arena a, int away, int chunks, boolean stay) {
         Vec3 there = a.at(10.5 - away, 0.0, 10.5);
         ChunkPos middle = new ChunkPos(BlockPos.containing(there));
         for (int x = -chunks; x <= chunks; x++) {
