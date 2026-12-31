@@ -23,8 +23,13 @@ public enum WeaponBeat {
     BOW_SHOT(10, 26, 0.0, 20),
     /** From the couched lance at whoever comes up straight ahead, at a gallop. Short: the horse is there at once. */
     LANCE_THRUST(11, 7, 30.0, 2),
-    /** In one swing from beside the stirrup to before the horse's head, for everyone who is passed by. */
-    LANCE_SWEEP(12, 10, 120.0, 4);
+    /**
+     * From high over the left shoulder down through everyone on the right of the horse, and out behind it. Three ticks
+     * long, because the horse carries it past one after the other.
+     */
+    LANCE_SWEEP_RIGHT(12, 12, 140.0, 3, 4, 5),
+    /** The same crosswise: from high over the right shoulder down through everyone on the left. */
+    LANCE_SWEEP_LEFT(13, 12, 140.0, 3, 4, 5);
 
     private final byte id;
     private final int duration;
@@ -81,7 +86,21 @@ public enum WeaponBeat {
 
     /** Struck from a galloping horse: the rider sees to it that it lands, not the drill of those on foot. */
     public boolean isPassing() {
-        return this == LANCE_THRUST || this == LANCE_SWEEP;
+        return this == LANCE_THRUST || isSweep();
+    }
+
+    public boolean isSweep() {
+        return side() != 0;
+    }
+
+    /** The side of the horse a sweep goes to: 1 right, -1 left, 0 for everything else. */
+    public int side() {
+        return this == LANCE_SWEEP_RIGHT ? 1 : this == LANCE_SWEEP_LEFT ? -1 : 0;
+    }
+
+    /** @param side 0 and more is the right */
+    public static WeaponBeat sweepTo(int side) {
+        return side >= 0 ? LANCE_SWEEP_RIGHT : LANCE_SWEEP_LEFT;
     }
 
     public static WeaponBeat fromId(int id) {

@@ -99,6 +99,7 @@ public class WarhorseEntity extends PathfinderMob {
     /** The speed it carries through a gallop, before walls have their say. */
     private double momentum;
     private double pace;
+    private float impact;
     /** The pace without its jitter: a gait does not change for one short tick. */
     private double steadyPace;
     private double stride;
@@ -553,10 +554,18 @@ public class WarhorseEntity extends PathfinderMob {
                 && target.getHitbox().maxY >= getY() - 0.6 && target.getHitbox().minY <= getY() + getBbHeight() + 1.0;
     }
 
+    /** How hard the next one is hit that it runs into, before armor. 0 for its hooves as they are. */
+    public void setImpact(float damage) {
+        impact = Math.max(0.0f, damage);
+    }
+
     /** Never called directly, see {@code FluctlightOverrideGoal.safeAttack}. */
     @Override
     public boolean doHurtTarget(Entity target) {
-        return !(target instanceof LivingEntity living && !canAttack(living)) && super.doHurtTarget(target);
+        if (target instanceof LivingEntity living && !canAttack(living)) {
+            return false;
+        }
+        return impact > 0.0f ? target.hurt(damageSources().mobAttack(this), impact) : super.doHurtTarget(target);
     }
 
     // ---- Saving ---------------------------------------------------------------------------------------

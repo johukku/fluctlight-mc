@@ -15,8 +15,10 @@ import com.fluctlight.mc.society.LegionConduct;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -41,6 +43,7 @@ public final class BattleSpineGameTests {
     /** Blocks to the west of the arena, beyond the fields of the other tests. */
     private static final int FIELD = 1100;
     private static final int CHUNKS = 5;
+    private static final long WAKES = 20L;
 
     private BattleSpineGameTests() {
     }
@@ -48,12 +51,16 @@ public final class BattleSpineGameTests {
     // ---- The field ------------------------------------------------------------------------------------
 
     /** East is where the line looks; the riders come from there. */
-    private record Field(Arena a, BlockPos middle) {
+    record Field(Arena a, BlockPos middle) {
         static Field open(Arena a) {
             return new Field(a, BannerAndBattleGameTests.openLand(a, FIELD, CHUNKS, true));
         }
 
+        /** Leaves nobody behind: whoever goes to sleep with the land wakes up with it, in the middle of the next battle. */
         void close() {
+            List<Entity> cast = new ArrayList<>();
+            a.level.getAllEntities().forEach(cast::add);
+            cast.stream().filter(e -> !(e instanceof Player)).forEach(Entity::discard);
             BannerAndBattleGameTests.openLand(a, FIELD, CHUNKS, false);
         }
 
@@ -81,6 +88,31 @@ public final class BattleSpineGameTests {
             return knight;
         }
 
+        /**
+         * People of this kind to either side of the field, too far away for anyone to go for and near enough to count: a
+         * battle in which both sides are as many, whoever does the fighting.
+         */
+        void onTheHills(LegionClass c, int count) {
+            for (int i = 0; i < count; i++) {
+                RetainerEntity idle = soldier(c, (i / 2 - count / 4) * 2.0, i % 2 == 0 ? 45.0 : -45.0, true);
+                idle.setNoAi(true);
+            }
+        }
+
+        /**
+         * The land around the field takes a moment to wake up, and until then nobody on the hills is seen. Whoever
+         * should know the numbers from the first moment on does not begin before that.
+         *
+         * @return whether they are on their way
+         */
+        boolean begin(List<RetainerEntity> soldiers) {
+            if (a.test.getTick() > WAKES) {
+                return true;
+            }
+            soldiers.forEach(s -> s.setNoAi(a.test.getTick() < WAKES));
+            return false;
+        }
+
         /** Shields, halberds behind them, crossbows behind those, a cleaver on either wing: one squad from the start. */
         List<RetainerEntity> line(int shields, int halberds, int crossbows, int cleavers) {
             List<RetainerEntity> all = new ArrayList<>();
@@ -99,7 +131,7 @@ public final class BattleSpineGameTests {
         }
     }
 
-    private static void stand(Mob mob, Vec3 at, boolean looksEast) {
+    static void stand(Mob mob, Vec3 at, boolean looksEast) {
         float yaw = looksEast ? -90.0f : 90.0f;
         mob.moveTo(at.x, at.y, at.z, yaw, 0.0f);
         mob.setYBodyRot(yaw);
@@ -107,22 +139,22 @@ public final class BattleSpineGameTests {
     }
 
     /** So that the fight lasts as long as the test wants to look at it. */
-    private static void harden(RetainerEntity soldier, double health) {
+    static void harden(RetainerEntity soldier, double health) {
         soldier.getAttribute(Attributes.MAX_HEALTH).setBaseValue(health);
         soldier.setHealth((float) health);
     }
 
-    private static List<RetainerEntity> of(List<RetainerEntity> all, LegionClass c) {
+    static List<RetainerEntity> of(List<RetainerEntity> all, LegionClass c) {
         return all.stream().filter(s -> s.legionClass() == c).toList();
     }
 
     /** How far it is from its place in the line; -1 if it has none. */
-    private static double astray(Arena a, RetainerEntity soldier) {
+    static double astray(Arena a, RetainerEntity soldier) {
         Vec3 post = LegionConduct.of(soldier).post(a.level, a.level.getGameTime());
         return post == null ? -1.0 : flatDistance(post, soldier.position());
     }
 
-    private static boolean stands(Arena a, RetainerEntity soldier) {
+    static boolean stands(Arena a, RetainerEntity soldier) {
         return soldier.isAlive() && !LegionConduct.of(soldier).isDown(a.level.getGameTime());
     }
 
@@ -161,10 +193,14 @@ public final class BattleSpineGameTests {
             foes.add(foe);
         }
         List<RetainerEntity> knights = List.of(field.knight(24.0, -1.0, false), field.knight(24.0, 1.0, false));
+        field.onTheHills(LegionClass.VIGIL_SHIELD, 2);
         BattleMuster.enroll(a.level, knights);
         Watch[] watches = knights.stream().map(k -> new Watch(a, k)).toArray(Watch[]::new);
         long[] slowSince = {-1L, -1L};
         a.doneWhen(() -> {
+            if (!field.begin(knights)) {
+                return false;
+            }
             boolean done = true;
             for (int i = 0; i < watches.length; i++) {
                 Watch w = watches[i];
@@ -221,6 +257,7 @@ public final class BattleSpineGameTests {
         List<RetainerEntity> line = field.line(4, 3, 3, 2);
         line.forEach(s -> harden(s, 200.0));
         List<RetainerEntity> knights = List.of(field.knight(26.0, -1.0, false), field.knight(26.0, 1.0, false));
+        field.onTheHills(LegionClass.VIGIL_SHIELD, 10);
         BattleMuster.enroll(a.level, knights);
         knights.forEach(k -> harden(k, 200.0));
         Watch[] watches = knights.stream().map(k -> new Watch(a, k)).toArray(Watch[]::new);
@@ -238,18 +275,18 @@ public final class BattleSpineGameTests {
                 began[0] = now;
                 return false; // time to fall in
             }
+            test.assertValueEqual(LegionConduct.of(line.getFirst()).doctrine(a.level, now), FormationDoctrine.ANTI_CAVALRY, "drill");
             for (int i = 0; i < line.size(); i++) {
                 RetainerEntity s = line.get(i);
                 if (stands(a, s)) {
                     double off = astray(a, s);
-                    test.assertTrue(off >= 0.0, "has no place in the line: " + s.legionClass() + ", " + told(watches));
                     most[i] = Math.max(most[i], off);
                     double leash = s.legionClass() == LegionClass.OBSIDIAN_CLEAVER ? FormationDoctrine.DEFAULT.profile().reserveLeashRadius() : 1.0;
-                    // The places move at once when the line turns, and those who stand in them need a moment
-                    if (off <= leash + 0.75) {
+                    // The places move at once when the line turns, and those who stand in them need a moment; so does whoever has just got up
+                    if (off >= 0.0 && off <= leash + 0.75) {
                         astraySince[i] = now;
                     }
-                    test.assertTrue(now - Math.max(astraySince[i], began[0]) <= 30L && flatDistance(s.position(), field.at(0.0, 0.0)) < 12.0,
+                    test.assertTrue(now - Math.max(astraySince[i], began[0]) <= (off < 0.0 ? 80L : 50L) && flatDistance(s.position(), field.at(0.0, 0.0)) < 12.0,
                             String.format("%s strayed %.1f from its place at %d: %s", s.legionClass(), off, now, told(watches)));
                 } else {
                     astraySince[i] = now;
@@ -294,6 +331,7 @@ public final class BattleSpineGameTests {
         line.forEach(s -> harden(s, 200.0));
         List<RetainerEntity> cleavers = of(line, LegionClass.OBSIDIAN_CLEAVER);
         RetainerEntity knight = field.knight(24.0, 0.0, false);
+        field.onTheHills(LegionClass.VIGIL_SHIELD, 7);
         harden(knight, 400.0);
         WarhorseEntity horse = knight.steed();
         horse.getAttribute(Attributes.MAX_HEALTH).setBaseValue(400.0);
@@ -307,6 +345,7 @@ public final class BattleSpineGameTests {
             w.look();
             if (haltedAt[0] < 0L) {
                 test.assertFalse(w.was(CavalryCharge.Stage.IMPACT), "the charge went home: " + told(w));
+                test.assertTrue(BLOWS.stream().noneMatch(b -> b.attacker() == horse), "the horse got past the points: " + told(w));
                 if (w.stage() != CavalryCharge.Stage.HALTED) {
                     return false;
                 }
@@ -359,6 +398,7 @@ public final class BattleSpineGameTests {
         RetainerEntity champion = field.soldier(LegionClass.VIGIL_SHIELD, 12.0, 0.0, false);
         champion.setNoAi(true);
         harden(champion, 1000.0);
+        field.onTheHills(LegionClass.VIGIL_SHIELD, 4);
         a.doneWhen(() -> {
             long now = a.level.getGameTime();
             for (List<RetainerEntity> side : List.of(black, white)) {

@@ -504,6 +504,9 @@ public class RetainerEntity extends PathfinderMob {
 
     /** Distance between the centers of two men at which its blow arrives with what it holds right now. */
     public double reach() {
+        if (weaponBeat().isSweep() && isPassenger() && !isBeatOver(level().getGameTime())) {
+            return CavalryCharge.SWEEP_REACH;
+        }
         return legionClass == LegionClass.LAMPBEARER_LANCER && isLanceSpent() ? LegionClass.VIGIL_SHIELD.reach() : legionClass.reach();
     }
 

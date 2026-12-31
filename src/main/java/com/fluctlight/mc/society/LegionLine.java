@@ -1,9 +1,15 @@
 package com.fluctlight.mc.society;
 
 import com.fluctlight.mc.core.legion.CavalryCharge;
+import com.fluctlight.mc.core.legion.CavalryOrbit;
+import com.fluctlight.mc.core.legion.CavalryPosture;
+import com.fluctlight.mc.core.legion.FocusChoice;
+import com.fluctlight.mc.core.legion.ForceBalance;
 import com.fluctlight.mc.core.legion.FormationDoctrine;
 import com.fluctlight.mc.core.legion.FormationLayout;
 import com.fluctlight.mc.core.legion.LegionClass;
+import com.fluctlight.mc.core.legion.NationId;
+import com.fluctlight.mc.core.legion.RingLayout;
 import com.fluctlight.mc.core.legion.VolleyDrill;
 import com.fluctlight.mc.core.social.HerdTactics;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
@@ -14,6 +20,11 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntToDoubleFunction;
+import java.util.function.ToDoubleFunction;
+
 /**
  * Where each soldier of one squad stands: the wall of shields across the way to the enemy, the halberds between and
  * behind them, the shooters behind those, the great blades on the wings, the riders beside each other, and the one beat
@@ -22,6 +33,10 @@ import net.minecraft.world.phys.Vec3;
  *
  * The line turns as a whole and never faster than its ends can walk. It goes toward an enemy on foot, and toward none on
  * a horse: those come by themselves.
+ *
+ * It also knows how many of them there are against how many, see {@link ForceBalance}. Black iron closes into a ring
+ * when it is the stronger side, and picks off whoever has strayed when it is the weaker one; for the white riders it
+ * keeps the circle on which they ride around the enemy, and the place at which all of them strike.
  */
 final class LegionLine {
     static final double STIRRUP = 1.9;
@@ -107,13 +122,26 @@ final class LegionLine {
 
         /** Nobody crosses the way of another on the way to its place. */
         void sortAlong(double rightX, double rightZ) {
+            sortBy(m -> m.getX() * rightX + m.getZ() * rightZ);
+        }
+
+        /** The same in a ring. Whoever stands near the first place is the first, a little to either side of it. */
+        void sortAround(double x, double z, double first) {
+            double before = first - Math.PI / Math.max(1, count);
+            sortBy(m -> {
+                double angle = (Math.atan2(m.getZ() - z, m.getX() - x) - before) % (2.0 * Math.PI);
+                return angle < 0.0 ? angle + 2.0 * Math.PI : angle;
+            });
+        }
+
+        private void sortBy(ToDoubleFunction<Mob> key) {
             for (int i = 1; i < count; i++) {
                 Mob m = who[i];
                 long h = heardAt[i];
                 boolean r = ready[i];
-                double at = m.getX() * rightX + m.getZ() * rightZ;
+                double at = key.applyAsDouble(m);
                 int j = i - 1;
-                while (j >= 0 && who[j].getX() * rightX + who[j].getZ() * rightZ > at) {
+                while (j >= 0 && key.applyAsDouble(who[j]) > at) {
                     who[j + 1] = who[j];
                     heardAt[j + 1] = heardAt[j];
                     ready[j + 1] = ready[j];
@@ -160,20 +188,33 @@ final class LegionLine {
         }
     }
 
-    private final FormationDoctrine doctrine = FormationDoctrine.DEFAULT;
+    private FormationDoctrine doctrine = FormationDoctrine.DEFAULT;
     private final Row shields = new Row();
     private final Row halberds = new Row();
     private final Row bolts = new Row();
     private final Row reserves = new Row();
     private final Row riders = new Row();
+    /** All who sit on a horse, whether they are in line for a charge or not. Nobody changes places here. */
+    private final Row troop = new Row();
     private long heardAt;
 
+    private ForceBalance balance = ForceBalance.EVEN;
+    private boolean black;
+    private long countAt = NEVER;
+    /** Everyone on the other side, as of the last count. Some of them may have fallen since. */
+    private final List<LivingEntity> foes = new ArrayList<>();
+    private LivingEntity focus;
+    private long focusAt = NEVER;
+
     private FormationLayout layout = new FormationLayout(doctrine.profile(), 0, 0, 0, 0, true);
+    private RingLayout ring = new RingLayout(doctrine.profile(), 0, 0, 0, 0);
+    /** Where the first place of the ring is. It does not turn with the enemy: it looks everywhere as it is. */
+    private double ringFrom;
     private boolean drawnUp;
     /** Whether shields stand in front, or only shooters. */
     private boolean walled;
     private long joinedAt = NEVER;
-    /** The middle of the front row. */
+    /** The middle of the front row, or of the ring. */
     private double x;
     private double z;
     private double faceX = 1.0;
@@ -204,6 +245,19 @@ final class LegionLine {
     private double headingZ;
     private long ridersDressAt;
     private long hornAt = NEVER;
+    /** Where the riders strike, all of them. */
+    private LivingEntity breach;
+    private long breachAt = NEVER;
+
+    // The circle on which they ride around the enemy
+    private double roundX;
+    private double roundZ;
+    private double roundRadius = 18.0;
+    private double roundAngle;
+    private int roundWay = 1;
+    private long roundAt = NEVER;
+    private long roundLookAt = NEVER;
+    private long roundTurnedAt = NEVER;
 
     LegionLine(long now) {
         heardAt = now;
@@ -219,6 +273,72 @@ final class LegionLine {
 
     FormationDoctrine.Profile profile() {
         return doctrine.profile();
+    }
+
+    // ---- How many against how many --------------------------------------------------------------------
+
+    ForceBalance balance() {
+        return balance;
+    }
+
+    /** How the riders of this squad go about it. Black iron has no drill for horses: they go for whoever everyone goes for. */
+    CavalryPosture posture() {
+        return black ? CavalryPosture.SPEARHEAD_FOCUS : CavalryPosture.of(balance);
+    }
+
+    /** Everyone on the other side as of the last count, the fallen included. */
+    List<LivingEntity> foes() {
+        return foes;
+    }
+
+    private void count(LegionConduct who, long now) {
+        if (now < countAt) {
+            return;
+        }
+        countAt = now + ForceBalance.COUNT_EVERY;
+        black = who.soldier.homeland() == NationId.ORDVARG;
+        double sumX = 0.0;
+        double sumZ = 0.0;
+        int n = 0;
+        for (Row row : new Row[]{shields, halberds, bolts, reserves, troop}) {
+            for (int i = 0; i < row.count; i++) {
+                sumX += row.who[i].getX();
+                sumZ += row.who[i].getZ();
+                n++;
+            }
+        }
+        int own = LegionField.of((ServerLevel) who.soldier.level())
+                .count(who, n == 0 ? who.soldier.getX() : sumX / n, n == 0 ? who.soldier.getZ() : sumZ / n, foes);
+        balance = ForceBalance.weigh(balance, own, foes.size());
+    }
+
+    private static final long FOCUS_EVERY = 10L;
+
+    /** The one enemy everybody deals with first, while the squad is the weaker side; null if there is none for this soldier. */
+    LivingEntity focusFor(LegionConduct who, long now) {
+        if (doctrine != FormationDoctrine.DEFEAT_IN_DETAIL) {
+            focus = null;
+            return null;
+        }
+        if (now >= focusAt || focus != null && !focus.isAlive()) {
+            focusAt = now + FOCUS_EVERY;
+            focus = pickFocus();
+        }
+        return focus != null && who.isFoe(focus) && !who.hasRefused(focus, now) ? focus : null;
+    }
+
+    private LivingEntity pickFocus() {
+        List<LivingEntity> there = foes.stream().filter(f -> f.isAlive() && !f.isRemoved()).toList();
+        double[] fx = new double[there.size()];
+        double[] fz = new double[there.size()];
+        boolean[] running = new boolean[there.size()];
+        for (int i = 0; i < fx.length; i++) {
+            fx[i] = there.get(i).getX();
+            fz[i] = there.get(i).getZ();
+            running[i] = LegionArms.isRunning(there.get(i));
+        }
+        int best = FocusChoice.pick(fx, fz, running, fx.length, x, z, there.indexOf(focus));
+        return best < 0 ? null : there.get(best);
     }
 
     // ---- The rows -------------------------------------------------------------------------------------
@@ -247,6 +367,7 @@ final class LegionLine {
 
     private void report(Row row, LegionConduct who, boolean ready, LivingEntity enemy, Vec3 at, long now) {
         heardAt = now;
+        count(who, now);
         boolean changed = row.report(who.soldier, ready, now);
         if (changed) {
             joinedAt = now;
@@ -285,6 +406,28 @@ final class LegionLine {
         return shields.count > 0 && shields.count + halberds.count + bolts.count + reserves.count > 1;
     }
 
+    boolean isRing() {
+        return doctrine == FormationDoctrine.RING_FORMATION;
+    }
+
+    /** Where someone looks who stands in this place: where the line does, or away from the middle of the ring. */
+    double faceX(HerdTactics.Spot place) {
+        double d = Math.hypot(place.x - x, place.z - z);
+        return isRing() && d > 0.2 ? (place.x - x) / d : faceX;
+    }
+
+    double faceZ(HerdTactics.Spot place) {
+        double d = Math.hypot(place.x - x, place.z - z);
+        return isRing() && d > 0.2 ? (place.z - z) / d : faceZ;
+    }
+
+    /** The middle of the ring, where the banner belongs. False if there is no ring. */
+    boolean middle(HerdTactics.Spot out) {
+        out.x = x;
+        out.z = z;
+        return drawnUp && isRing();
+    }
+
     /** Where the line looks. */
     double faceX() {
         return faceX;
@@ -308,7 +451,16 @@ final class LegionLine {
             forgetFoes();
             return;
         }
+        FormationDoctrine wanted = black ? FormationDoctrine.against(balance, shields.count) : FormationDoctrine.DEFAULT;
+        if (wanted != doctrine) {
+            drawnUp &= !isRing() && wanted != FormationDoctrine.RING_FORMATION;
+            doctrine = wanted;
+        }
         layout = new FormationLayout(profile(), shields.count, halberds.count, bolts.count, reserves.count, opens());
+        if (isRing()) {
+            closeRing(who, now);
+            return;
+        }
         double meanX = front.meanX();
         double meanZ = front.meanZ();
         if (walled != (front == shields) || square(meanX - x) + square(meanZ - z) > SCATTERED * SCATTERED) {
@@ -322,7 +474,11 @@ final class LegionLine {
         LegionConduct rider = listen(who);
         dressAt = now + (rider == null ? REDRESS : REDRESS_IN_HASTE);
         WarhorseEntity steed = rider == null ? null : rider.soldier.steed();
-        turn(steed == null ? foesX / foesWeight : steed.getX(), steed == null ? foesZ / foesWeight : steed.getZ(), now);
+        if (steed != null) {
+            turn(steed.getX(), steed.getZ(), now);
+        } else if (doctrine != FormationDoctrine.DEFEAT_IN_DETAIL || !turnToTheMost(now)) {
+            turn(foesX / foesWeight, foesZ / foesWeight, now);
+        }
         advance(front, rider != null);
         forgetFoes();
         drawnUp = true;
@@ -332,6 +488,93 @@ final class LegionLine {
         reserves.sortAlong(rightX(), rightZ());
     }
 
+    /** The wall looks where most of them are; the one who has strayed is the business of the others. */
+    private boolean turnToTheMost(long now) {
+        double sumX = 0.0;
+        double sumZ = 0.0;
+        int n = 0;
+        for (LivingEntity foe : foes) {
+            if (foe.isAlive() && foe != focus) {
+                sumX += foe.getX();
+                sumZ += foe.getZ();
+                n++;
+            }
+        }
+        if (n > 0) {
+            turn(sumX / n, sumZ / n, now);
+        }
+        return n > 0;
+    }
+
+    /** Around the middle of all of them. It opens nowhere, stays where it is while there are horses, and walks as a whole. */
+    private void closeRing(LegionConduct who, long now) {
+        int n = shields.count + halberds.count + bolts.count + reserves.count;
+        double meanX = 0.0;
+        double meanZ = 0.0;
+        for (Row row : new Row[]{shields, halberds, bolts, reserves}) {
+            if (row.count > 0) {
+                meanX += row.meanX() * row.count / n;
+                meanZ += row.meanZ() * row.count / n;
+            }
+        }
+        walled = true;
+        double foeX = foesX / foesWeight;
+        double foeZ = foesZ / foesWeight;
+        if (!drawnUp || square(meanX - x) + square(meanZ - z) > SCATTERED * SCATTERED) {
+            x = meanX;
+            z = meanZ;
+            ringFrom = Math.atan2(foeZ - z, foeX - x);
+            drawnUp = false;
+        }
+        ring = new RingLayout(profile(), shields.count, halberds.count, bolts.count, reserves.count);
+        LegionConduct rider = listen(who);
+        dressAt = now + (rider == null ? REDRESS : REDRESS_IN_HASTE);
+        turnedAt = now;
+        double dx = (rider == null ? foeX : rider.soldier.getX()) - x;
+        double dz = (rider == null ? foeZ : rider.soldier.getZ()) - z;
+        double d = Math.sqrt(dx * dx + dz * dz);
+        if (d > 0.5) {
+            faceX = dx / d;
+            faceZ = dz / d;
+        }
+        if (drawnUp && rider == null && onFoot != Double.MAX_VALUE && isClosed()) {
+            dx = onFootX - x;
+            dz = onFootZ - z;
+            d = Math.sqrt(dx * dx + dz * dz);
+            double before = d - ring.shieldRadius();
+            double keep = bolts.count == 0 ? AT_ARMS : before > SHOOTING_LIMIT ? SHOOTING_DISTANCE : before;
+            double step = Math.min(MARCH, before - keep);
+            if (step > 0.3) {
+                x += dx / d * step;
+                z += dz / d * step;
+            }
+        }
+        forgetFoes();
+        drawnUp = true;
+        sortAround(shields, ring::shieldAngle);
+        sortAround(halberds, ring::halberdAngle);
+        sortAround(bolts, ring::shooterAngle);
+        sortAround(reserves, ring::reserveAngle);
+    }
+
+    private void sortAround(Row row, IntToDoubleFunction angle) {
+        if (row.count > 1) {
+            row.sortAround(x, z, ringFrom + angle.applyAsDouble(0));
+        }
+    }
+
+    /** The slowest one sets the pace here, too. */
+    private boolean isClosed() {
+        for (int i = 0; i < shields.count; i++) {
+            double angle = ringFrom + ring.shieldAngle(i);
+            if (square(shields.who[i].getX() - x - Math.cos(angle) * ring.shieldRadius())
+                    + square(shields.who[i].getZ() - z - Math.sin(angle) * ring.shieldRadius()) > 3.0 * 3.0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void forgetFoes() {
         foesX = foesZ = foesWeight = 0.0;
         onFoot = Double.MAX_VALUE;
@@ -339,6 +582,15 @@ final class LegionLine {
 
     /** Only tower shields make way for a volley. Bows shoot from beside the wall. */
     private boolean opens() {
+        return doctrine != FormationDoctrine.DEFEAT_IN_DETAIL && hasTowerShields();
+    }
+
+    /** Whether the shooters shoot in volleys, on the knock of the shields. In a ring, or after one who has strayed, everyone shoots when it can. */
+    boolean isVolleyDrill() {
+        return !isRing() && doctrine != FormationDoctrine.DEFEAT_IN_DETAIL;
+    }
+
+    private boolean hasTowerShields() {
         return shields.count == 0 || shields.who[0] instanceof RetainerEntity first && first.legionClass() == LegionClass.OBSIDIAN_VANGUARD;
     }
 
@@ -365,7 +617,8 @@ final class LegionLine {
         double fz = Math.cos(yaw);
         double dx = x - steed.getX();
         double dz = z - steed.getZ();
-        return dx * fx + dz * fz > 0.0 && Math.abs(fx * dz - fz * dx) < layout.halfFront() + aside;
+        double half = isRing() ? ring.shieldRadius() : layout.halfFront();
+        return dx * fx + dz * fz > 0.0 && Math.abs(fx * dz - fz * dx) < half + aside;
     }
 
     /** All of them at once, around the middle of the formation, and no faster than its ends can follow. */
@@ -405,7 +658,8 @@ final class LegionLine {
             x += faceX * ahead;
             z += faceZ * ahead;
         } else if (drawnUp && !charged && dx * faceX + dz * faceZ > 0.0 && isDressed(front)) {
-            double keep = bolts.count == 0 ? AT_ARMS : distance > SHOOTING_LIMIT ? SHOOTING_DISTANCE : distance;
+            // The weaker side lets them come, as long as it can shoot from here or has nobody who could
+            double keep = bolts.count == 0 ? balance == ForceBalance.DISADVANTAGE ? distance : AT_ARMS : distance > SHOOTING_LIMIT ? SHOOTING_DISTANCE : distance;
             double step = Math.min(MARCH, distance - keep);
             if (step > 0.3) {
                 x += dx / distance * step;
@@ -439,27 +693,43 @@ final class LegionLine {
         return true;
     }
 
+    private boolean around(double radius, double angle, HerdTactics.Spot out) {
+        out.x = x + Math.cos(ringFrom + angle) * radius;
+        out.z = z + Math.sin(ringFrom + angle) * radius;
+        return true;
+    }
+
     /** @return false if it has no place in the wall */
     boolean shieldPlace(Mob mob, HerdTactics.Spot out) {
         int i = shields.indexOf(mob);
-        return isPlaced(i, layout.shields()) && place(layout.shieldSide(i), 0.0, out);
+        return isPlaced(i, layout.shields()) && isRing() ? around(ring.shieldRadius(), ring.shieldAngle(i), out)
+                : isPlaced(i, layout.shields()) && place(layout.shieldSide(i), 0.0, out);
     }
 
     /** @return false if there is no wall for it to stand behind */
     boolean halberdPlace(Mob mob, HerdTactics.Spot out) {
         int i = halberds.indexOf(mob);
-        return isPlaced(i, layout.halberds()) && shields.count > 0 && place(layout.halberdSide(i), profile().halberdRowOffset(), out);
+        return isPlaced(i, layout.halberds()) && isRing() ? around(ring.halberdRadius(), ring.halberdAngle(i), out)
+                : isPlaced(i, layout.halberds()) && shields.count > 0 && place(layout.halberdSide(i), profile().halberdRowOffset(), out);
     }
 
     boolean boltPlace(Mob mob, HerdTactics.Spot out) {
+        return boltPlace(mob, 0, out);
+    }
+
+    /** @param lean in a ring, half as many places to the side as this: from there it may see past the one in front of it */
+    boolean boltPlace(Mob mob, int lean, HerdTactics.Spot out) {
         int i = bolts.indexOf(mob);
-        return isPlaced(i, layout.shooters()) && place(layout.shooterSide(i), shields.count == 0 ? 0.0 : profile().shooterRowOffset(), out);
+        return isPlaced(i, layout.shooters()) && isRing()
+                ? around(ring.innerRadius(), ring.shooterAngle(i) + lean * Math.PI / Math.max(1, ring.posts()), out)
+                : isPlaced(i, layout.shooters()) && place(layout.shooterSide(i), shields.count == 0 ? 0.0 : profile().shooterRowOffset(), out);
     }
 
     /** @return false if there is no wall for it to stand beside */
     boolean reservePlace(Mob mob, HerdTactics.Spot out) {
         int i = reserves.indexOf(mob);
-        return isPlaced(i, layout.reserves()) && shields.count > 0 && place(layout.reserveSide(i), profile().halberdRowOffset(), out);
+        return isPlaced(i, layout.reserves()) && isRing() ? around(ring.innerRadius(), ring.reserveAngle(i), out)
+                : isPlaced(i, layout.reserves()) && shields.count > 0 && place(layout.reserveSide(i), profile().halberdRowOffset(), out);
     }
 
     /** Whoever came while nobody could change places waits for the next dressing. */
@@ -479,6 +749,19 @@ final class LegionLine {
     }
 
     // ---- Against horses -------------------------------------------------------------------------------
+
+    /**
+     * Whether someone in this place of a ring stands on the side from which the horse comes: all of those set their
+     * points against it, and the others keep the back free.
+     */
+    boolean isOnItsSide(HerdTactics.Spot place, WarhorseEntity steed) {
+        double dx = steed.getX() - x;
+        double dz = steed.getZ() - z;
+        double d = Math.max(1.0e-3, Math.sqrt(dx * dx + dz * dz));
+        return (faceX(place) * dx + faceZ(place) * dz) / d >= ITS_SIDE;
+    }
+
+    private static final double ITS_SIDE = Math.cos(Math.toRadians(110.0));
 
     /** Whether horses were on their way here when the line was last dressed. */
     boolean hearsHooves() {
@@ -508,7 +791,7 @@ final class LegionLine {
      * the horses are here stays shut.
      */
     boolean isDrillDue(long now) {
-        return profile().isVolleyDue(drillAge(now)) && drawnUp && bolts.count > 0 && now - joinedAt >= REDRESS
+        return isVolleyDrill() && profile().isVolleyDue(drillAge(now)) && drawnUp && bolts.count > 0 && now - joinedAt >= REDRESS
                 && !isHedgeUp(now) && !profile().bracesAt(hooves - CavalryCharge.TOP_SPEED * REDRESS_IN_HASTE)
                 && (bolts.isEveryoneReady() || readySince != NEVER && now - readySince > REDRESS);
     }
@@ -528,6 +811,114 @@ final class LegionLine {
     }
 
     // ---- The riders -----------------------------------------------------------------------------------
+
+    /** Everyone on a horse, in every tick in which it fights: also between two charges, and in the middle of one. */
+    void rideWith(LegionConduct who, long now) {
+        heardAt = now;
+        troop.report(who.soldier, true, now);
+        troop.dismissTheSilent(now);
+        count(who, now);
+    }
+
+    int troop() {
+        return troop.count;
+    }
+
+    int troopPlace(Mob mob) {
+        return Math.max(0, troop.indexOf(mob));
+    }
+
+    private static final long BREACH_STANDS = 100L;
+
+    /** Where the riders have agreed to strike. Null if that was a while ago, or there is nobody any more. */
+    LivingEntity breach(long now) {
+        return breach != null && breach.isAlive() && !breach.isRemoved() && now - breachAt <= BREACH_STANDS ? breach : null;
+    }
+
+    void agreeOn(LivingEntity where, long now) {
+        breach = where;
+        breachAt = now;
+    }
+
+    /** So close to each other enemies are one crowd, and are ridden around together. */
+    private static final double CROWD = 12.0;
+    private static final long LOOKS_ROUND = 10L;
+    private static final long TURNS_ABOUT_AGAIN = 40L;
+
+    /** Lets the circle go on, once a tick, and looks now and then whether it is still around the enemy. */
+    void rideRound(LivingEntity foe, long now) {
+        if (now >= roundLookAt) {
+            roundLookAt = now + LOOKS_ROUND;
+            double sumX = 0.0;
+            double sumZ = 0.0;
+            int n = 0;
+            for (LivingEntity f : foes) {
+                if (f.isAlive() && f.distanceToSqr(foe) <= CROWD * CROWD) {
+                    sumX += f.getX();
+                    sumZ += f.getZ();
+                    n++;
+                }
+            }
+            roundX = n == 0 ? foe.getX() : sumX / n;
+            roundZ = n == 0 ? foe.getZ() : sumZ / n;
+            double spread = 0.0;
+            for (LivingEntity f : foes) {
+                if (f.isAlive() && f.distanceToSqr(foe) <= CROWD * CROWD) {
+                    spread = Math.max(spread, Math.hypot(f.getX() - roundX, f.getZ() - roundZ));
+                }
+            }
+            roundRadius = CavalryOrbit.radius(posture(), spread);
+        }
+        if (now - roundAt > SILENT) {
+            roundAngle = troop.count == 0 ? 0.0 : Math.atan2(troop.meanZ() - roundZ, troop.meanX() - roundX);
+        } else if (now > roundAt) {
+            roundAngle = CavalryOrbit.wrap(roundAngle + roundWay * CavalryOrbit.turning(roundRadius) * (now - roundAt));
+        }
+        roundAt = now;
+        if (posture() == CavalryPosture.CLUSTER_SKIRMISH && bolts.count > 0) {
+            double from = CavalryOrbit.wrap(roundAngle - Math.atan2(bolts.meanZ() - roundZ, bolts.meanX() - roundX));
+            if (Math.abs(from) > CavalryOrbit.BESIDE_THE_BOWS) {
+                roundWay = from > 0.0 ? -1 : 1; // back to where the bows reach
+            }
+        }
+    }
+
+    /** Where this one rides now, on its way around. */
+    void rein(Mob mob, double fromX, double fromZ, CavalryOrbit.Rein out) {
+        double wanted = roundAngle + CavalryOrbit.offset(posture(), troopPlace(mob), troop.count, roundRadius);
+        CavalryOrbit.steer(fromX - roundX, fromZ - roundZ, roundRadius, wanted, roundWay, out);
+    }
+
+    /** Whether this one is about where it should be on its way around. False as long as nobody rides around anyone. */
+    boolean isRoundPlace(Mob mob, double fromX, double fromZ) {
+        double wanted = roundAngle + CavalryOrbit.offset(posture(), troopPlace(mob), troop.count, roundRadius);
+        return roundAt != NEVER && Math.abs(CavalryOrbit.wrap(wanted - Math.atan2(fromZ - roundZ, fromX - roundX))) <= ABOUT_THERE;
+    }
+
+    private static final double ABOUT_THERE = Math.toRadians(40.0);
+
+    /** The middle of the riders, when they last drew up. */
+    double startX() {
+        return startX;
+    }
+
+    double startZ() {
+        return startZ;
+    }
+
+    /** There is no way on: all of them the other way round. */
+    void turnAbout(long now) {
+        if (now - roundTurnedAt >= TURNS_ABOUT_AGAIN) {
+            roundTurnedAt = now;
+            roundWay = -roundWay;
+        }
+    }
+
+    /** How many places to the right of the middle this one rides in the line of the riders; may be half a one. */
+    double riderWing(Mob mob) {
+        int i = riders.indexOf(mob);
+        return i < 0 ? 0.0 : i - (riders.count - 1) / 2.0;
+    }
 
     void reportRider(Mob mob, boolean ready, double foeX, double foeZ, long now) {
         heardAt = now;

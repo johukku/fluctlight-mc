@@ -70,12 +70,28 @@ class WeaponBeatTest {
     @Test
     void lancesStrikeInPassing() {
         for (WeaponBeat beat : WeaponBeat.values()) {
-            assertEquals(beat == WeaponBeat.LANCE_THRUST || beat == WeaponBeat.LANCE_SWEEP, beat.isPassing(), beat.name());
+            assertEquals(beat == WeaponBeat.LANCE_THRUST || beat == WeaponBeat.LANCE_SWEEP_RIGHT || beat == WeaponBeat.LANCE_SWEEP_LEFT,
+                    beat.isPassing(), beat.name());
         }
         // Both are begun and over while the horse is still among them: a squad is some six blocks deep
-        int both = WeaponBeat.LANCE_THRUST.duration() + WeaponBeat.LANCE_SWEEP.firstHit() - WeaponBeat.LANCE_THRUST.firstHit();
+        int both = WeaponBeat.LANCE_THRUST.duration() + WeaponBeat.LANCE_SWEEP_RIGHT.firstHit() - WeaponBeat.LANCE_THRUST.firstHit();
         assertTrue(both * CavalryCharge.TOP_SPEED < 6.0, "through before the second blow lands: " + both);
-        assertTrue(WeaponBeat.LANCE_SWEEP.halfArc() > 90.0);
+    }
+
+    /** Two blows that differ in nothing but the side. */
+    @Test
+    void aSweepGoesToOneSideAndLastsAsLongAsSomeonePassesBy() {
+        for (WeaponBeat beat : WeaponBeat.values()) {
+            assertEquals(beat == WeaponBeat.LANCE_SWEEP_RIGHT ? 1 : beat == WeaponBeat.LANCE_SWEEP_LEFT ? -1 : 0, beat.side(), beat.name());
+            assertEquals(beat.side() != 0, beat.isSweep(), beat.name());
+        }
+        assertSame(WeaponBeat.LANCE_SWEEP_RIGHT, WeaponBeat.sweepTo(1));
+        assertSame(WeaponBeat.LANCE_SWEEP_RIGHT, WeaponBeat.sweepTo(0));
+        assertSame(WeaponBeat.LANCE_SWEEP_LEFT, WeaponBeat.sweepTo(-1));
+        assertArrayEquals(WeaponBeat.LANCE_SWEEP_RIGHT.hitTicks(), WeaponBeat.LANCE_SWEEP_LEFT.hitTicks());
+        assertEquals(WeaponBeat.LANCE_SWEEP_RIGHT.duration(), WeaponBeat.LANCE_SWEEP_LEFT.duration());
+        assertEquals(3, WeaponBeat.LANCE_SWEEP_RIGHT.hitTicks().length);
+        assertTrue(WeaponBeat.LANCE_SWEEP_RIGHT.halfArc() > 90.0 && WeaponBeat.LANCE_SWEEP_RIGHT.halfArc() < 180.0);
     }
 
     /** They are saved and sent: a number that has been given out stays. */
@@ -90,7 +106,8 @@ class WeaponBeatTest {
         assertSame(WeaponBeat.NONE, WeaponBeat.fromId(-1));
         WeaponBeat[] order = {WeaponBeat.NONE, WeaponBeat.LANCE_IMPACT, WeaponBeat.SWORD_DRAW, WeaponBeat.LONGSWORD_SLASH,
                 WeaponBeat.GLADIUS_STAB, WeaponBeat.HALBERD_THRUST, WeaponBeat.HALBERD_BRACE, WeaponBeat.CLEAVE,
-                WeaponBeat.SHIELD_TAP, WeaponBeat.CROSSBOW_SHOT, WeaponBeat.BOW_SHOT, WeaponBeat.LANCE_THRUST, WeaponBeat.LANCE_SWEEP};
+                WeaponBeat.SHIELD_TAP, WeaponBeat.CROSSBOW_SHOT, WeaponBeat.BOW_SHOT, WeaponBeat.LANCE_THRUST,
+                WeaponBeat.LANCE_SWEEP_RIGHT, WeaponBeat.LANCE_SWEEP_LEFT};
         assertEquals(order.length, WeaponBeat.values().length);
         for (int i = 0; i < order.length; i++) {
             assertEquals(i, order[i].id(), order[i].name());

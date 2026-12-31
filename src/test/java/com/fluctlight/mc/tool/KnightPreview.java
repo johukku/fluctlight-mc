@@ -24,6 +24,8 @@ import java.util.function.Consumer;
 /** The white lamps, in the poses in which players will meet them. */
 final class KnightPreview {
     private static final Map<String, LegionModel> MODELS = new HashMap<>();
+    /** High over the shoulder, down past the neck closely looked at, the end of it, and the way back. */
+    private static final float[] SWEEP = {2.1f, 3.0f, 3.3f, 3.6f, 4.0f, 5.0f, 8.4f, 9.2f, 10.1f, 11.0f, 11.5f};
 
     private KnightPreview() {
     }
@@ -94,7 +96,8 @@ final class KnightPreview {
         }));
         all.add(beats("beat_impact", lancer, true, new float[]{0.5f, 1.5f, 5.0f}, WeaponBeat.LANCE_IMPACT));
         all.add(passing("pass_thrust", new float[]{0.0f, 1.1f, 2.0f, 4.0f}, WeaponBeat.LANCE_THRUST));
-        all.add(passing("pass_sweep", new float[]{2.9f, 4.0f, 5.1f, 7.0f}, WeaponBeat.LANCE_SWEEP));
+        all.add(passing("pass_sweep_right", SWEEP, WeaponBeat.LANCE_SWEEP_RIGHT));
+        all.add(passing("pass_sweep_left", SWEEP, WeaponBeat.LANCE_SWEEP_LEFT));
         all.add(beats("beat_draw", lancer, true, new float[]{1.2f, 2.5f, 3.5f, 4.8f}, WeaponBeat.SWORD_DRAW));
         all.add(beats("beat_slash_saddle", lancer, true, new float[]{3.4f, 5.0f, 6.0f, 7.0f, 9.0f}, WeaponBeat.LONGSWORD_SLASH));
         all.add(beats("beat_slash", LegionClass.VIGIL_SHIELD, false, new float[]{3.4f, 5.0f, 6.0f, 7.0f, 9.0f, 15.0f}, WeaponBeat.LONGSWORD_SLASH));

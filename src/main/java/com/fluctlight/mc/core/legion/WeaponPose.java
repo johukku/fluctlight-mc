@@ -131,11 +131,19 @@ public final class WeaponPose {
                 k.add(new Key(hit + 2.2f, Ease.SWING).right(-1.02f, -0.10f, 0.08f, -0.24f).chest(0.27f, -0.36f, 0.0f).weapon(0.10f, -0.05f, 0.0f).body(0.6f, 2.1f).rest(0.0f));
                 k.add(new Key(end, Ease.SWING));
             }
-            case LANCE_SWEEP -> {
-                // Out to the side as far as the arm goes, and forward through everyone the horse runs past
-                k.add(new Key(hit - 1.1f, Ease.SWING).right(-0.55f, 0.75f, 0.55f, -0.65f).chest(-0.02f, 0.62f, 0.10f).weapon(-0.10f, 1.35f, 0.0f).body(0.2f, -0.4f).rest(0.0f));
-                k.add(new Key(hit + 1.1f, Ease.SWING).right(-0.95f, -0.25f, 0.12f, -0.30f).chest(0.20f, -0.46f, -0.06f).weapon(0.16f, -0.12f, 0.3f).body(0.6f, 1.8f).rest(0.0f));
-                k.add(new Key(hit + 2.8f, Ease.SWING).right(-0.90f, -0.28f, 0.12f, -0.38f).chest(0.18f, -0.44f, -0.05f).weapon(0.14f, -0.16f, 0.3f).body(0.6f, 1.6f).rest(0.0f));
+            case LANCE_SWEEP_RIGHT -> {
+                // Up across the body over the left shoulder, high above the horse's head, and slantwise down through the right
+                k.add(new Key(hit - 0.9f, Ease.SWING).right(-2.00f, -0.75f, 0.10f, -0.95f).chest(-0.08f, -0.55f, -0.06f).weapon(-1.30f, -0.60f, -0.3f).body(-0.4f, -0.8f).rest(0.0f));
+                k.add(new Key(hit + 1.9f, Ease.SWING).right(-0.75f, 0.85f, 0.55f, -0.22f).chest(0.22f, 0.70f, 0.10f).weapon(0.32f, 1.75f, 0.4f).body(1.0f, 1.2f).rest(0.0f));
+                k.add(new Key(hit + 3.6f, Ease.JOLT).right(-0.55f, 0.95f, 0.60f, -0.32f).chest(0.20f, 0.78f, 0.12f).weapon(0.42f, 2.10f, 0.45f).body(0.9f, 0.9f).rest(0.0f));
+                k.add(new Key(end, Ease.SWING));
+            }
+            case LANCE_SWEEP_LEFT -> {
+                // Up over the right shoulder, and slantwise down past the other side of the neck; back it goes the way it came, over the top
+                k.add(new Key(hit - 0.9f, Ease.SWING).right(-2.10f, 0.50f, 0.35f, -1.00f).chest(-0.10f, 0.60f, 0.06f).weapon(-1.30f, 0.60f, 0.3f).body(-0.4f, -0.8f).rest(0.0f));
+                k.add(new Key(hit + 1.9f, Ease.SWING).right(-0.95f, -1.05f, 0.05f, -0.22f).chest(0.22f, -0.78f, -0.08f).weapon(0.32f, -1.75f, -0.4f).body(1.0f, 1.2f).rest(0.0f));
+                k.add(new Key(hit + 3.4f, Ease.JOLT).right(-0.85f, -1.15f, 0.05f, -0.30f).chest(0.20f, -0.86f, -0.10f).weapon(0.42f, -2.05f, -0.45f).body(0.9f, 0.9f).rest(0.0f));
+                k.add(new Key(end - 1.9f, Ease.SWING).right(-1.30f, 0.20f, 0.28f, -0.80f).chest(0.05f, 0.12f, 0.0f).weapon(-1.02f, 0.50f, 0.1f).body(0.2f, 0.2f).rest(0.0f));
                 k.add(new Key(end, Ease.SWING));
             }
             case SWORD_DRAW -> {
