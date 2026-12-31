@@ -3,11 +3,14 @@ package com.fluctlight.mc.client.legion;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.NationId;
+import com.fluctlight.mc.item.legion.FoldedBannerItem;
 import com.fluctlight.mc.registry.ModEntities;
 import com.fluctlight.mc.registry.ModItems;
+import net.minecraft.client.renderer.entity.VillagerRenderer;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -26,6 +29,7 @@ public final class LegionClientSetup {
             }
         }
         event.registerEntityRenderer(ModEntities.BATTLE_BANNER.get(), BattleBannerRenderer::new);
+        event.registerEntityRenderer(ModEntities.BANNER_STAND.get(), BannerStandRenderer::new);
         event.registerEntityRenderer(ModEntities.WHITE_WARHORSE.get(), WarhorseRenderer::new);
         event.registerEntityRenderer(ModEntities.REALM_BOLT.get(), RealmBoltRenderer::new);
     }
@@ -37,7 +41,15 @@ public final class LegionClientSetup {
             }
         }
         event.registerLayerDefinition(GreatBannerModel.LAYER, GreatBannerModel::createBodyLayer);
+        event.registerLayerDefinition(BannerStandModel.LAYER, BannerStandModel::createBodyLayer);
         event.registerLayerDefinition(WarhorseRenderer.LAYER, WarhorseModel::createBodyLayer);
+    }
+
+    /** One more layer over what villagers wear. The renderer stays the one of the game, or of whoever has replaced it. */
+    public static void addLayers(EntityRenderersEvent.AddLayers event) {
+        if (event.getRenderer(EntityType.VILLAGER) instanceof VillagerRenderer villagers) {
+            villagers.addLayer(new VillagerLiveryLayer(villagers));
+        }
     }
 
     /** The nations that have soldiers of this kind. */
@@ -50,6 +62,9 @@ public final class LegionClientSetup {
         registerBlocking(ModItems.VIGIL_SHIELD.get());
         registerBlocking(ModItems.OBSIDIAN_SHIELD.get());
         registerCrossbow(ModItems.SILENT_CROSSBOW.get());
+        // The folded cloth shows whose it was
+        ItemProperties.register(ModItems.FOLDED_BANNER.get(), ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "ordvarg"),
+                (stack, level, holder, seed) -> FoldedBannerItem.nationOf(stack) == NationId.ORDVARG ? 1.0f : 0.0f);
         // From the saddle the lance is held level and not over the shoulder
         ItemProperties.register(ModItems.LAMPBEARER_LANCE.get(), ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "mounted"),
                 (stack, level, holder, seed) -> holder != null && holder.isPassenger() ? 1.0f : 0.0f);

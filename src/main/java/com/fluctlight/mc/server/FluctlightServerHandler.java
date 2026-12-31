@@ -19,6 +19,7 @@ import com.fluctlight.mc.core.legion.TreatyLedger;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
 import com.fluctlight.mc.entity.legion.Stillness;
 import com.fluctlight.mc.entity.legion.WarhorseEntity;
+import com.fluctlight.mc.realm.RealmDirector;
 import com.fluctlight.mc.society.LegionConduct;
 import com.fluctlight.mc.society.RealmTreaties;
 import com.fluctlight.mc.society.Ecology;
@@ -232,6 +233,7 @@ public final class FluctlightServerHandler {
         ServerTickBudgets.clearAll();
         TierZeroGestureHooks.clearAll();
         SocietyDirector.clearAll();
+        RealmDirector.clearAll();
         TossedItem.clearAll();
         grids.clear();
         nextGridRebuild.clear();
@@ -252,6 +254,9 @@ public final class FluctlightServerHandler {
                 && mob.level() instanceof ServerLevel level
                 && player.connection != null && player.connection.hasChannel(FluctlightSyncPayload.TYPE)) {
             PacketDistributor.sendToPlayer(player, buildSync(level, mob, mob.getData(FluctlightAttachments.FLUCTLIGHT)));
+            if (mob instanceof Villager villager) {
+                RealmDirector.onSeen(villager, player);
+            }
         }
     }
 
@@ -290,6 +295,7 @@ public final class FluctlightServerHandler {
             mobs.remove(serverLevel.dimension());
             newcomers.removeIf(m -> m.level() == serverLevel);
             SocietyDirector.clearLevel(serverLevel.dimension());
+            RealmDirector.clearLevel(serverLevel.dimension());
             DeprivationBeaconTracker.clearLevel(serverLevel.dimension());
         }
     }
@@ -334,6 +340,7 @@ public final class FluctlightServerHandler {
                 vs.addHarmEligibility(aid.getMostSignificantBits(), aid.getLeastSignificantBits(), base, 0.90f);
                 Cortex.of(mobVictim).onHurt(livingAttacker, level.getGameTime());
                 SocietyDirector.of(level).onHurt(mobVictim, livingAttacker, dmgNorm, level.getGameTime());
+                RealmDirector.onHurt(level, mobVictim, livingAttacker);
             }
             if (mobVictim instanceof Wolf wolf) {
                 WolfCompanionDirector.onWolfDamaged(level, wolf, attacker, damage);
@@ -442,6 +449,7 @@ public final class FluctlightServerHandler {
         }
         LivingEntity killer = event.getSource().getEntity() instanceof LivingEntity living ? living : null;
         SocietyDirector.of(level).onDeath(event.getEntity(), killer, level.getGameTime());
+        RealmDirector.onDeath(level, event.getEntity(), killer);
     }
 
     /** Before the entities tick, so that their AI and the Post handler below share one budget window. */
@@ -534,6 +542,7 @@ public final class FluctlightServerHandler {
         if (level.players().isEmpty()) {
             mobs.remove(level.dimension());
             nextGridRebuild.remove(level.dimension()); // look again as soon as someone is back
+            RealmDirector.rest(level);
             return;
         }
         long gameTime = level.getGameTime();
@@ -559,6 +568,7 @@ public final class FluctlightServerHandler {
         SocietyDirector society = SocietyDirector.of(level);
         society.useGrid(grid);
         society.tick(gameTime);
+        RealmDirector.tick(level, gameTime);
 
         for (Mob mob : mobs.get(level.dimension())) {
             if (!mob.isAlive() || mob.isRemoved() || !mob.isAddedToLevel() || mob.level() != level || Stillness.holds(mob)) {

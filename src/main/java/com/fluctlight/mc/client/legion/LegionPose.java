@@ -44,6 +44,8 @@ public final class LegionPose {
     /** Null hangs straight down, or streams as {@link #haste} says: good enough from far away. */
     public CloakChain cloak;
     public float partialTick = 1.0f;
+    /** The yarn of the village that mended its cloak, as RGB; 0 if none has. */
+    public int hemStitch;
     /** Whose great banner is in these hands, NONE for nobody's. It takes both, and no weapon is seen beside it. */
     public NationId banner = NationId.NONE;
     /** Degrees from upright while it is being raised. */

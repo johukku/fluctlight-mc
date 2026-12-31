@@ -22,7 +22,8 @@ import java.io.InputStream;
 /**
  * What a soldier's life adds to its body, painted on the same places as the body itself: seams of gold or copper where
  * it was broken and mended ({@code _filigree}), mud and ash from the ground up ({@code _mud}), and whatever shines by
- * itself ({@code _glow}). A class without one of these pictures goes without it.
+ * itself ({@code _glow}). A class without one of these pictures goes without it. One thing is no picture: the stitch at
+ * the hem, in the color of a village.
  */
 final class LegionLayers extends RenderLayer<RetainerEntity, LegionModel> {
     /** Levels of mending; the seams of each are drawn with their own alpha, 85 apart, the first ones opaque. */
@@ -82,6 +83,9 @@ final class LegionLayers extends RenderLayer<RetainerEntity, LegionModel> {
             int mended = Math.min(LEVELS, soldier.stigmaFiligree());
             if (seams != null && mended > 0) {
                 model.renderToBuffer(poses, buffers.getBuffer(RenderType.entityCutoutNoCull(seams[mended - 1])), light, hurt, -1);
+            }
+            if (soldier.hemStitchColor() != 0) {
+                model.renderHem(poses, buffers.getBuffer(RenderType.entityCutoutNoCull(HemStitch.YARN)), light, hurt, soldier.hemStitchColor());
             }
             float dirt = soldier.mudLevel();
             if (mud != null && dirt > 0.02f) {

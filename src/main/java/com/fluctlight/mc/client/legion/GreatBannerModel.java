@@ -193,6 +193,28 @@ public final class GreatBannerModel {
         }
     }
 
+    static ResourceLocation textureOf(NationId nation) {
+        return nation == NationId.ORDVARG ? BLACK : WHITE;
+    }
+
+    /** Only what hangs from a rope, with the middle of the bar at the origin: for a mast that has a pole of its own. */
+    public void renderCloth(PoseStack poses, VertexConsumer buffer, int light, int color) {
+        boolean[] shown = {lamp.visible, gate.visible};
+        ModelPart[] carried = {root.getChild("pole"), root.getChild("shoe"), root.getChild("clamp"), lamp, gate};
+        for (ModelPart part : carried) {
+            part.visible = false;
+        }
+        poses.pushPose();
+        poses.translate(0.0f, BAR / 16.0f, 0.0f);
+        render(poses, buffer, light, color);
+        poses.popPose();
+        for (ModelPart part : carried) {
+            part.visible = true;
+        }
+        lamp.visible = shown[0];
+        gate.visible = shown[1];
+    }
+
     public void render(PoseStack poses, VertexConsumer buffer, int light, int color) {
         root.render(poses, buffer, light, OverlayTexture.NO_OVERLAY, color);
     }

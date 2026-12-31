@@ -4,6 +4,7 @@ import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.entity.TossedItem;
+import com.fluctlight.mc.entity.legion.BannerStandEntity;
 import com.fluctlight.mc.entity.legion.BattleBannerEntity;
 import com.fluctlight.mc.entity.legion.RealmBolt;
 import com.fluctlight.mc.entity.legion.RetainerEntity;
@@ -49,6 +50,11 @@ public final class ModEntities {
     public static final DeferredHolder<EntityType<?>, EntityType<BattleBannerEntity>> BATTLE_BANNER = ENTITY_TYPES.register("battle_banner",
             () -> EntityType.Builder.<BattleBannerEntity>of(BattleBannerEntity::new, MobCategory.MISC)
                     .sized(0.8f, 0.8f).fireImmune().clientTrackingRange(10).updateInterval(4).build("battle_banner"));
+
+    /** The mast of a village: no block, and only one for each. */
+    public static final DeferredHolder<EntityType<?>, EntityType<BannerStandEntity>> BANNER_STAND = ENTITY_TYPES.register("banner_stand",
+            () -> EntityType.Builder.<BannerStandEntity>of(BannerStandEntity::new, MobCategory.MISC)
+                    .sized(0.5f, 2.6f).fireImmune().clientTrackingRange(12).updateInterval(20).build("banner_stand"));
 
     private static DeferredHolder<EntityType<?>, EntityType<RetainerEntity>> retainer(LegionClass c) {
         return retainer(c, c.nation());

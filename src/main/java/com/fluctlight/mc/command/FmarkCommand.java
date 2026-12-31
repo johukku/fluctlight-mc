@@ -39,7 +39,7 @@ import java.util.Locale;
 /**
  * {@code /fmark}: for those who direct a battle, and for anyone who wants to know why a soldier did what it did.
  * It draws up lines, holds them still for a picture and lets a banner fall. It gives no orders: once they stand there,
- * what happens is up to the soldiers.
+ * what happens is up to the soldiers. Villages and nations are in {@link RealmCommand}.
  */
 public final class FmarkCommand {
     private static final String KEY = "commands.flickermark.fmark.";
@@ -75,10 +75,12 @@ public final class FmarkCommand {
                         .then(Commands.literal("fall").executes(c -> letBannerFall(c.getSource()))))
                 .then(Commands.literal("trace")
                         .then(Commands.argument("target", EntityArgument.entity())
-                                .executes(c -> trace(c.getSource(), EntityArgument.getEntity(c, "target"))))));
+                                .executes(c -> trace(c.getSource(), EntityArgument.getEntity(c, "target")))))
+                .then(RealmCommand.nation())
+                .then(RealmCommand.village()));
     }
 
-    private static boolean isDirector(CommandSourceStack source) {
+    static boolean isDirector(CommandSourceStack source) {
         return source.hasPermission(DIRECTOR);
     }
 

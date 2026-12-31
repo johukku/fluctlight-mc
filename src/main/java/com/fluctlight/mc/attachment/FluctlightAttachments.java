@@ -23,17 +23,28 @@ import java.util.function.Supplier;
 public final class FluctlightAttachments {
     public static final int SCHEMA_VERSION = 4;
 
+    private static final FluctlightStateSerializer SERIALIZER = new FluctlightStateSerializer();
+
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, FluctlightMod.MOD_ID);
 
     public static final Supplier<AttachmentType<FluctlightState>> FLUCTLIGHT =
             ATTACHMENT_TYPES.register("fluctlight_state", () ->
                     AttachmentType.builder(FluctlightState::new)
-                            .serialize(new FluctlightStateSerializer())
+                            .serialize(SERIALIZER)
                             .build()
             );
 
     private FluctlightAttachments() {
+    }
+
+    /** For a heart that no single body has, written the same way as all others. */
+    public static CompoundTag writeHeart(FluctlightState heart, HolderLookup.Provider provider) {
+        return SERIALIZER.write(heart, provider);
+    }
+
+    public static FluctlightState readHeart(CompoundTag tag, HolderLookup.Provider provider) {
+        return SERIALIZER.read(null, tag, provider);
     }
 
     private static final class FluctlightStateSerializer implements IAttachmentSerializer<CompoundTag, FluctlightState> {

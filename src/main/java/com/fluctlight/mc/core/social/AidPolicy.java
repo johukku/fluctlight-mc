@@ -51,6 +51,9 @@ public final class AidPolicy {
     private static final float PLAYER_LAMBDA = 0.20f;
     private static final float VILLAGER_HURT = 0.70f;
     private static final float VILLAGER_LAMBDA = 0.15f;
+    /** Soldiers are tended like neighbours, once somebody knows them or they serve under the banner of the village. */
+    public static final float SOLDIER_HURT = VILLAGER_HURT;
+    public static final float SOLDIER_LAMBDA = VILLAGER_LAMBDA;
 
     private AidPolicy() {
     }
