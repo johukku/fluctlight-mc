@@ -9,8 +9,9 @@ import java.util.List;
  * @param parts  in the order of work
  * @param routes ways through it
  * @param vows   what has to be true of it once it stands
+ * @param fixtures what is set up inside once the stone is there
  */
-public record ArchBlueprint(String name, ArchStyle style, Box bounds, Site site, List<Part> parts, RouteGraph routes, Vows vows) {
+public record ArchBlueprint(String name, ArchStyle style, Box bounds, Site site, List<Part> parts, RouteGraph routes, Vows vows, List<Fixture> fixtures) {
     /** Looking from the outside in: a south side is seen by somebody who stands in the south. */
     public enum Side {
         NORTH, EAST, SOUTH, WEST

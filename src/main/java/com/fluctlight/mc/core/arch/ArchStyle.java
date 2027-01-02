@@ -5,7 +5,9 @@ public enum ArchStyle {
     /** White: level, round, open. */
     CANDELIS,
     /** Black: upright, angular, closed. */
-    ORDVARG;
+    ORDVARG,
+    /** Nobody's: timber, lime and whatever the two others have left lying about. */
+    FRONTIER;
 
     private static final ArchStyle[] ALL = values();
 

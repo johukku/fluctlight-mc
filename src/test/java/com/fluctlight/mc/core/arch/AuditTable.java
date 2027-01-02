@@ -18,6 +18,9 @@ public final class AuditTable {
                 ArchGrid grid = ArchGrid.build(plan);
                 System.out.println(grid.count() + " blocks in " + (System.nanoTime() - t) / 1_000_000 + " ms");
                 System.out.println(ArchAudit.audit(plan, grid));
+                if (!plan.fixtures().isEmpty()) {
+                    System.out.println(FixtureAudit.audit(plan, grid));
+                }
             }
         }
     }

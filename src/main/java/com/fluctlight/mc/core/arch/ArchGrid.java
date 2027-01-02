@@ -89,7 +89,7 @@ public final class ArchGrid implements Voxels {
             case LIQUID -> Body.WATER;
             case THIN -> Body.THIN;
             default -> switch (Cell.shape(cell)) {
-                case FULL, SLAB_TOP, EAVE_NORTH, EAVE_EAST, EAVE_SOUTH, EAVE_WEST -> Body.FULL;
+                case FULL, AXIS_X, AXIS_Y, AXIS_Z, SLAB_TOP, EAVE_NORTH, EAVE_EAST, EAVE_SOUTH, EAVE_WEST -> Body.FULL;
                 case THIN_X, THIN_Z -> Body.THIN;
                 default -> Body.STEP;
             };
@@ -99,7 +99,7 @@ public final class ArchGrid implements Voxels {
     @Override
     public int stone(int x, int y, int z) {
         int cell = cell(x, y, z);
-        return Cell.isVoid(cell) ? 0 : Cell.role(cell).ordinal() * 2 + Cell.style(cell).ordinal() + 1;
+        return Cell.isVoid(cell) ? 0 : Cell.role(cell).ordinal() * 4 + Cell.style(cell).ordinal() + 1;
     }
 
     @Override

@@ -2,6 +2,8 @@ package com.fluctlight.mc.tool;
 
 import com.fluctlight.mc.core.arch.ArchBlueprint;
 import com.fluctlight.mc.core.arch.ArchGrid;
+import com.fluctlight.mc.core.arch.Fixture;
+import com.fluctlight.mc.world.arch.FixtureTable;
 import com.fluctlight.mc.core.arch.Box;
 import com.fluctlight.mc.core.arch.Site;
 import com.fluctlight.mc.core.arch.VoxelRay;
@@ -121,7 +123,7 @@ public final class ArchPreview {
         File folder = new File("build/preview/arch");
         folder.mkdirs();
         Shots shots = new Shots(folder, args);
-        for (ArchBlueprint plan : MonumentalKit.all()) {
+        for (ArchBlueprint plan : plans()) {
             if (shots.wants(plan.name())) {
                 shots.of(plan);
             }
@@ -132,6 +134,10 @@ public final class ArchPreview {
         if (!UNKNOWN.isEmpty()) {
             System.out.println("No colour for " + UNKNOWN);
         }
+    }
+
+    private static List<ArchBlueprint> plans() {
+        return new ArrayList<>(MonumentalKit.all());
     }
 
     private record Shots(File folder, String[] only) {
@@ -194,9 +200,17 @@ public final class ArchPreview {
         Site site = plan.site();
         boolean gate = plan.name().endsWith("GrandGate");
         Map<Integer, String> names = new ConcurrentHashMap<>();
+        Map<Long, String> set = new HashMap<>();
+        for (Fixture f : plan.fixtures()) {
+            FixtureTable.of(f).forEach(p -> set.put(key(f.x() + p.dx(), f.y() + p.dy(), f.z() + p.dz()), p.state()));
+        }
         return new World() {
             @Override
             public String at(int x, int y, int z) {
+                String fixture = set.get(key(x, y, z));
+                if (fixture != null) {
+                    return fixture;
+                }
                 int cell = grid.cell(x, y, z);
                 if (cell != 0) {
                     String name = names.computeIfAbsent(cell, StoneTable::state);
@@ -316,7 +330,7 @@ public final class ArchPreview {
 
     private static boolean glows(String block) {
         return block.endsWith("froglight") || block.equals("shroomlight") || block.equals("glowstone") || block.endsWith("lantern") || block.equals("soul_fire")
-                || block.equals("sea_lantern");
+                || block.equals("sea_lantern") || block.equals("magma_block") || block.equals("wall_torch") || block.equals("campfire") || block.contains("candle");
     }
 
     /** As in the game: fifteen at the lamp, one less for every block. */
@@ -557,14 +571,30 @@ public final class ArchPreview {
 
     /** The texture of the game, and its mean after it. */
     private static int[] load(String block) {
-        String b = block.replace("waxed_", "");
+        if (block.indexOf(':') > 0) {
+            return read("/assets/" + block.replace(":", "/textures/block/") + ".png", block);
+        }
+        String b = block.replace("waxed_", "").replaceAll("_pane$", "");
         String root = b.replaceAll("_(slab|stairs|wall|fence|fence_gate|pane)$", "");
         for (String name : new String[]{b, b + "_side", b + "_top", root, root + "s", root + "_side", root + "_planks", b.replace("smooth_quartz", "quartz_block_bottom"),
                 root.replace("smooth_quartz", "quartz_block_bottom"), root.replace("quartz", "quartz_block_side"), b.replace("smooth_sandstone", "sandstone_top"),
-                b.replace("water_cauldron", "cauldron_side"), b.replace("soul_fire", "soul_fire_0")}) {
-            try (InputStream in = ArchPreview.class.getResourceAsStream("/assets/minecraft/textures/block/" + name + ".png")) {
+                b.replace("water_cauldron", "cauldron_side"), b.replace("soul_fire", "soul_fire_0"),
+                b.replace("magma_block", "magma"), b.replace("_carpet", "_wool"), b.replace("_bed", "_wool"), b.replace("_wood", "_log"), root.replaceAll("_wall_banner$", "_wool"),
+                b + "_lit", b.replace("wall_torch", "torch"), b + "_front", b + "_side1", b + "_base", b.replace("campfire", "campfire_fire"), b.replace("chipped_anvil", "anvil"),
+                b.replace("carved_pumpkin", "pumpkin_side"), b.replaceAll("_trapdoor$", "_planks"), b.replaceAll("_door$", "_planks"), b.replace("short_grass", "short_grass"),
+                b.replace("wheat", "wheat_stage7"), b.replaceAll("^potted_", ""), b.replace("decorated_pot", "terracotta"), b.replace("bell", "gold_block")}) {
+            int[] found = read("/assets/minecraft/textures/block/" + name + ".png", name);
+            if (found != MISSING) {
+                return found;
+            }
+        }
+        return MISSING;
+    }
+
+    private static int[] read(String path, String name) {
+            try (InputStream in = ArchPreview.class.getResourceAsStream(path)) {
                 if (in == null) {
-                    continue;
+                    return MISSING;
                 }
                 BufferedImage image = ImageIO.read(in);
                 int[] out = new int[257];
@@ -593,8 +623,6 @@ public final class ArchPreview {
             } catch (IOException e) {
                 throw new IllegalStateException(name, e);
             }
-        }
-        return MISSING;
     }
 
     private static int[] tinted(int[] t) {
@@ -718,6 +746,46 @@ public final class ArchPreview {
         if (b.equals("lantern") || b.equals("soul_lantern")) {
             return new double[][]{{0.3, 0, 0.3, 0.7, 0.55, 0.7}, {0.46, 0.55, 0.46, 0.54, 1, 0.54}};
         }
+        if (b.endsWith("carpet")) {
+            return new double[][]{{0, 0, 0, 1, 0.07, 1}};
+        }
+        if (b.endsWith("_bed")) {
+            return new double[][]{{0, 0.19, 0, 1, 0.56, 1}};
+        }
+        if (b.endsWith("candle")) {
+            return state.contains("candles=1") ? new double[][]{{0.44, 0, 0.44, 0.56, 0.45, 0.56}}
+                    : new double[][]{{0.28, 0, 0.3, 0.4, 0.42, 0.42}, {0.58, 0, 0.26, 0.7, 0.36, 0.38}, {0.3, 0, 0.6, 0.42, 0.3, 0.72}, {0.56, 0, 0.58, 0.68, 0.5, 0.7}};
+        }
+        if (b.equals("chain")) {
+            return new double[][]{{0.44, 0, 0.44, 0.56, 1, 0.56}};
+        }
+        if (b.endsWith("trapdoor")) {
+            return state.contains("open=true") ? against(state, 0.19, 0, 1) : state.contains("half=top") ? new double[][]{{0, 0.81, 0, 1, 1, 1}} : new double[][]{{0, 0, 0, 1, 0.19, 1}};
+        }
+        if (b.equals("ladder") || b.endsWith("_wall_banner")) {
+            return against(state, 0.1, 0, 1);
+        }
+        if (b.equals("tripwire_hook") || b.equals("lever")) {
+            return new double[][]{{0.4, 0.3, 0.4, 0.6, 0.7, 0.6}};
+        }
+        if (b.endsWith("_door")) {
+            return new double[][]{{0, 0, 0.42, 1, 1, 0.58}};
+        }
+        if (b.startsWith("potted_")) {
+            return new double[][]{{0.3, 0, 0.3, 0.7, 0.38, 0.7}, {0.4, 0.38, 0.4, 0.6, 0.9, 0.6}};
+        }
+        if (b.equals("lectern") || b.equals("grindstone") || b.endsWith("anvil") || b.equals("bell") || b.equals("decorated_pot")) {
+            return new double[][]{{0.15, 0, 0.15, 0.85, 0.9, 0.85}};
+        }
+        if (b.equals("stonecutter") || b.equals("campfire") || b.equals("cake")) {
+            return new double[][]{{0.03, 0, 0.03, 0.97, b.equals("campfire") ? 0.4 : 0.55, 0.97}};
+        }
+        if (b.equals("wall_torch")) {
+            return new double[][]{{0.43, 0.2, 0.43, 0.57, 0.85, 0.57}};
+        }
+        if (b.equals("cornflower") || b.equals("poppy") || b.equals("dandelion") || b.equals("oxeye_daisy") || b.equals("short_grass") || b.equals("wheat") || b.equals("cobweb")) {
+            return new double[][]{{0.35, 0, 0.35, 0.65, 0.6, 0.65}};
+        }
         if (b.endsWith("_rod")) {
             return new double[][]{{0.42, 0, 0.42, 0.58, 1, 0.58}};
         }
@@ -755,6 +823,12 @@ public final class ArchPreview {
             return out.toArray(double[][]::new);
         }
         return CUBE;
+    }
+
+    /** A thin board on the wall behind it. */
+    private static double[][] against(String state, double thick, double y0, double y1) {
+        return new double[][]{state.contains("facing=east") ? new double[]{0, y0, 0, thick, y1, 1} : state.contains("facing=west") ? new double[]{1 - thick, y0, 0, 1, y1, 1}
+                : state.contains("facing=south") ? new double[]{0, y0, 0, 1, y1, thick} : new double[]{0, y0, 1 - thick, 1, y1, 1}};
     }
 
     private static boolean held(String state, String side) {

@@ -17,7 +17,11 @@ public enum BlockShape {
     /** Something thin that runs from west to east. */
     THIN_X,
     /** The same from north to south. */
-    THIN_Z;
+    THIN_Z,
+    /** A whole block with a grain: beams from west to east, upright, and from north to south. */
+    AXIS_X,
+    AXIS_Y,
+    AXIS_Z;
 
     private static final BlockShape[] ALL = values();
 
@@ -54,6 +58,9 @@ public enum BlockShape {
     BlockShape turned(Frame frame) {
         if (this == THIN_X || this == THIN_Z) {
             return frame.swapsAxes() ? this == THIN_X ? THIN_Z : THIN_X : this;
+        }
+        if (this == AXIS_X || this == AXIS_Z) {
+            return frame.swapsAxes() ? this == AXIS_X ? AXIS_Z : AXIS_X : this;
         }
         if (!isStair() && !isEave()) {
             return this;
