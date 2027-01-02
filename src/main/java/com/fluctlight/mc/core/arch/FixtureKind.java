@@ -53,6 +53,13 @@ public enum FixtureKind {
     PUMPKIN_HEAD(On.ANY, 6, true),
     HAY(On.FLOOR, 6, true),
     DARK_IRON(On.ANY, 6, true),
+    /** A shield as tall as a man's chest, or a plate of armour, leaning on something. */
+    PLATE(On.WALL, 6, false),
+    /** A bolt as long as a lance, lying; its point is where it looks. */
+    BOLT(On.ANY, 14, false),
+    /** Shafts stacked lengthwise: one sees their ends from where they look. */
+    TIMBER(On.FLOOR, 6, true),
+    TULIP_POT(On.FLOOR, 20, false),
     // ---- Light
     CANDLE(On.FLOOR, 8, false),
     /** Four on one block. */
@@ -78,6 +85,17 @@ public enum FixtureKind {
     FLOWER(On.FLOOR, 4, false),
     TALL_GRASS(On.FLOOR, 4, false),
     WHEAT(On.FLOOR, 8, false),
+    /** Green and in flower, in a box under a window. */
+    FLOWER_BOX(On.WALL, 6, true),
+    /** A fence that runs to the left and to the right of where it looks. */
+    RAIL(On.FLOOR, 24, true),
+    /** A line from left to right of where it looks, for washing or for lamps. */
+    ROPE(On.ANY, 8, false),
+    TRUNK(On.ANY, 6, true),
+    BLOSSOM(On.ANY, 6, true),
+    /** One of the swords nobody came back for. */
+    OLD_BLADE(On.WALL, 12, false),
+    MILLSTONE(On.FLOOR, 6, true),
     /** Two blocks tall. */
     DOOR(On.FLOOR, 24, false),
     BELL(On.FLOOR, 24, true),

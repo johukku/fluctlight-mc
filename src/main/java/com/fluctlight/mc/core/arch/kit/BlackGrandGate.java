@@ -17,13 +17,14 @@ import com.fluctlight.mc.core.arch.Solid;
 import com.fluctlight.mc.core.arch.kit.Joinery.Plan;
 
 /**
- * The great gate of the black nation, 224 wide and 120 high. Whoever comes in passes a first portcullis between two
+ * The great gate of the black nation, 224 wide and 168 high. Whoever comes in passes a first portcullis between two
  * bastions, then a court without a roof with three rows of slits on either side and two bridges overhead, then a second
- * portcullis, and a third one at the end. Behind all that the keep goes up in three steps.
+ * portcullis, and a third one at the end. Behind all that the keep goes up in three steps to a furnace with three eyes
+ * and four chimneys, one of them cold.
  */
 public final class BlackGrandGate {
     public static final int WIDTH = 224;
-    public static final int HEIGHT = 120;
+    public static final int HEIGHT = 168;
     public static final int ROAD = 48;
 
     private static final int HALF = ROAD / 2;
@@ -43,7 +44,13 @@ public final class BlackGrandGate {
 
     private static final Step FIRST = new Step(96, 9, BACK, 64);
     private static final Step SECOND = new Step(76, 3, BACK + 7, 92);
-    private static final Step THIRD = new Step(52, -3, BACK + 14, 114);
+    private static final Step THIRD = new Step(52, -3, BACK + 14, 132);
+    private static final int PARAPET = 6;
+    /** A floor between the second terrace and the roof. */
+    private static final int LOFT = 115;
+
+    /** Foot of the three eyes. */
+    private static final int EYE = SECOND.walk + 4;
 
     private static final int BX = 62;
     private static final int BZ = 44;
@@ -58,6 +65,20 @@ public final class BlackGrandGate {
 
     public static ArchBlueprint draw() {
         Draft d = new Draft(ArchStyle.ORDVARG);
+        raise(d);
+        BlackCurtainWall.joint(d, WIDTH / 2, true);
+        BlackCurtainWall.joint(d, -WIDTH / 2, false);
+        d.front(new Front(true, 8, 80, -WIDTH / 2, WIDTH / 2, 0, 3, -HALF, HALF));
+        d.entry(0, 0, 93).entry(0, 0, -61);
+        return d.finish("BlackGrandGate", new Box(-WIDTH / 2, -4, -60, WIDTH / 2, HEIGHT, 92), Site.flat(0), Side.SOUTH,
+                new int[]{-WIDTH / 2, WIDTH / 2, 0, HEIGHT}, new Approach(0.0, 1.62, 200.0, 0.0, 0.0));
+    }
+
+    /**
+     * Everything that stands and lies there, and the ways through it; for whoever builds the gate into something larger.
+     * The long wall runs on at x = 112 on either side, from the places east/walk/far and east/gallery/far, and west/...
+     */
+    public static void raise(Draft d) {
         d.mass(new Box(-HALF, -4, -60, HALF, 0, 92), Masonry.of(BlockRole.PLINTH));
         for (int i = 0; i < 2; i++) {
             Draft half = (i == 0 ? d : d.mirror()).named(i == 0 ? "east" : "west");
@@ -68,7 +89,12 @@ public final class BlackGrandGate {
         for (int i = 0; i < 2; i++) {
             Draft half = (i == 0 ? d : d.mirror()).named(i == 0 ? "east" : "west");
             bastion(half.move(BX, 0, BZ).named("bastion"));
-            chimney(half.move(64, SECOND.walk, -24), i == 0);
+            BlackWork.horn(half.move(THIRD.half - 3, 0, THIRD.front - 3), THIRD.walk, 24, 3.4);
+            BlackWork.horn(half.move(SECOND.half - 3, 0, SECOND.front - 3), SECOND.walk, 22, 3.0);
+            chimney(half.move(10, THIRD.walk, -20), HEIGHT - THIRD.walk, true);
+            chimney(half.move(29, THIRD.walk, -20), HEIGHT - THIRD.walk - (i == 0 ? 0 : 7), i == 0);
+            BlackRooms.keep(half.named("keep"), i == 0);
+            BlackRooms.bastion(half.move(BX, 0, BZ).named("bastion"), i == 0);
         }
         bridges(d);
         road(d);
@@ -83,34 +109,35 @@ public final class BlackGrandGate {
                 half.way("bastion/row40", "/bridge" + b, Layer.PARAPET, 4, 4, false);
             }
         }
-        d.front(new Front(true, 8, 80, -WIDTH / 2, WIDTH / 2, 0, 3, -HALF, HALF));
-        d.entry(0, 0, 93).entry(0, 0, -61);
-        return d.finish("BlackGrandGate", new Box(-WIDTH / 2, -4, -60, WIDTH / 2, HEIGHT, 92), Site.flat(0), Side.SOUTH,
-                new int[]{-WIDTH / 2, WIDTH / 2, 0, HEIGHT}, new Approach(0.0, 1.62, 200.0, 0.0, 0.0));
     }
 
     // ---- The keep -------------------------------------------------------------------------------------
 
     private static void keep(Draft d) {
         int parapet = 5;
+        int seen = 0;
         for (Step s : new Step[]{FIRST, SECOND, THIRD}) {
-            int p = s == THIRD ? HEIGHT - THIRD.walk : parapet;
+            int p = s == THIRD ? PARAPET : parapet;
             d.mass(new Box(-s.half, -4, s.back, s.half, s.walk, s.front), Masonry.courses(0));
-            d.relief(BlackWork.rampart(-s.half, s.half, s.walk, p, 4, 24, false, 90 + s.half), s.front);
-            d.turn(2).relief(BlackWork.rampart(-s.half, s.half, s.walk, p, 4, 24, true, 91 + s.half), -s.back);
+            d.relief(BlackWork.rampart(-s.half, s.half, s.walk, p, 4, 24, false, 90 + s.half, seen), s.front);
+            d.turn(2).relief(BlackWork.rampart(-s.half, s.half, s.walk, p, 4, 24, true, 91 + s.half, seen), -s.back);
             for (int i = 0; i < 2; i++) {
                 Draft side = i == 0 ? d : d.mirror();
-                side.move(s.half, 0, 0).turn(3).relief(BlackWork.rampart(-s.front, -s.back, s.walk, p, 2, 24, false, 92 + s.half + i));
+                side.move(s.half, 0, 0).turn(3).relief(BlackWork.rampart(-s.front, -s.back, s.walk, p, 2, 24, false, 92 + s.half + i, seen));
             }
+            // The next step stands in this one; below the terrace there is nothing of it to be seen
+            seen = s.walk;
         }
         // The portal stands before the keep like a boulder, its top sloping back to the wall
         d.mass(new Box(-36, -4, 0, 36, 68, PORTAL), (x, y, z) -> Math.max(z - PORTAL, y - 48.0 - (PORTAL - z)), Masonry.courses(0));
-        d.relief(BlackWork.portal(ReliefSheet.masonry(-36, 36, 48), HALF, SPRING, CROWN, 4), PORTAL);
-        // Three tall slots in the highest step, lit from inside: whoever comes up the road sees them over the outer gate
+        d.relief(BlackWork.emberArch(BlackWork.portal(ReliefSheet.masonry(-36, 36, 48), HALF, SPRING, CROWN, 4), HALF, SPRING, CROWN, 4), PORTAL);
+        // The three eyes of the furnace: whoever comes up the road sees them over the outer gate
         for (int side = -1; side <= 1; side++) {
             int x = 12 * side;
-            d.carve(new Box(x - 1, SECOND.walk + 2, THIRD.front - 5, x + 1, THIRD.walk - 4, THIRD.front + 4), (px, py, pz) -> Math.abs(px - x) + py - THIRD.walk + 4.0);
-            d.fit(new Box(x - 1, SECOND.walk + 2, THIRD.front - 6, x + 1, THIRD.walk - 5, THIRD.front - 5), (px, py, pz) -> py % 3 == 1 ? d.cell(BlockRole.LAMP, BlockShape.FULL) : d.cell(BlockRole.ACCENT, BlockShape.FULL));
+            int top = EYE + 30;
+            d.carve(new Box(x - 2, EYE, THIRD.front - 4, x + 2, top, THIRD.front + 4), (px, py, pz) -> Math.abs(px - x) + py - top);
+            d.fit(new Box(x - 2, EYE, THIRD.front - 5, x + 2, top, THIRD.front - 4), (px, py, pz) -> Math.abs(px + 0.5 - x) + py + 0.5 > top ? -1
+                    : d.cell(py % 5 == 1 && (px == x || px == x - 1) ? BlockRole.LAMP : BlockRole.MOLTEN, BlockShape.FULL));
         }
         d.paint(new Box(-THIRD.half, THIRD.walk - 1, THIRD.back, THIRD.half, THIRD.walk, THIRD.front), BlockRole.WALKWAY);
         d.paint(new Box(-SECOND.half, SECOND.walk - 1, SECOND.back, SECOND.half, SECOND.walk, SECOND.front), BlockRole.WALKWAY);
@@ -121,10 +148,10 @@ public final class BlackGrandGate {
     /** Seen from the middle of the gate toward the east: stairs, and a room on every floor. */
     private static void keepRooms(Draft d) {
         Draft k = d.named("keep");
-        for (int y : new int[]{0, 20, WALK, FIRST.walk, 78, SECOND.walk}) {
-            Joinery.room(k, new Box(34, y, -14, 49, y + 9, y == SECOND.walk ? -6 : 1));
+        for (int y : new int[]{0, 20, WALK, FIRST.walk, 78, SECOND.walk, LOFT}) {
+            Joinery.room(k, new Box(34, y, -14, 49, y + 9, y >= SECOND.walk ? -6 : 1));
         }
-        Joinery.stairwell(k.move(0, 0, -14).turn(2), -45, 0, 5, 0, 20, WALK, FIRST.walk, 78, SECOND.walk, THIRD.walk);
+        Joinery.stairwell(k.move(0, 0, -14).turn(2), -45, 0, 5, 0, 20, WALK, FIRST.walk, 78, SECOND.walk, LOFT, THIRD.walk);
         Joinery.adit(k.turn(1), -10, -6, 0, -36, -22, 6);
         Joinery.adit(k, 46, 49, 0, BACK - 6, -12, 6);
         Joinery.adit(k.turn(1), -3, 3, 20, -104, -44, 8);
@@ -140,24 +167,32 @@ public final class BlackGrandGate {
         k.place("first", 86, FIRST.walk, -10, Layer.PARAPET).way("first", "stair64", Layer.INTERIOR, 5, 6, false);
         k.place("furnace", 42, 78, -8, Layer.INTERIOR).way("furnace", "stair78", Layer.INTERIOR, 5, 7, false);
         k.place("second", 56, SECOND.walk, -10, Layer.PARAPET).way("second", "stair92", Layer.INTERIOR, 5, 6, false);
-        k.place("roof", 40, THIRD.walk, -10, Layer.PARAPET).way("roof", "stair114", Layer.PARAPET, 5, 4, false);
+        k.place("roof", 40, THIRD.walk, -10, Layer.PARAPET).way("roof", "stair" + THIRD.walk, Layer.PARAPET, 5, 4, false);
+        k.place("loft", 42, LOFT, -9, Layer.INTERIOR).way("loft", "stair" + LOFT, Layer.INTERIOR, 5, 6, false);
     }
 
-    private static void chimney(Draft d, boolean burning) {
-        Plan out = new Plan(7, 4);
-        Plan in = new Plan(4, 2);
-        for (int i = 3; i >= 0; i--) {
-            Joinery.tier(d, out.grow(i), 0, i == 0 ? (burning ? 26 : 20) : 9 - 3 * i, Masonry.courses(-8));
+    /** The cold one is lower and has nothing on its ground but soot. */
+    private static void chimney(Draft d, int top, boolean burning) {
+        Plan out = new Plan(6, 4);
+        Plan in = new Plan(3, 2);
+        for (int i = 2; i >= 0; i--) {
+            Joinery.tier(d, out.grow(i), 0, i == 0 ? top : 15 - 5 * i, Masonry.courses(-8));
         }
-        int top = burning ? 26 : 20;
+        for (int y = 16; y < top - 8; y += 8) {
+            Joinery.ring(d, out.grow(1), in, y, y + 1, Masonry.of(BlockRole.TRIM));
+        }
         Joinery.ring(d, out.grow(1), in, top - 3, top, Masonry.of(BlockRole.TRIM));
         Joinery.ring(d, out.grow(2), in, top - 1, top, Masonry.of(BlockRole.TRIM));
+        Joinery.ring(d, out, in, top - 3, top, Masonry.of(BlockRole.PARAPET));
         d.carve(in.box(top - 5, top + 1), in.body());
         for (int i = 0; i < 4; i++) {
-            d.turn(i).carve(new Box(-1, top - 12, 3, 1, top - 4, 9));
+            d.turn(i).carve(new Box(-1, top - 13, 3, 1, top - 5, 9));
         }
         if (burning) {
-            d.fit(in.box(top - 6, top - 5), (x, y, z) -> in.body().holds(x, y, z) ? d.cell(BlockRole.LAMP, BlockShape.FULL) : -1);
+            d.carve(new Box(-1, 10, 5, 1, top - 16, 9));
+            d.fit(new Box(-1, 10, 4, 1, top - 16, 5), BlockRole.MOLTEN);
+            d.carve(in.box(top - 14, top - 5), in.body());
+            d.fit(in.box(top - 15, top - 14), (x, y, z) -> in.body().holds(x, y, z) ? d.cell(BlockRole.LAMP, BlockShape.FULL) : -1);
         }
     }
 
@@ -165,9 +200,15 @@ public final class BlackGrandGate {
 
     private static void outerGate(Draft d) {
         d.mass(new Box(-46, -4, OUTER_BACK, 46, OUTER_WALK, OUTER), Masonry.courses(0));
-        d.relief(BlackWork.portal(BlackWork.rampart(-46, 46, OUTER_WALK, 6, 0, 1, false, 51), HALF, SPRING, CROWN, 3), OUTER);
-        d.turn(2).relief(BlackWork.portal(BlackWork.rampart(-46, 46, OUTER_WALK, 6, 0, 1, true, 52), HALF, SPRING, CROWN, 2), -OUTER_BACK);
+        d.relief(BlackWork.emberArch(BlackWork.portal(BlackWork.rampart(-46, 46, OUTER_WALK, 6, 0, 1, false, 51, 0), HALF, SPRING, CROWN, 3), HALF, SPRING, CROWN, 4), OUTER);
+        d.turn(2).relief(BlackWork.portal(BlackWork.rampart(-46, 46, OUTER_WALK, 6, 0, 1, true, 52, 0), HALF, SPRING, CROWN, 2), -OUTER_BACK);
         d.paint(new Box(-46, OUTER_WALK - 1, OUTER_BACK, 46, OUTER_WALK, OUTER), BlockRole.WALKWAY);
+        for (int x : new int[]{-30, 29}) {
+            // What the chains hang from, and what they carry
+            d.mass(new Box(x - 2, OUTER_WALK - 5, OUTER, x + 3, OUTER_WALK - 1, OUTER + 9), (px, py, pz) -> OUTER_WALK - 5 + Math.max(0.0, pz - OUTER - 5.0) - py, Masonry.of(BlockRole.TRIM));
+            Pageant.chain(d, x, OUTER_WALK - 5, 37, OUTER + 6);
+            d.fit(new Box(x - 2, OUTER_WALK - 46, OUTER + 4, x + 3, OUTER_WALK - 42, OUTER + 9), BlockRole.CHAIN);
+        }
         d.place("outer", 0, OUTER_WALK, OUTER - 8, Layer.PARAPET);
     }
 
@@ -226,6 +267,7 @@ public final class BlackGrandGate {
         ReliefSheet keep = BlackWork.bastionSide(flat, BASTION_WALK, 6, lean, until, 0, false, 59).rect(-1, 17, 1, BASTION_WALK - 12, -2, BlockRole.RECESS);
         Joinery.reliefs(t, BASTION, 0, new ReliefSheet[]{outside.scars(57), inside, keep, outside},
                 BlackWork.bastionCorner(BASTION.cut() / 2, BASTION_WALK, 6, 4, until, 58));
+        Pageant.banner(t, 0, BASTION_WALK - 6, 6, 34, BASTION.half() + 4, BASTION.half());
         t.paint(BASTION.box(BASTION_WALK - 1, BASTION_WALK), BASTION.body(), Masonry.of(BlockRole.WALKWAY));
 
         for (int y : new int[]{0, 16, 28, 40, OUTER_WALK}) {

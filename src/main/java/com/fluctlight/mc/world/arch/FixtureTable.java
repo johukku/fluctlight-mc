@@ -72,6 +72,10 @@ public final class FixtureTable {
             case PUMPKIN_HEAD -> "carved_pumpkin" + facing;
             case HAY -> "hay_block";
             case DARK_IRON -> "polished_blackstone";
+            case PLATE -> "iron_trapdoor[open=true,facing=" + side(f) + "]";
+            case BOLT -> "lightning_rod" + facing;
+            case TIMBER -> "stripped_spruce_log[axis=" + (f.dx() != 0 ? "x" : "z") + "]";
+            case TULIP_POT -> "potted_white_tulip";
             case CANDLE -> candle(f, 1, true);
             case CANDLES -> candle(f, 4, true);
             case COLD_CANDLES -> candle(f, 3, false);
@@ -83,7 +87,7 @@ public final class FixtureTable {
             case CHAIN -> "chain";
             case WOOL -> dye(f, "white") + "_wool";
             case BANNER -> dye(f, "white") + "_wall_banner" + facing;
-            case PANE -> f.tint() < 0 ? "glass_pane" : dye(f, "") + "_stained_glass_pane";
+            case PANE -> (f.tint() < 0 ? "glass_pane" : dye(f, "") + "_stained_glass_pane") + run(f);
             case TRAPDOOR_OPEN -> "spruce_trapdoor[open=true,facing=" + side(f) + "]";
             case TRAPDOOR_TOP -> "spruce_trapdoor[open=false,half=top,facing=" + side(f) + "]";
             case TRAPDOOR_FLAT -> "spruce_trapdoor[open=false,half=bottom,facing=" + side(f) + "]";
@@ -92,12 +96,24 @@ public final class FixtureTable {
             case PLANK_STAIR -> "spruce_stairs[facing=" + back(f) + "]";
             case LEAVES -> "azalea_leaves[persistent=true]";
             case FLOWER -> f.tint() == 11 ? "cornflower" : f.tint() == 14 ? "poppy" : f.tint() == 4 ? "dandelion" : "oxeye_daisy";
+            case FLOWER_BOX -> "flowering_azalea_leaves[persistent=true]";
+            case RAIL -> "spruce_fence" + run(f);
+            case ROPE -> "chain[axis=" + (f.dx() == 0 ? "x" : "z") + "]";
+            case TRUNK -> "stripped_cherry_log";
+            case BLOSSOM -> "cherry_leaves[persistent=true]";
+            case OLD_BLADE -> "lightning_rod" + facing;
+            case MILLSTONE -> "smooth_stone";
             case TALL_GRASS -> "short_grass";
             case WHEAT -> "wheat[age=7]";
             case BELL -> "bell[attachment=floor,facing=" + side(f) + "]";
             case COBWEB -> "cobweb";
             case BED, BUNK, DOOR, WARHORSE -> throw new IllegalArgumentException(f.kind() + " is not one block");
         };
+    }
+
+    /** What is thin runs to both sides of where it looks. */
+    private static String run(Fixture f) {
+        return f.dx() == 0 ? "[east=true,west=true]" : "[north=true,south=true]";
     }
 
     private static String candle(Fixture f, int many, boolean lit) {

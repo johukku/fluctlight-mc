@@ -8,6 +8,7 @@ import com.fluctlight.mc.core.arch.Box;
 import com.fluctlight.mc.core.arch.Site;
 import com.fluctlight.mc.core.arch.VoxelRay;
 import com.fluctlight.mc.core.arch.kit.MonumentalKit;
+import com.fluctlight.mc.core.village.SpoolVillage;
 import com.fluctlight.mc.core.legion.BattlePlan;
 import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.NationId;
@@ -137,7 +138,9 @@ public final class ArchPreview {
     }
 
     private static List<ArchBlueprint> plans() {
-        return new ArrayList<>(MonumentalKit.all());
+        List<ArchBlueprint> all = new ArrayList<>(MonumentalKit.all());
+        all.add(SpoolVillage.draw());
+        return all;
     }
 
     private record Shots(File folder, String[] only) {
@@ -887,14 +890,20 @@ public final class ArchPreview {
                         p.person(x, 58.5, 18, true);
                     }
                 }
+                case "SpoolVillage" -> {
+                    for (double[] at : new double[][]{{8, 0, 17}, {9.2, 0, 17.6}, {-14, 0, -15}, {14.5, 0, -6}, {-30, 0, 1}, {-52, 0, -1}, {-3, 4, 9.5}, {-4, 12, 2}, {40, 0, 33}, {47, 0, 34}, {-18, -4, 47}, {-9, 0, -23.5},
+                            {24, 0, 27}, {26, 1, 14}}) {
+                        p.person(at[0], at[1], at[2], false);
+                    }
+                }
                 case "CanopyBridgePrototype" -> {
                     p.army(NationId.CANDELIS, 300, 9, -36, 144, 0, 1, 0);
                     p.army(NationId.ORDVARG, 300, 12, 36, 144, 0, -1, 0);
                     for (int i = 0; i < 24; i++) {
                         p.person(70 - 6 * i, 96, 5.5 - i % 3, i % 2 == 0);
-                        p.person(84 + i % 4 * 2, 56, 150 - 4 * i, false);
+                        p.person(84 + i % 4 * 2, 64, 150 - 4 * i, false);
                     }
-                    p.person(46, 56, 132, false);
+                    p.person(46, 64, 132, false);
                 }
                 default -> {
                     p.army(NationId.CANDELIS, 300, 3, -70, 0, 0.5, 1, 0);
@@ -915,6 +924,7 @@ public final class ArchPreview {
                     out.add(day("front200m", 90, ON_FOOT, 200, 90, 24, 0));
                     out.add(day("50m", 62, ON_FOOT, 62, 10, 27, 0));
                     out.add(day("12m", 60, ON_FOOT, 26, 50, 9, 8));
+                    out.add(day("tower", 34, ON_FOOT, 120, 2, 40, 0));
                     out.add(day("walkway", 120, walk + ON_FOOT, -1, 0, walk + 3, 0));
                     out.add(day("rear", 70, ON_FOOT, -60, 10, 24, 0));
                     out.add(as(day("", 62, ON_FOOT, 62, 10, 27, 0), "night", Weather.NIGHT));
@@ -928,7 +938,15 @@ public final class ArchPreview {
                     out.add(day("12m", 30, ON_FOOT, 90, 70, 20, 60));
                     out.add(day("court", 8, MOUNTED, 54, -8, 24, -10));
                     out.add(day("bridge", 22, 40 + ON_FOOT, 44.5, -24, 36, 10));
-                    out.add(day("roof", 30, 114 + ON_FOOT, -8, -70, 92, 60));
+                    out.add(day("roof", 40, 132 + ON_FOOT, -7, 4, 146, -20));
+                    out.add(day("mapRoom", 47, 64 + ON_FOOT, -12, 38, 65, -2));
+                    out.add(day("barracks", 47, 20 + ON_FOOT, -12, 35, 21.5, -3));
+                    out.add(day("furnace", 47, 78 + ON_FOOT, -12, 37, 79, -2));
+                    out.add(day("forge", -47, ON_FOOT, -11, -40, 0.8, 0));
+                    out.add(day("ballista", 53, 28 + ON_FOOT, 44, 68, 29, 55));
+                    out.add(day("bolts", 53, 40 + ON_FOOT, 44, 68, 41, 55));
+                    out.add(day("winch", 54, 56 + ON_FOOT, 46, 69, 59, 51));
+                    out.add(day("armory", 52, ON_FOOT, 44, 66, 1, 56));
                     out.add(day("city", -60, ON_FOOT, -130, 0, 52, -20));
                     out.add(as(far, "night", Weather.NIGHT));
                     out.add(as(far, "rain", Weather.RAIN));
@@ -943,25 +961,63 @@ public final class ArchPreview {
                     out.add(day("gallery", -26, 58 + ON_FOOT, 17, 30, 60, 18));
                     out.add(day("roof", 20, 84 + ON_FOOT, 16, -22, 104, -4));
                     out.add(day("city", -50, ON_FOOT, -110, 0, 48, -20));
+                    out.add(day("sky", 24, 98 + ON_FOOT, 10, -40, 112, 6));
+                    out.add(day("chapel", 52, 16 + ON_FOOT, 8.5, 44.5, 18.5, 20));
+                    out.add(day("stable", -36.5, ON_FOOT, 13.5, -52, 0.8, 18));
+                    out.add(day("tack", -51, 16 + ON_FOOT, 11, -40, 16.5, 16));
+                    out.add(day("ready", -53.5, 37 + ON_FOOT, 8.6, -41, 38, 18));
+                    out.add(day("yard", -36, ON_FOOT, 39, -58, 0.5, 58));
+                    out.add(day("flank", -128, ON_FOOT, 92, -30, 62, 0));
                     out.add(as(far, "night", Weather.NIGHT));
                     out.add(as(far, "rain", Weather.RAIN));
                 }
+                case "SpoolVillage" -> {
+                    out.add(day("spawn", 14.5, ON_FOOT, 15.5, -110, 30, 0));
+                    out.add(day("square", 17, ON_FOOT, -17, -10, 9, 12));
+                    out.add(day("innfront", -2, ON_FOOT, 17, 18, 6, 15));
+                    out.add(day("westlane", -88, ON_FOOT, 0.5, 0, 9, 0));
+                    out.add(day("lanehome", -22, ON_FOOT, 1.5, -60, 5, -2));
+                    out.add(day("innwindow", 20.5, 5 + ON_FOOT, 19.8, -60, 10, 3));
+                    out.add(day("bell", 4.5, 12 + ON_FOOT, 4.5, -60, 6, -12));
+                    out.add(day("smithy", 11, ON_FOOT, -14, 24, 3, -11));
+                    out.add(day("water", 24, ON_FOOT, -23.5, -6, 5, -24));
+                    out.add(day("rows", 29, ON_FOOT, 33.5, 56, 5, 32.5));
+                    out.add(day("rowsback", 60, ON_FOOT, 34, 40, 6, 33));
+                    out.add(day("alley", 1.5, ON_FOOT, 21, -1, -3, 42));
+                    out.add(day("hollow", -8, -4 + ON_FOOT, 46, -30, 1, 48));
+                    out.add(day("hollowback", -40, -2 + ON_FOOT, 50, -10, 3, 44));
+                    out.add(day("mill", 62, ON_FOOT, -20, 54, 3, -31));
+                    out.add(day("common", 29.3, 1 + ON_FOOT, 9, 18, 3, 16));
+                    out.add(day("hallroom", -8, ON_FOOT, -26.5, -8, 3, -39));
+                    out.add(day("forge", 20, ON_FOOT, -10, 27, 1.5, -12));
+                    out.add(day("cottage", -35.5, ON_FOOT, -6.5, -35.5, 1, -13));
+                    out.add(day("empty", -38, ON_FOOT, -24, -45, 3, -32));
+                    out.add(day("east", 82, ON_FOOT, -3, 30, 7, 2));
+                    out.add(as(day("", 14.5, ON_FOOT, 15.5, -110, 30, 0), "night", Weather.NIGHT));
+                    out.add(as(day("", 29, ON_FOOT, 33.5, 56, 5, 32.5), "rowsnight", Weather.NIGHT));
+                    out.add(as(day("", 17, ON_FOOT, -17, -10, 9, 12), "squarerain", Weather.RAIN));
+                }
                 case "CanopyBridgePrototype" -> {
-                    View far = day("200m", 88, 56 + ON_FOOT, 180, 0, 104, 0);
+                    View far = day("200m", 88, 64 + ON_FOOT, 180, 0, 104, 0);
                     out.add(far);
-                    out.add(day("far", 40, 56.5 + ON_FOOT, 400, 0, 112, 0));
-                    out.add(day("front200m", 0, 56.5 + ON_FOOT, 200, 0, 112, 0));
-                    out.add(day("50m", 90, 56 + MOUNTED, 162, 24, 104, 100));
-                    out.add(day("12m", 42, 56 + ON_FOOT, 158, 62, 74, 120));
-                    out.add(day("underbridge", 42, 56 + ON_FOOT, 70, -24, 104, -20));
-                    out.add(day("slits", 30, 56 + ON_FOOT, 50, 4, 140, 20));
+                    out.add(day("far", 40, 64.5 + ON_FOOT, 400, 0, 112, 0));
+                    out.add(day("front200m", 0, 64.5 + ON_FOOT, 200, 0, 112, 0));
+                    out.add(day("50m", 90, 64 + MOUNTED, 162, 24, 104, 100));
+                    out.add(day("12m", 42, 64 + ON_FOOT, 158, 62, 74, 120));
+                    out.add(day("underbridge", 42, 64 + ON_FOOT, 70, -24, 104, -20));
+                    out.add(day("slits", 30, 64 + ON_FOOT, 50, 4, 140, 20));
                     out.add(day("oldroad", 40, 96 + MOUNTED, 3, -70, 103, 0));
                     out.add(day("pierwalk", 61, 96 + ON_FOOT, 28, 59.5, 97.5, 90));
                     out.add(day("square", 74, 144 + MOUNTED, 34, 10, 147, -6));
                     out.add(day("approach", 180, 144 + MOUNTED, 8, 0, 150, 0));
+                    out.add(day("seam", 34, 144 + MOUNTED, 38, -4, 170, 116));
+                    out.add(day("river", 4, 64 + ON_FOOT, 330, 0, 140, 0));
+                    out.add(as(day("", 4, 64 + ON_FOOT, 330, 0, 140, 0), "rivernight", Weather.NIGHT));
+                    out.add(day("whitetower", -20, 144 + ON_FOOT, 60, -60, 176, 127));
+                    out.add(day("blacktower", 20, 144 + ON_FOOT, 60, 60, 172, 127));
                     out.add(day("top", -60, 160 + ON_FOOT, 111, -20, 144, 0));
                     out.add(as(far, "night", Weather.NIGHT));
-                    out.add(as(day("", 42, 56 + ON_FOOT, 70, -24, 104, -20), "nightunder", Weather.NIGHT));
+                    out.add(as(day("", 42, 64 + ON_FOOT, 70, -24, 104, -20), "nightunder", Weather.NIGHT));
                     out.add(as(far, "rain", Weather.RAIN));
                 }
                 default -> {

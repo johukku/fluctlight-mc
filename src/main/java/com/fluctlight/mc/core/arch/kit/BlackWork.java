@@ -1,6 +1,9 @@
 package com.fluctlight.mc.core.arch.kit;
 
 import com.fluctlight.mc.core.arch.BlockRole;
+import com.fluctlight.mc.core.arch.Box;
+import com.fluctlight.mc.core.arch.Draft;
+import com.fluctlight.mc.core.arch.Draft.Masonry;
 import com.fluctlight.mc.core.arch.ReliefSheet;
 
 /**
@@ -20,9 +23,12 @@ final class BlackWork {
 
     static ReliefSheet curtain(int u0, int u1, boolean enemy, boolean north, int seed) {
         ReliefSheet s = ReliefSheet.masonry(u0, u1, TOP).batter(LEAN, STRAIGHT);
-        for (int c = u0 + BAY / 2; c < u1; c += BAY) {
+        for (int c = firstBay(u0, u1); c + BAY / 2 <= u1; c += BAY) {
             for (int slot = c - 6; slot <= c + 6; slot += 6) {
                 slot(s, slot, 2, 15, 35, enemy ? 3 : 2);
+                if (enemy && slot != c) {
+                    ember(s, slot, 2, 17, 23);
+                }
             }
             s.fit(c, c + 1, 24, 25, BlockRole.LAMP);
             for (int side = -1; side <= 1; side += 2) {
@@ -45,6 +51,37 @@ final class BlackWork {
             s.moss(seed + 3);
         }
         return s.rain(seed + 5);
+    }
+
+    /** Middle of the first bay; whatever is left over is shared between both ends. */
+    static int firstBay(int u0, int u1) {
+        return u0 + Math.floorMod(u1 - u0, BAY) / 2 + BAY / 2;
+    }
+
+    /** Fire at the bottom of a slot, from one height to another. */
+    static void ember(ReliefSheet s, int middle, int half, int from, int to) {
+        s.fit(middle - half + 1, middle + half - 1, from, to, BlockRole.MOLTEN);
+    }
+
+    /** The innermost edge of a gate glows, but not where a hand or a horse could touch it. */
+    static ReliefSheet emberArch(ReliefSheet s, int half, int spring, int top, int from) {
+        int wide = half + 2;
+        return s.stroke(-wide, from, wide, top + 2, (u, v) -> Math.abs(u) <= wide && (v <= spring || Math.abs(u) + v - spring <= wide)
+                && !(v <= top && Math.abs(u) <= half && (v <= spring || Math.abs(u) + v - spring <= half)), (u, v, was) -> was, BlockRole.MOLTEN);
+    }
+
+    /**
+     * A horn on a corner, bent outward and back in again like the horn of a bull. The draft stands on the corner, with
+     * the outside of the building toward positive x and positive z.
+     */
+    static void horn(Draft d, int foot, int tall, double thick) {
+        int r = (int) Math.ceil(thick + tall * 0.16) + 2;
+        d.mass(new Box(-r, foot, -r, r, foot + tall, r), (x, y, z) -> {
+            double t = (y - foot) / tall;
+            double out = tall * 0.16 * Math.sin(Math.PI * Math.min(1.0, t * 1.15)) - 1.0 + t;
+            double half = 0.55 + (thick - 0.55) * Math.pow(1.0 - t, 0.8);
+            return Math.max(Math.abs(x - out), Math.abs(z - out)) - half;
+        }, Masonry.courses(foot + 3));
     }
 
     /** A cut as high as a house and two blocks wide, deeper in the middle than at its edge. */
@@ -140,15 +177,17 @@ final class BlackWork {
      *
      * @param lean  how much further out the foot is...
      * @param until ...and up to where
+     * @param hidden so much of it stands in something else
      */
-    static ReliefSheet rampart(int u0, int u1, int walk, int parapet, int lean, int until, boolean north, int seed) {
+    static ReliefSheet rampart(int u0, int u1, int walk, int parapet, int lean, int until, boolean north, int seed, int hidden) {
         ReliefSheet s = ReliefSheet.masonry(u0, u1, walk + parapet).batter(lean, until);
         for (int c = Math.ceilDiv(u0 - 2, 12) * 12; c - 2 < u1; c += 12) {
             fin(s, c - 2, c + 2, walk - 9, 3);
             fin(s, c - 1, c + 1, walk - 14, 1);
             for (int foot = 17; foot + 16 < walk - 12; foot += 30) {
-                int top = Math.min(foot + 20, walk - 14);
-                slot(s, c + 6, 2, foot, top, 3);
+                if (foot > hidden) {
+                    slot(s, c + 6, 2, foot, Math.min(foot + 20, walk - 14), 3);
+                }
             }
         }
         for (int v = 13; v < walk - 12; v += 30) {
@@ -159,7 +198,7 @@ final class BlackWork {
         if (north) {
             s.moss(seed + 1);
         }
-        return s.rain(seed);
+        return s.rain(seed).gap(u0, 0, u1, hidden);
     }
 
     /** A gate in such a face: openings within openings, each two blocks deeper, all of them cut at 45 degrees. */
@@ -193,6 +232,8 @@ final class BlackWork {
             for (int foot = 18; foot + 20 < walk - 8; foot += 28) {
                 slot(s, -flat / 2, 2, foot, foot + 18, deep);
                 slot(s, flat / 2, 2, foot, foot + 18, deep);
+                ember(s, -flat / 2, 2, foot + 1, foot + 17);
+                ember(s, flat / 2, 2, foot + 1, foot + 17);
                 s.fit(-flat / 2 - 1, 1 - flat / 2, foot + 4, foot + 6, BlockRole.LAMP).fit(flat / 2 - 1, flat / 2 + 1, foot + 4, foot + 6, BlockRole.LAMP);
             }
         }
