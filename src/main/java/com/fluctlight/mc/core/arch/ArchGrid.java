@@ -109,6 +109,21 @@ public final class ArchGrid implements Voxels {
     }
 
     @Override
+    public boolean isHue(int x, int y, int z) {
+        return Cell.role(cell(x, y, z)).isHue();
+    }
+
+    @Override
+    public boolean isGlass(int x, int y, int z) {
+        return Cell.role(cell(x, y, z)).isGlass();
+    }
+
+    @Override
+    public boolean isHot(int x, int y, int z) {
+        return Cell.role(cell(x, y, z)) == BlockRole.MOLTEN;
+    }
+
+    @Override
     public boolean isWay(int x, int y, int z) {
         return Cell.role(cell(x, y, z)).isPaving();
     }

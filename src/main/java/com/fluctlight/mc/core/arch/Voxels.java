@@ -25,6 +25,21 @@ public interface Voxels {
     /** Gold, red and lamps. */
     boolean isAccent(int x, int y, int z);
 
+    /** Whatever is there for its colour: cloth, glass and fire as well as gold and lamps. */
+    default boolean isHue(int x, int y, int z) {
+        return isAccent(x, y, z);
+    }
+
+    /** A whole block, but one sees what is behind it, and so the game draws that as well. */
+    default boolean isGlass(int x, int y, int z) {
+        return false;
+    }
+
+    /** Nobody with any sense walks beside it. */
+    default boolean isHot(int x, int y, int z) {
+        return false;
+    }
+
     /** A floor somebody is meant to get to. */
     boolean isWay(int x, int y, int z);
 

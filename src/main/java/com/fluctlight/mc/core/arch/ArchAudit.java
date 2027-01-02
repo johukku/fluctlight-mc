@@ -27,6 +27,14 @@ public final class ArchAudit {
     public static final double LEAST_SCREEN = 0.45;
     public static final int MOST_BLANK = 9;
     public static final double MOST_ACCENT = 0.01;
+    /** Less, and it is a grey building again; more, and it is a fair. */
+    public static final double LEAST_COLOUR = 0.03;
+    public static final double MOST_COLOUR = 0.12;
+    /** Share of the colour that lies about in crumbs. Not none: a merlon may hide all but the corner of a banner. */
+    public static final double MOST_CRUMBS = 0.05;
+    /** Houses are made of more than one thing. */
+    public static final double MOST_SEAMS_HOUSE = 0.45;
+    public static final int MOST_BLANK_HOUSE = 4;
     public static final int MOST_FACES_MEAN = 4_000;
     public static final int MOST_FACES = 12_000;
     /** As high as somebody looks at a wall without raising the head. */
@@ -38,6 +46,11 @@ public final class ArchAudit {
     /** Degrees from the lower to the upper edge of the screen, as the game has it. */
     private static final double SIGHT = 70.0;
     private static final int RIDER_WIDE = 3;
+    /** A patch of colour is so wide both ways, or a line at least so long. */
+    private static final int PATCH = 3;
+    private static final int LINE = 6;
+    /** Two houses with no more than this between them are neighbours. */
+    private static final int ALLEY = 10;
     /** A room, not a cupboard. */
     private static final int ROOM = 12;
 
@@ -104,14 +117,76 @@ public final class ArchAudit {
         return new Report(name, List.copyOf(a.gates));
     }
 
+    /**
+     * One house of a village.
+     *
+     * @param box   everything that belongs to it, eaves and all
+     * @param ridge height of its roof
+     */
+    public record House(String name, Box box, int ridge) {
+    }
+
+    /** For places where people live. Nobody asks whether they are impressive, but every house is looked at by itself. */
+    public static Report auditHouses(ArchBlueprint plan, ArchGrid grid, List<House> houses) {
+        ArchAudit a = new ArchAudit(grid, plan.site(), plan.vows());
+        a.houses(houses);
+        a.blanks(MOST_BLANK_HOUSE);
+        a.floating();
+        a.walk();
+        a.doors();
+        a.hotFloor();
+        if (!plan.vows().lanes().isEmpty()) {
+            a.ride();
+        }
+        a.faces();
+        a.routes(plan.routes());
+        a.chunks(plan, grid);
+        return new Report(plan.name(), List.copyOf(a.gates));
+    }
+
+    private void houses(List<House> houses) {
+        double worst = 0.0;
+        String where = "";
+        for (House h : houses) {
+            for (Side side : Side.values()) {
+                Elevation e = new Elevation(side, h.box);
+                double s = e.seams(0, 0, e.wide, h.box.height());
+                if (s > worst) {
+                    worst = s;
+                    where = h.name + " from the " + side.name().toLowerCase(Locale.ROOT);
+                }
+            }
+        }
+        most("seams", worst, MOST_SEAMS_HOUSE, where + ", " + houses.size() + " houses");
+        int same = 0;
+        StringBuilder note = new StringBuilder();
+        for (int i = 0; i < houses.size(); i++) {
+            for (int j = 0; j < i; j++) {
+                House a = houses.get(i);
+                House b = houses.get(j);
+                if (a.ridge == b.ridge && gap(a.box.x0(), a.box.x1(), b.box.x0(), b.box.x1()) <= ALLEY && gap(a.box.z0(), a.box.z1(), b.box.z0(), b.box.z1()) <= ALLEY) {
+                    same++;
+                    note.append(a.name).append(" and ").append(b.name).append("; ");
+                }
+            }
+        }
+        most("equal ridges", same, 0, note.toString());
+    }
+
+    private static int gap(int a0, int a1, int b0, int b1) {
+        return Math.max(0, Math.max(a0 - b1, b0 - a1));
+    }
+
     private void measure() {
         seams();
+        colour();
         layers();
         screen();
-        blanks();
+        blanks(MOST_BLANK);
         floating();
         walk();
         doors();
+        hotFloor();
         ride();
         flanks();
         faces();
@@ -155,8 +230,13 @@ public final class ArchAudit {
         final int[] depth;
         final int[] stone;
         final boolean[] accent;
+        final boolean[] hue;
 
         Elevation(Side side) {
+            this(side, ArchAudit.this.box);
+        }
+
+        Elevation(Side side, Box box) {
             this.side = side;
             boolean alongX = side == Side.NORTH || side == Side.SOUTH;
             wide = alongX ? box.width() : box.depth();
@@ -164,6 +244,7 @@ public final class ArchAudit {
             depth = new int[wide * box.height()];
             stone = new int[depth.length];
             accent = new boolean[depth.length];
+            hue = new boolean[depth.length];
             Arrays.fill(depth, -1);
             for (int u = 0; u < wide; u++) {
                 for (int v = 0; v < box.height(); v++) {
@@ -179,6 +260,7 @@ public final class ArchAudit {
                             depth[i] = d;
                             stone[i] = voxels.stone(x, y, z);
                             accent[i] = voxels.isAccent(x, y, z);
+                            hue[i] = voxels.isHue(x, y, z);
                             break;
                         }
                     }
@@ -237,6 +319,78 @@ public final class ArchAudit {
         }
         most("seams", worst, MOST_SEAMS, note.append(String.format(Locale.ROOT, "(worst 32x24 window of the main side %.3f)", worstWindow)).toString());
         most("accent", seen == 0 ? 0.0 : (double) accent / seen, MOST_ACCENT, accent + " of " + seen + " visible blocks");
+    }
+
+    /** The main side has to be worth looking at from afar, and up close its colour has to be something: a banner, a window. */
+    private void colour() {
+        Elevation e = new Elevation(vows.face());
+        int tall = e.depth.length / e.wide;
+        int seen = 0;
+        int hue = 0;
+        int plain = 0;
+        for (int i = 0; i < e.depth.length; i++) {
+            seen += e.depth[i] >= 0 ? 1 : 0;
+            hue += e.hue[i] ? 1 : 0;
+            plain += e.hue[i] && !e.accent[i] ? 1 : 0;
+        }
+        double share = seen == 0 ? 0.0 : (double) hue / seen;
+        least("colour", share, LEAST_COLOUR, hue + " of " + seen + " blocks of the main side");
+        most("loud colour", share, MOST_COLOUR, "");
+        int crumbs = 0;
+        String first = "";
+        boolean[] known = new boolean[e.hue.length];
+        int[] stack = new int[e.hue.length];
+        for (int start = 0; start < e.hue.length; start++) {
+            if (!e.hue[start] || known[start]) {
+                continue;
+            }
+            int depth = 0;
+            stack[depth++] = start;
+            known[start] = true;
+            int u0 = e.wide;
+            int u1 = 0;
+            int v0 = tall;
+            int v1 = 0;
+            int n = 0;
+            boolean solid = false;
+            while (depth > 0) {
+                int i = stack[--depth];
+                int u = i % e.wide;
+                int v = i / e.wide;
+                u0 = Math.min(u0, u);
+                u1 = Math.max(u1, u);
+                v0 = Math.min(v0, v);
+                v1 = Math.max(v1, v);
+                n += e.accent[i] ? 0 : 1;
+                solid |= isSolid(e, u, v, tall);
+                for (int du = -1; du <= 1; du++) {
+                    for (int dv = -1; dv <= 1; dv++) {
+                        int next = (v + dv) * e.wide + u + du;
+                        if (u + du >= 0 && u + du < e.wide && v + dv >= 0 && v + dv < tall && e.hue[next] && !known[next]) {
+                            known[next] = true;
+                            stack[depth++] = next;
+                        }
+                    }
+                }
+            }
+            if (!solid && Math.max(u1 - u0, v1 - v0) + 1 < LINE && n > 0) {
+                crumbs += n;
+                first = first.isEmpty() ? ", such as at " + u0 + " " + (v0 + box.y0()) + " from the edge" : first;
+            }
+        }
+        most("colour patch", plain == 0 ? 0.0 : (double) crumbs / plain, MOST_CRUMBS, crumbs + " of " + plain + " blocks of cloth, glass and fire are crumbs" + first);
+    }
+
+    private static boolean isSolid(Elevation e, int u, int v, int tall) {
+        if (u + PATCH > e.wide || v + PATCH > tall) {
+            return false;
+        }
+        for (int i = 0; i < PATCH * PATCH; i++) {
+            if (!e.hue[(v + i / PATCH) * e.wide + u + i % PATCH]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // ---- 2: Depth -------------------------------------------------------------------------------------
@@ -348,7 +502,7 @@ public final class ArchAudit {
     // ---- 4: Something to measure oneself by -----------------------------------------------------------
 
     /** The largest flat square of wall below 12 blocks above whatever one stands on, inside and outside. */
-    private void blanks() {
+    private void blanks(int most) {
         int worst = 0;
         String where = "";
         for (int axis = 0; axis < 2; axis++) {
@@ -377,7 +531,7 @@ public final class ArchAudit {
                                 feet[a - a0] = isFloor(ox, y - 1, oz) ? y : Integer.MIN_VALUE + 1;
                             }
                             boolean flat = open && feet[a - a0] > Integer.MIN_VALUE + 1 && y - feet[a - a0] < GROUND_ZONE
-                                    && box.contains(x, y, z) && voxels.body(x, y, z) == Body.FULL;
+                                    && box.contains(x, y, z) && voxels.body(x, y, z) == Body.FULL && !voxels.isHue(x, y, z);
                             int i = a - a0 + 1;
                             int was = above[i];
                             run[i] = flat ? 1 + Math.min(diagonal, Math.min(above[i], run[i - 1])) : 0;
@@ -392,7 +546,7 @@ public final class ArchAudit {
                 }
             }
         }
-        most("blank wall", worst, MOST_BLANK, where);
+        most("blank wall", worst, most, where);
     }
 
     // ---- 5: Nothing hangs in the air ------------------------------------------------------------------
@@ -597,6 +751,34 @@ public final class ArchAudit {
         return roofed >= ROOM;
     }
 
+    /** Fire is for looking at. Whoever plans a way in the game shuns every block that touches it, and an army would bend around it. */
+    private void hotFloor() {
+        int hot = 0;
+        String first = "";
+        for (int x = box.x0(); x < box.x1(); x++) {
+            for (int z = box.z0(); z < box.z1(); z++) {
+                for (int y = box.y0(); y < box.y1(); y++) {
+                    if (voxels.isHot(x, y, z) && isTrodden(x, y, z) && hot++ == 0) {
+                        first = "such as " + x + " " + y + " " + z;
+                    }
+                }
+            }
+        }
+        most("hot floor", hot, 0, first);
+    }
+
+    private boolean isTrodden(int x, int y, int z) {
+        for (int i = 0; i < 27; i++) {
+            int nx = x + i % 3 - 1;
+            int ny = y + i / 3 % 3 - 1;
+            int nz = z + i / 9 - 1;
+            if (isInside(nx, ny, nz) && reached.get(index(nx, ny, nz))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Three abreast and so high, over every block of every lane, on a floor without a step. */
     private void ride() {
         long all = 0;
@@ -672,7 +854,8 @@ public final class ArchAudit {
                         continue;
                     }
                     used[c] = true;
-                    faces[c] += sees(x + 1, y, z) + sees(x - 1, y, z) + sees(x, y + 1, z) + sees(x, y - 1, z) + sees(x, y, z + 1) + sees(x, y, z - 1);
+                    int pane = voxels.isGlass(x, y, z) ? voxels.stone(x, y, z) : 0;
+                    faces[c] += sees(x + 1, y, z, pane) + sees(x - 1, y, z, pane) + sees(x, y + 1, z, pane) + sees(x, y - 1, z, pane) + sees(x, y, z + 1, pane) + sees(x, y, z - 1, pane);
                 }
             }
         }
@@ -690,8 +873,9 @@ public final class ArchAudit {
         most("faces in one chunk", worst, MOST_FACES, "");
     }
 
-    private int sees(int x, int y, int z) {
-        return body(x, y, z) == Body.FULL ? 0 : 1;
+    /** Glass hides nothing but the next pane of the same glass. */
+    private int sees(int x, int y, int z, int pane) {
+        return body(x, y, z) != Body.FULL || voxels.isGlass(x, y, z) && voxels.stone(x, y, z) != pane ? 1 : 0;
     }
 
     // ---- Only for blueprints --------------------------------------------------------------------------
