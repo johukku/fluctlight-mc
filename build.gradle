@@ -122,6 +122,7 @@ dependencies {
 
 tasks.named('test', Test) {
     useJUnitPlatform()
+    maxHeapSize = '1g' // whole buildings are put together there
 }
 
 // Draws the models of the mod from four sides into build/preview. Example: gradlew modelPreview --args="lampbearer_lancer"
@@ -138,6 +139,25 @@ tasks.register('valleyPreview', JavaExec) {
     description = 'Renders the Twin-Gate Valley to PNG without starting the game.'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.fluctlight.mc.tool.ValleyPreview'
+}
+
+// Draws the great buildings from eye level into build/preview/arch. Example: gradlew archPreview --args="BlackGrandGate CanopyBridge:12m"
+tasks.register('archPreview', JavaExec) {
+    group = 'verification'
+    description = 'Renders the monumental prototypes and the old valley to PNG without starting the game.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.fluctlight.mc.tool.ArchPreview'
+    maxHeapSize = '1g'
+    systemProperty 'arch.draft', providers.systemProperty('arch.draft').getOrElse('false')
+}
+
+// Prints what the auditor measures, the old valley first
+tasks.register('archAudit', JavaExec) {
+    group = 'verification'
+    description = 'Measures the monumental prototypes against the quality gates.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.fluctlight.mc.core.arch.AuditTable'
+    maxHeapSize = '1g'
 }
 
 // The GameTests live in the main source set, because runGameTestServer only finds them there. Players do not need them.

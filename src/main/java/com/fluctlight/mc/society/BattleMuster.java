@@ -71,7 +71,7 @@ public final class BattleMuster {
         if (soldier == null) {
             return null;
         }
-        double floor = floorNear(level, soldier, x, y, z);
+        double floor = SafeGround.floorNear(level, soldier, null, x, y, z, UNEVEN, UNEVEN);
         if (Double.isNaN(floor)) {
             soldier.discard();
             return null;
@@ -90,20 +90,6 @@ public final class BattleMuster {
             return null;
         }
         return soldier;
-    }
-
-    /** The floor nearest to that height, above or below. NaN if there is none to stand on. */
-    private static double floorNear(ServerLevel level, RetainerEntity body, double x, double y, double z) {
-        for (int off = 0; off <= UNEVEN; off++) {
-            double floor = SafeGround.floorAt(level, body, null, x, y + off, z, 0.9);
-            if (Double.isNaN(floor) && off > 0) {
-                floor = SafeGround.floorAt(level, body, null, x, y - off, z, 0.9);
-            }
-            if (!Double.isNaN(floor)) {
-                return floor;
-            }
-        }
-        return Double.NaN;
     }
 
     /** One squad from the first tick on. If the officer found no place, the next one leads. */
