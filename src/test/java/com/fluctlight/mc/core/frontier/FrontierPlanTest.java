@@ -248,6 +248,9 @@ class FrontierPlanTest {
         assertTrue(walks(land, dock, new int[]{pier.x(), pier.y(), pier.z()}, new Box(-130, 60, -300, -20, 80, -100)), "along the river to the pier");
         assertTrue(walks(land, new int[]{pier.x(), pier.y(), pier.z()}, new int[]{deck.x(), deck.y(), deck.z()}, new Box(-100, 60, -150, -20, 150, -90)), "up through the pier to the square");
         assertTrue(walks(land, new int[]{-340, FrontierGround.PLAIN, 0}, new int[]{-150, FrontierGround.PLAIN, 0}, new Box(-345, 140, -30, -140, 150, 30)), "over the field onto the bridge");
+        RouteGraph.Node court = ways.node("black/gate/road/court");
+        assertTrue(walks(land, new int[]{-150, FrontierGround.PLAIN, 0}, new int[]{340, FrontierGround.PLAIN, 0}, new Box(-155, 140, -30, 345, 150, 30)), "across the whole bridge");
+        assertTrue(walks(land, new int[]{340, FrontierGround.PLAIN, 0}, new int[]{court.x(), court.y(), court.z()}, new Box(335, 140, -30, court.x() + 4, 152, 30)), "into the killing ground of the black gate");
     }
 
     @Test

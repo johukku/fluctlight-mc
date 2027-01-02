@@ -8,6 +8,7 @@ import com.fluctlight.mc.core.arch.Cell;
 import com.fluctlight.mc.core.arch.Fixture;
 import com.fluctlight.mc.core.arch.FixtureKind;
 import com.fluctlight.mc.core.frontier.FrontierPlan;
+import com.fluctlight.mc.core.village.VillageCloth;
 import com.fluctlight.mc.world.arch.ArchPalette;
 import com.fluctlight.mc.world.arch.FixtureTable;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -26,6 +27,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The masons of one generator: everything that is built on the frontier, chunk by chunk, in any order and on any
@@ -39,7 +41,10 @@ public final class FrontierWorks {
     }
 
     private final List<ArchCompiler> masons;
+    private final FrontierPlan plan;
     private final Map<Long, List<Placed>> furniture = new HashMap<>();
+    /** What stands in the village depends on the yarn it mends with, and so on the world. */
+    private final Map<VillageCloth, Map<Long, List<Placed>>> settled = new ConcurrentHashMap<>();
     private final Map<Long, List<Fixture>> inhabitants = new HashMap<>();
     /** The last few finished chunks, for those who ask for one height after the other. */
     private final Map<Long, List<ArchChunk>> recent = new LinkedHashMap<>(64, 0.75f, true) {
@@ -50,19 +55,29 @@ public final class FrontierWorks {
     };
 
     FrontierWorks(FrontierPlan plan) {
+        this.plan = plan;
         masons = plan.works().stream().map(ArchCompiler::new).toList();
-        Map<String, BlockState> names = new HashMap<>();
         for (ArchBlueprint work : plan.works()) {
             for (Fixture f : work.fixtures()) {
                 if (f.kind() == FixtureKind.WARHORSE) {
                     inhabitants.computeIfAbsent(ChunkPos.asLong(f.x() >> 4, f.z() >> 4), k -> new ArrayList<>()).add(f);
                 }
-                for (FixtureTable.Piece p : FixtureTable.of(f)) {
-                    BlockPos at = new BlockPos(f.x() + p.dx(), f.y() + p.dy(), f.z() + p.dz());
-                    furniture.computeIfAbsent(ChunkPos.asLong(at), k -> new ArrayList<>()).add(new Placed(at, names.computeIfAbsent(p.state(), FrontierWorks::parse)));
-                }
+            }
+            if (work != plan.settlement()) {
+                sort(work.fixtures(), furniture);
             }
         }
+    }
+
+    private static Map<Long, List<Placed>> sort(List<Fixture> fixtures, Map<Long, List<Placed>> into) {
+        Map<String, BlockState> names = new HashMap<>();
+        for (Fixture f : fixtures) {
+            for (FixtureTable.Piece p : FixtureTable.of(f)) {
+                BlockPos at = new BlockPos(f.x() + p.dx(), f.y() + p.dy(), f.z() + p.dz());
+                into.computeIfAbsent(ChunkPos.asLong(at), k -> new ArrayList<>()).add(new Placed(at, names.computeIfAbsent(p.state(), FrontierWorks::parse)));
+            }
+        }
+        return into;
     }
 
     private static BlockState parse(String name) {
@@ -73,8 +88,13 @@ public final class FrontierWorks {
         }
     }
 
-    List<Placed> furniture(ChunkPos at) {
-        return furniture.getOrDefault(at.toLong(), List.of());
+    List<Placed> furniture(ChunkPos at, VillageCloth cloth) {
+        List<Placed> out = new ArrayList<>(furniture.getOrDefault(at.toLong(), List.of()));
+        Box village = plan.settlement().bounds();
+        if (at.getMinBlockX() < village.x1() && at.getMaxBlockX() >= village.x0() && at.getMinBlockZ() < village.z1() && at.getMaxBlockZ() >= village.z0()) {
+            out.addAll(settled.computeIfAbsent(cloth, c -> sort(plan.settled(c), new HashMap<>())).getOrDefault(at.toLong(), List.of()));
+        }
+        return out;
     }
 
     List<Fixture> inhabitants(ChunkPos at) {

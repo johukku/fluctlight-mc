@@ -4,6 +4,8 @@ import com.fluctlight.mc.core.arch.Fixture;
 import com.fluctlight.mc.core.arch.FixtureKind;
 import com.fluctlight.mc.core.frontier.FrontierGround;
 import com.fluctlight.mc.core.frontier.FrontierPlan;
+import com.fluctlight.mc.core.realm.RealmAtlas;
+import com.fluctlight.mc.core.village.VillageCloth;
 import com.fluctlight.mc.registry.ModEntities;
 import com.google.common.base.Suppliers;
 import com.mojang.serialization.MapCodec;
@@ -217,8 +219,14 @@ public final class FrontierChunkGenerator extends NoiseBasedChunkGenerator {
         }
     }
 
+    /** The yarn its people will wear, once the book of villages knows them. */
+    public static VillageCloth clothOf(long seed) {
+        BlockPos bell = bell();
+        return VillageCloth.of(RealmAtlas.settlementId(seed, bell.getX(), bell.getY(), bell.getZ()));
+    }
+
     private void furnish(WorldGenLevel level, ChunkPos at) {
-        List<FrontierWorks.Placed> all = works.get().furniture(at);
+        List<FrontierWorks.Placed> all = works.get().furniture(at, clothOf(level.getSeed()));
         for (FrontierWorks.Placed p : all) {
             if (FrontierWorks.isNothing(level.getBlockState(p.at()))) {
                 level.setBlock(p.at(), p.state(), Block.UPDATE_CLIENTS);

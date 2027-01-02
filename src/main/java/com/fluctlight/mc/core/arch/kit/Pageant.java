@@ -41,6 +41,8 @@ public final class Pageant {
             "#oo++oo#",
             "#oo++oo#",
             "oooooooo"};
+    private static final String[] MIDDLE_RING = {".###..", "#.....", "#.oo.#", "#.oo.#", "#....#", ".####.", "..##.."};
+    private static final String[] MIDDLE_GATE = {"oo##oo", "o#oo#o", "######", "#o++o#", "######", "#o++o#", "oooooo"};
     private static final String[] SMALL_RING = {".#..", "#..#", "#oo#", ".##."};
     private static final String[] SMALL_GATE = {"o##o", "#oo#", "####", "o++o", "####", "o++o", "oooo"};
 
@@ -96,7 +98,7 @@ public final class Pageant {
             double py = (down - length * 0.42) * s;
             return white ? ring(px, py) : gate(px, py);
         }
-        String[] rows = half >= 5 ? white ? RING : GATE : white ? SMALL_RING : SMALL_GATE;
+        String[] rows = half >= 5 ? white ? RING : GATE : half == 4 ? white ? MIDDLE_RING : MIDDLE_GATE : white ? SMALL_RING : SMALL_GATE;
         int wide = rows[0].length() / 2;
         // Once or twice as tall as it is drawn would be a smear; a second sign further down is a long banner's due
         int first = half >= 5 ? 4 : 3;

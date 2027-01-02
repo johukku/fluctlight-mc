@@ -1,7 +1,10 @@
 package com.fluctlight.mc.tool;
 
 import com.fluctlight.mc.core.arch.ArchBlueprint;
+import com.fluctlight.mc.core.arch.ArchChunk;
+import com.fluctlight.mc.core.arch.ArchCompiler;
 import com.fluctlight.mc.core.arch.ArchGrid;
+import com.fluctlight.mc.core.frontier.FrontierPlan;
 import com.fluctlight.mc.core.arch.Fixture;
 import com.fluctlight.mc.world.arch.FixtureTable;
 import com.fluctlight.mc.core.arch.Box;
@@ -81,6 +84,8 @@ public final class ArchPreview {
     private byte[] light;
     private double[] sun = normal(0.45, 0.55, 0.70);
     private Weather weather = Weather.MORNING;
+    /** How far anybody sees: the twelve chunks of an ordinary game, or as good as for ever. */
+    private double seen = 900.0;
 
     /** One bit for every cube of eight blocks a side that has anything in it, and one for every block. */
     private final BitSet coarse = new BitSet();
@@ -129,12 +134,22 @@ public final class ArchPreview {
                 shots.of(plan);
             }
         }
+        for (String region : List.of("FrontierWest", "FrontierGate", "FrontierGorge", "FrontierEast")) {
+            if (only(args, region)) {
+                shots.frontier(region);
+            }
+        }
         if (shots.wants("Legacy")) {
             shots.legacy();
         }
         if (!UNKNOWN.isEmpty()) {
             System.out.println("No colour for " + UNKNOWN);
         }
+    }
+
+    /** These are large: only for somebody who has asked. */
+    private static boolean only(String[] args, String region) {
+        return java.util.Arrays.stream(args).anyMatch(a -> a.split(":")[0].equals(region));
     }
 
     private static List<ArchBlueprint> plans() {
@@ -178,6 +193,25 @@ public final class ArchPreview {
                     p.weather = v.weather();
                     p.sun = v.sun();
                     p.shoot(new File(folder, plan.name() + "_" + v.name() + ".png"), v.eye(), v.look(), v.sight());
+                }
+            }
+        }
+
+        /** Everything at once, as it stands in the world, and no farther than twelve chunks. */
+        void frontier(String region) throws IOException {
+            ArchPreview p = new ArchPreview(worldOf(switch (region) {
+                case "FrontierWest" -> new Box(-576, 48, -416, -272, 336, -176);
+                case "FrontierGorge" -> new Box(-208, 48, -160, 208, 336, 160);
+                case "FrontierGate" -> new Box(-576, 48, -192, -304, 336, 64);
+                default -> new Box(336, 48, -176, 624, 336, 64);
+            }));
+            p.seen = 192.0;
+            Views.stage(region, p);
+            for (Views.View v : Views.of(region)) {
+                if (wantsShot(region, v.name())) {
+                    p.weather = v.weather();
+                    p.sun = v.sun();
+                    p.shoot(new File(folder, region + "_" + v.name() + ".png"), v.eye(), v.look(), v.sight());
                 }
             }
         }
@@ -235,6 +269,73 @@ public final class ArchPreview {
             @Override
             public Box box() {
                 return plan.bounds();
+            }
+        };
+    }
+
+    private static World worldOf(Box region) {
+        FrontierPlan plan = FrontierPlan.get();
+        Site site = plan.ground();
+        short[] cells = new short[region.width() * region.height() * region.depth()];
+        List<ArchCompiler> compilers = plan.works().stream().map(ArchCompiler::new).toList();
+        IntStream.range(region.x0() >> 4, region.x1() >> 4).parallel().forEach(cx -> {
+            for (int cz = region.z0() >> 4; cz < region.z1() >> 4; cz++) {
+                for (ArchCompiler c : compilers) {
+                    Box b = c.plan().bounds();
+                    if (cx * 16 >= b.x1() || cx * 16 + 16 <= b.x0() || cz * 16 >= b.z1() || cz * 16 + 16 <= b.z0()) {
+                        continue;
+                    }
+                    ArchChunk chunk = c.chunk(cx, cz);
+                    for (int x = 0; x < 16; x++) {
+                        for (int z = 0; z < 16; z++) {
+                            for (int y = Math.max(region.y0(), b.y0()); y < Math.min(region.y1(), b.y1()); y++) {
+                                int cell = chunk.cell(x, y, z);
+                                if (cell != 0) {
+                                    cells[((cx * 16 + x - region.x0()) * region.depth() + cz * 16 + z - region.z0()) * region.height() + y - region.y0()] = (short) cell;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        Map<Integer, String> names = new ConcurrentHashMap<>();
+        Map<Long, String> set = new HashMap<>();
+        for (ArchBlueprint w : plan.works()) {
+            for (Fixture f : w.fixtures()) {
+                if (region.contains(f.x(), f.y(), f.z())) {
+                    FixtureTable.of(f).forEach(q -> set.put(key(f.x() + q.dx(), f.y() + q.dy(), f.z() + q.dz()), q.state()));
+                }
+            }
+        }
+        return new World() {
+            @Override
+            public String at(int x, int y, int z) {
+                String fixture = set.get(key(x, y, z));
+                if (fixture != null) {
+                    return fixture;
+                }
+                int cell = region.contains(x, y, z) ? cells[((x - region.x0()) * region.depth() + z - region.z0()) * region.height() + y - region.y0()] : 0;
+                if (cell != 0) {
+                    String name = names.computeIfAbsent(cell, StoneTable::state);
+                    return name.equals("air") ? null : name;
+                }
+                return y < site.surface(x, z) ? land(site, x, y, z) : y < site.water(x, z) ? "water" : null;
+            }
+
+            @Override
+            public int surface(int x, int z) {
+                return Math.max(site.surface(x, z), site.water(x, z));
+            }
+
+            @Override
+            public int water(int x, int z) {
+                return site.water(x, z);
+            }
+
+            @Override
+            public Box box() {
+                return region;
             }
         };
     }
@@ -370,7 +471,7 @@ public final class ArchPreview {
                 if (light[n] < l - 1) {
                     String s = world.at(x, y, z);
                     light[n] = (byte) (l - 1);
-                    if (s == null || boxes(s) != CUBE) {
+                    if (s == null || boxes(s) != CUBE || s.contains("glass")) {
                         open.add(new int[]{x, y, z});
                     }
                 }
@@ -448,14 +549,30 @@ public final class ArchPreview {
     }
 
     private double[] colour(double[] eye, double[] d, double pixel) {
+        return colour(eye, d, pixel, 0.0, 3);
+    }
+
+    /** @param gone so far the ray has come already, through windows */
+    private double[] colour(double[] eye, double[] d, double pixel, double gone, int panes) {
         double[] sky = sky(d);
-        Hit hit = cast(eye, d, 900.0, false);
+        Hit hit = cast(eye, d, Math.min(900.0, seen) - gone, false);
         if (hit == null) {
             return sky;
         }
         double[] at = {eye[0] + d[0] * hit.t, eye[1] + d[1] * hit.t, eye[2] + d[2] * hit.t};
         String block = block(hit.state);
-        double[] c = texture(block, at, hit, hit.t * pixel);
+        double[] c = texture(block, at, hit, (hit.t + gone) * pixel);
+        if (panes > 0 && block.contains("glass")) {
+            double[] through = {at[0] + d[0] * 1.01, at[1] + d[1] * 1.01, at[2] + d[2] * 1.01};
+            double[] behind = colour(through, d, pixel, gone + hit.t + 1.01, panes - 1);
+            double clear = block.contains("stained") ? 0.75 : 0.95;
+            double film = weather == Weather.NIGHT ? 0.03 : 0.22;
+            double[] tint = block.contains("stained") ? c : new double[]{1.0, 1.0, 1.0};
+            for (int i = 0; i < 3; i++) {
+                c[i] = behind[i] * clear * (0.25 + 1.1 * tint[i]) + c[i] * film;
+            }
+            return c;
+        }
         int ax = (int) Math.floor(at[0] + hit.n[0] * 0.01);
         int ay = (int) Math.floor(at[1] + hit.n[1] * 0.01);
         int az = (int) Math.floor(at[2] + hit.n[2] * 0.01);
@@ -494,7 +611,8 @@ public final class ArchPreview {
         c[0] *= r;
         c[1] *= g;
         c[2] *= b;
-        double haze = 1.0 - Math.exp(-hit.t / (weather == Weather.RAIN ? 420.0 : 1500.0));
+        double haze = seen < 900.0 ? Math.max(0.0, Math.min(1.0, (hit.t + gone - 0.66 * seen) / (0.34 * seen)))
+                : 1.0 - Math.exp(-(hit.t + gone) / (weather == Weather.RAIN ? 420.0 : 1500.0));
         double[] far = sky(new double[]{d[0], 0.0, d[2]});
         for (int i = 0; i < 3; i++) {
             c[i] = c[i] * (1.0 - haze) + far[i] * haze;
@@ -567,7 +685,7 @@ public final class ArchPreview {
             double v = hit.n[1] != 0 ? at[2] : -at[1];
             int tu = (int) Math.floor((u - Math.floor(u)) * 16.0) & 15;
             int tv = (int) Math.floor((v - Math.floor(v)) * 16.0) & 15;
-            rgb = t[tv * 16 + tu];
+            rgb = t[tv * 16 + tu] >>> 24 < 128 ? t[256] : t[tv * 16 + tu];
         }
         return new double[]{(rgb >> 16 & 255) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0};
     }
@@ -884,6 +1002,17 @@ public final class ArchPreview {
                         p.person(x, 40, 32.5, false);
                     }
                 }
+                case "FrontierWest" -> {
+                    for (int[] at : FrontierPlan.neighbours()) {
+                        p.person(at[0] + 0.5, at[1], at[2] + 0.5, (at[0] & 1) == 0);
+                    }
+                }
+                case "FrontierGorge" -> {
+                    p.army(NationId.CANDELIS, 300, 9, -36, 144, 0, 1, 0);
+                    p.army(NationId.ORDVARG, 300, 12, 36, 144, 0, -1, 0);
+                }
+                case "FrontierGate" -> p.army(NationId.CANDELIS, 300, 9, -400, 144, 0, 1, 0);
+                case "FrontierEast" -> p.army(NationId.ORDVARG, 300, 5, 440, 144, 0, -1, 0);
                 case "WhiteGrandGate" -> {
                     p.army(NationId.CANDELIS, 300, 3, 0, 0, 66, 0, 1);
                     for (int x = -24; x <= 24; x += 6) {
@@ -917,6 +1046,35 @@ public final class ArchPreview {
         static List<View> of(String name) {
             List<View> out = new ArrayList<>();
             switch (name) {
+                case "FrontierWest" -> {
+                    int[] a = FrontierPlan.awakening();
+                    int vx = FrontierPlan.VILLAGE_X;
+                    int vz = FrontierPlan.VILLAGE_Z;
+                    View first = day("awakening", a[0] + 0.5, a[1] + ON_FOOT, a[2] + 0.5, vx - 110, 206, vz);
+                    out.add(first);
+                    out.add(as(first, "awakeningnight", Weather.NIGHT));
+                    out.add(day("square", vx + 2.5, 144 + ON_FOOT, vz - 17.5, vx - 12, 150, vz + 30));
+                    out.add(day("dais", vx + 0.5, 156 + ON_FOOT, vz + 4.5, vx + 30, 156, vz + 24));
+                    out.add(day("westlane", vx - 22, 144 + ON_FOOT, vz + 0.5, vx - 110, 190, vz));
+                    out.add(day("fromeast", vx + 76, 144 + ON_FOOT, vz + 4, vx - 60, 176, vz));
+                }
+                case "FrontierGate" -> {
+                    View front = day("front", -330, 144 + ON_FOOT, 30, -500, 218, -4);
+                    out.add(front);
+                    out.add(as(front, "night", Weather.NIGHT));
+                    out.add(day("yard", -424, 144 + ON_FOOT, -30, -478, 156, -66));
+                }
+                case "FrontierGorge" -> {
+                    View rim = day("rim", -176, 144 + ON_FOOT, 100, -20, 150, -20);
+                    out.add(rim);
+                    out.add(as(rim, "rimnight", Weather.NIGHT));
+                    out.add(day("battle", -90, 144 + MOUNTED, 60, 30, 152, -10));
+                    out.add(day("bank", -60, 64 + ON_FOOT, 148, 10, 130, 10));
+                }
+                case "FrontierEast" -> {
+                    out.add(day("field", 400, 144 + ON_FOOT, 40, 560, 226, -10));
+                    out.add(as(day("", 400, 144 + ON_FOOT, 40, 560, 226, -10), "night", Weather.NIGHT));
+                }
                 case "WhiteCurtainWall", "BlackCurtainWall" -> {
                     int walk = name.startsWith("White") ? 37 : 44;
                     View far = day("200m", 200, ON_FOOT, 30, 0, 30, 20);

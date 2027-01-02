@@ -68,7 +68,7 @@ final class FrontierStage {
     /** @return milliseconds per chunk, everything up to light and entities included */
     static double build(ServerLevel level, BlockPos middle, int halfX, int halfZ) {
         // The tests run in a world without structures, and nobody plays in one of those
-        WorldOptions bare = options(level, WorldOptions.defaultWithRandomSeed());
+        WorldOptions bare = options(level, new WorldOptions(level.getSeed(), true, false));
         long start = System.nanoTime();
         try {
             FrontierWorld.prepare(level, middle, halfX, halfZ);

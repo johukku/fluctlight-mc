@@ -1,5 +1,7 @@
 package com.fluctlight.mc.gametest;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import com.fluctlight.mc.world.arch.FixtureTable;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.ai.body.SafeGround;
 import com.fluctlight.mc.core.arch.Fixture;
@@ -216,6 +218,10 @@ public final class FrontierGorgeGameTests {
         }
         test.assertTrue(beds <= 14, beds + " beds");
         test.assertValueEqual(missing, 0, "fixtures that never came");
+        for (Fixture f : FrontierPlan.get().settled(FrontierChunkGenerator.clothOf(level.getSeed()))) {
+            BlockPos p = new BlockPos(f.x(), f.y(), f.z());
+            test.assertFalse(f.kind() == FixtureKind.WOOL && f.tint() >= 0 && !level.getBlockState(p).is(BuiltInRegistries.BLOCK.get(ResourceLocation.withDefaultNamespace(FixtureTable.of(f).getFirst().state()))), "cloth of another village at " + p);
+        }
         int people = level.getEntitiesOfClass(Villager.class, new AABB(bell).inflate(80.0)).size();
         test.assertTrue(people >= 5, "only " + people + " villagers");
 

@@ -4,6 +4,7 @@ import com.fluctlight.mc.core.arch.ArchBlueprint;
 import com.fluctlight.mc.core.arch.ArchStyle;
 import com.fluctlight.mc.core.arch.Box;
 import com.fluctlight.mc.core.arch.Draft;
+import com.fluctlight.mc.core.arch.Fixture;
 import com.fluctlight.mc.core.arch.RouteGraph;
 import com.fluctlight.mc.core.arch.kit.BlackCurtainWall;
 import com.fluctlight.mc.core.arch.kit.BlackGrandGate;
@@ -11,6 +12,7 @@ import com.fluctlight.mc.core.arch.kit.CanopyBridgePrototype;
 import com.fluctlight.mc.core.arch.kit.WhiteCurtainWall;
 import com.fluctlight.mc.core.arch.kit.WhiteGrandGate;
 import com.fluctlight.mc.core.village.SpoolVillage;
+import com.fluctlight.mc.core.village.VillageCloth;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,7 +55,7 @@ public final class FrontierPlan {
 
     private FrontierPlan() {
         ground = new FrontierGround((x, z) -> FrontierGround.PLAIN + SpoolVillage.ground(x - VILLAGE_X, z - VILLAGE_Z));
-        village = village();
+        village = village(SpoolVillage.CLOTH);
         works = List.of(paths(), white(), black(), bridge(), village);
         List<Box> keep = new ArrayList<>(FrontierGround.level());
         works.forEach(w -> keep.add(w.bounds()));
@@ -184,9 +186,14 @@ public final class FrontierPlan {
         BlackCurtainWall.line(d.mirror().move(flank, 0, 0).under(tag + "black/north"), WALL_END - flank, TOWER_Z - flank);
     }
 
-    private ArchBlueprint village() {
+    /** The furniture of the village, in the cloth it mends with. Everything else about it is always the same. */
+    public List<Fixture> settled(VillageCloth cloth) {
+        return village(cloth).fixtures();
+    }
+
+    private ArchBlueprint village(VillageCloth cloth) {
         Draft d = new Draft(ArchStyle.FRONTIER);
-        SpoolVillage.raise(d.move(VILLAGE_X, FrontierGround.PLAIN, VILLAGE_Z));
+        SpoolVillage.raise(d.move(VILLAGE_X, FrontierGround.PLAIN, VILLAGE_Z), cloth);
         Box b = SpoolVillage.BOUNDS;
         return finish(d, "SpoolVillage", new Box(b.x0() + VILLAGE_X, b.y0() + FrontierGround.PLAIN, b.z0() + VILLAGE_Z, b.x1() + VILLAGE_X, b.y1() + FrontierGround.PLAIN, b.z1() + VILLAGE_Z));
     }
