@@ -79,8 +79,10 @@ class LegionAssetsTest {
             assertFalse(variants.isEmpty(), voice);
             for (JsonElement e : variants) {
                 JsonObject variant = e.getAsJsonObject();
-                // Without the type the game would look for a file of that name
-                assertEquals("event", variant.get("type").getAsString(), voice);
+                // Without the type the game would look for a file of that name. That is meant where a sound has to carry farther than its event
+                if (!variant.has("attenuation_distance")) {
+                    assertEquals("event", variant.get("type").getAsString(), voice);
+                }
                 assertTrue(variant.get("name").getAsString().startsWith("minecraft:"), voice);
                 for (String number : new String[]{"volume", "pitch", "weight"}) {
                     assertTrue(!variant.has(number) || variant.get(number).getAsFloat() > 0.0f, voice + " " + number);

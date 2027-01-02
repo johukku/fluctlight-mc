@@ -1,5 +1,6 @@
 package com.fluctlight.mc.client.legion;
 
+import com.fluctlight.mc.core.atmos.Wind;
 import com.fluctlight.mc.core.legion.CloakChain;
 import com.fluctlight.mc.core.legion.LegionClass;
 import com.fluctlight.mc.core.legion.WeaponBeat;
@@ -121,7 +122,7 @@ final class CloakStates {
         double aside = (cos * dx + sin * dz) / ticks;
         long now = soldier.level().getGameTime();
         double wind = strength(now);
-        double from = now * 0.0007;
+        double from = Wind.angle(now);
         double windX = Math.cos(from) * wind;
         double windZ = Math.sin(from) * wind;
         // A wind in the face lifts the cloth just as riding does
@@ -170,9 +171,7 @@ final class CloakStates {
 
     /** How hard the wind blows, 0 to 1. The same for everyone: the cloaks of a whole line move together. */
     static double strength(double now) {
-        double t = now % 1_000_000.0;
-        double gusts = 0.45 + 0.30 * Math.sin(t * 0.017) + 0.17 * Math.sin(t * 0.053 + 1.3) + 0.08 * Math.sin(t * 0.21 + 0.7);
-        return Mth.clamp(gusts, 0.0, 1.0);
+        return Wind.strength(now);
     }
 
     /** The clock of the wind, small enough to be exact between two ticks. */
