@@ -1,7 +1,12 @@
 package com.fluctlight.mc.core.arch.kit;
 
 import com.fluctlight.mc.core.arch.BlockRole;
+import com.fluctlight.mc.core.arch.Box;
+import com.fluctlight.mc.core.arch.Draft;
+import com.fluctlight.mc.core.arch.Draft.Masonry;
 import com.fluctlight.mc.core.arch.ReliefSheet;
+import com.fluctlight.mc.core.arch.Solid;
+import com.fluctlight.mc.core.arch.kit.Joinery.Plan;
 
 /**
  * How the white nation draws a wall: round arches set back in three steps, buttresses that grow thinner toward the top,
@@ -13,11 +18,20 @@ final class WhiteWork {
     static final int WALK = 37;
     static final int TOP = 46;
 
+    /** From here up the windows of the wall have glass in them. */
+    private static final int GLAZED = 14;
+
     private WhiteWork() {
     }
 
+    /** Middle of the first bay between two ends. */
+    static int firstBay(int u0, int u1) {
+        return u0 + Math.floorMod(u1 - u0, BAY) / 2 + BAY / 2;
+    }
+
     /**
-     * The great wall, a whole number of bays long. Each bay is one blind arch between two buttresses.
+     * The great wall. Each bay is one window between two buttresses, lit from behind; what is left over of an uneven
+     * length stays plain at both ends.
      *
      * @param enemy whether the side looks at the enemy: merlons and scars there, a balustrade on the other side
      */
@@ -25,12 +39,16 @@ final class WhiteWork {
         ReliefSheet s = ReliefSheet.masonry(u0, u1, TOP).batter(2, 12);
         s.ledge(u0, 32, u1, 33, 1, BlockRole.TRIM);
         int deep = enemy ? -5 : -4;
-        for (int c = u0 + BAY / 2; c < u1; c += BAY) {
+        for (int c = firstBay(u0, u1); c + BAY / 2 <= u1; c += BAY) {
             s.hood(c, 8, 1, 6, 20, 8, 2, BlockRole.TRIM);
             s.arch(c, 8, 6, 20, 8, -1, null);
             s.arch(c, 7, 6, 20, 7, -2, null);
             s.arch(c, 6, 6, 20, 6, -3, BlockRole.TRIM);
             s.arch(c, 5, 6, 20, 5, deep, BlockRole.RECESS);
+            int middle = c;
+            s.stroke(c - 5, GLAZED, c + 5, 26, ReliefSheet.round(middle, 5, 20, 5), (u, v, was) -> was, BlockRole.GLASS);
+            s.stroke(c - 5, 20, c + 5, 26, (u, v) -> ReliefSheet.round(middle, 5, 20, 5).covers(u, v) && !ReliefSheet.round(middle, 4, 20, 4).covers(u, v),
+                    (u, v, was) -> was, BlockRole.GLASS_MARK);
             // Something of human size at the back of the arch: windows over windows, sills, and a post between them
             s.rect(c - 5, 6, c + 5, 8, -2, BlockRole.TRIM);
             s.rect(c - 1, 8, c + 1, 19, deep + 2, BlockRole.TRIM);
@@ -140,7 +158,8 @@ final class WhiteWork {
             int spring = niches[i + 1];
             s.hood(0, w - 1.0, 1, foot, spring, w - 1.0, 1, BlockRole.TRIM);
             s.arch(0, w - 1.0, foot, spring, w - 1.0, -1, null);
-            s.arch(0, w - 2.0, foot, spring, w - 2.0, -deep, BlockRole.RECESS);
+            s.arch(0, w - 2.0, foot, spring, w - 2.0, -deep, BlockRole.GLASS);
+            s.hood(0, w - 3.0, 1, spring, spring, w - 3.0, -deep, BlockRole.GLASS_MARK);
             s.rect((int) (1 - w), foot, (int) (w - 1), foot + 2, 1, BlockRole.TRIM);
             s.rect(-1, foot + 2, 1, spring, 1 - deep, BlockRole.TRIM);
             for (int v = foot + 9; v < spring - 1; v += 8) {
@@ -156,6 +175,7 @@ final class WhiteWork {
         ReliefSheet s = ReliefSheet.masonry(-half, half, tall);
         for (int i = 0; i < niches.length; i += 2) {
             s.arch(0, half - 2, niches[i], niches[i + 1], 1.4 * (half - 2), -2, BlockRole.RECESS);
+            s.stroke(-1, niches[i] + 2, 1, niches[i + 1] + 1, (u, v) -> true, (u, v, was) -> was, BlockRole.GLASS);
             for (int v = niches[i] + 9; v < niches[i + 1] - 1; v += 8) {
                 s.rect(2 - half, v, half - 2, v + 1, -1, BlockRole.TRIM);
             }
@@ -170,7 +190,8 @@ final class WhiteWork {
         for (int c = u0 + 6; c + 6 <= u1; c += 12) {
             for (int foot = 8; foot + 20 < tall; foot += 24) {
                 s.arch(c, 4, foot, foot + 12, 4, -1, BlockRole.TRIM);
-                s.arch(c, 3, foot, foot + 12, 3, -3, BlockRole.RECESS);
+                s.arch(c, 3, foot, foot + 12, 3, -3, BlockRole.GLASS);
+                s.hood(c, 2, 1, foot + 12, foot + 12, 2, -3, BlockRole.GLASS_MARK);
                 s.rect(c - 4, foot, c + 4, foot + 1, 1, BlockRole.TRIM);
                 s.rect(c - 3, foot + 7, c + 3, foot + 8, -2, BlockRole.TRIM);
                 s.rect(c - 1, foot + 1, c + 1, foot + 13, -2, BlockRole.TRIM);
@@ -209,5 +230,18 @@ final class WhiteWork {
                 s.gap(u, top + 3, u + 1, top + 5);
             }
         }
+    }
+
+    /** A small tower that grows out of a corner, with a needle for a roof. */
+    static void turret(Draft c, int half, int roof) {
+        Plan p = new Plan(half, 2);
+        for (int i = 1; i <= half; i++) {
+            c.mass(new Box(-i, i - half - 1, -i, i, i - half, i), Solid.octagon(i, Math.min(2, i)), Masonry.of(BlockRole.TRIM));
+        }
+        Joinery.tier(c, p, 0, 8, Masonry.of(BlockRole.ASHLAR));
+        c.paint(new Box(-half, 3, -1, half, 6, 1), BlockRole.RECESS);
+        c.paint(new Box(-1, 3, -half, 1, 6, half), BlockRole.RECESS);
+        Joinery.tier(c, p.grow(1), 7, 8, Masonry.of(BlockRole.TRIM));
+        Pageant.spire(c, 0, 0, 8, roof, half + 0.9, 0.5, BlockRole.ROOF);
     }
 }
