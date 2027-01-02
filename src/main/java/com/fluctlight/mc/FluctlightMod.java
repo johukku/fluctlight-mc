@@ -1,6 +1,5 @@
 package com.fluctlight.mc;
 
-import com.fluctlight.mc.client.atmosphere.AtmosphereConfig;
 import com.fluctlight.mc.command.FmarkCommand;
 import com.fluctlight.mc.attachment.FluctlightAttachments;
 import com.fluctlight.mc.network.FluctlightNetworking;
@@ -15,12 +14,10 @@ import com.fluctlight.mc.server.FluctlightServerHandler;
 import com.fluctlight.mc.society.RealmTreaties;
 import com.fluctlight.mc.world.frontier.FrontierWorld;
 import com.mojang.logging.LogUtils;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -53,9 +50,6 @@ public class FluctlightMod {
 
         LegacyNames.adoptServerConfig(FMLPaths.CONFIGDIR.get());
         modContainer.registerConfig(ModConfig.Type.SERVER, FluctlightConfig.SPEC);
-        if (FMLEnvironment.dist == Dist.CLIENT) {
-            modContainer.registerConfig(ModConfig.Type.CLIENT, AtmosphereConfig.SPEC);
-        }
         modEventBus.addListener(FluctlightNetworking::registerPayloads);
         modEventBus.addListener(ModEntities::createAttributes);
         NeoForge.EVENT_BUS.register(new FluctlightServerHandler());
