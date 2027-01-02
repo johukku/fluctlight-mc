@@ -63,6 +63,12 @@ final class Arena {
 
     /** Somebody has to be there, or nothing thinks. */
     void addOnlooker() {
+        Vec3 corner = at(1.5, 6, 1.5);
+        visit(level, corner.x, corner.y, corner.z);
+    }
+
+    /** Anywhere, in any level. */
+    static ServerPlayer visit(ServerLevel level, double x, double y, double z) {
         ServerPlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "onlooker"));
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
@@ -77,9 +83,9 @@ final class Arena {
             }
         };
         player.setGameMode(GameType.CREATIVE);
-        Vec3 corner = at(1.5, 6, 1.5);
-        player.moveTo(corner.x, corner.y, corner.z);
+        player.moveTo(x, y, z);
         level.addNewPlayer(player);
+        return player;
     }
 
     Vec3 at(double x, double y, double z) {

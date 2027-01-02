@@ -36,13 +36,15 @@ public final class Draft {
     private final Frame frame;
     private final ArchStyle style;
     private final String tag;
+    /** In front of names that begin with a slash. */
+    private final String root;
 
     public Draft(ArchStyle style) {
-        this(new ArrayList<>(), new RouteGraph.Builder(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), Frame.HERE, style, "");
+        this(new ArrayList<>(), new RouteGraph.Builder(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), Frame.HERE, style, "", "");
     }
 
     private Draft(List<Part> parts, RouteGraph.Builder routes, List<ArchBlueprint.Lane> lanes, List<ArchBlueprint.Door> doors,
-                  List<ArchBlueprint.Front> fronts, List<int[]> entries, List<Fixture> fixtures, Frame frame, ArchStyle style, String tag) {
+                  List<ArchBlueprint.Front> fronts, List<int[]> entries, List<Fixture> fixtures, Frame frame, ArchStyle style, String tag, String root) {
         this.parts = parts;
         this.routes = routes;
         this.lanes = lanes;
@@ -53,10 +55,11 @@ public final class Draft {
         this.frame = frame;
         this.style = style;
         this.tag = tag;
+        this.root = root;
     }
 
     private Draft with(Frame f, ArchStyle s, String t) {
-        return new Draft(parts, routes, lanes, doors, fronts, entries, fixtures, f, s, t);
+        return new Draft(parts, routes, lanes, doors, fronts, entries, fixtures, f, s, t, root);
     }
 
     public Draft move(int x, int y, int z) {
@@ -73,6 +76,11 @@ public final class Draft {
 
     public Draft in(ArchStyle other) {
         return with(frame, other, tag);
+    }
+
+    /** A whole building of its own among others: even names that begin with a slash stay inside it. */
+    public Draft under(String building) {
+        return new Draft(parts, routes, lanes, doors, fronts, entries, fixtures, frame, style, building + "/", building + "/");
     }
 
     /** Names of places get this in front of them. */
@@ -218,7 +226,7 @@ public final class Draft {
     }
 
     private String full(String name) {
-        return name.startsWith("/") ? name.substring(1) : tag + name;
+        return name.startsWith("/") ? root + name.substring(1) : tag + name;
     }
 
     public Draft lane(String name, int x0, int z0, int x1, int z1, int y, int height) {

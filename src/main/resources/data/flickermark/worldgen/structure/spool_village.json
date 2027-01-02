@@ -1,0 +1,15 @@
+{
+  "type": "flickermark:realm_place",
+  "biomes": [
+    "flickermark:frontier_band_0",
+    "flickermark:frontier_band_1",
+    "flickermark:frontier_band_2",
+    "flickermark:frontier_band_3",
+    "flickermark:frontier_band_4",
+    "flickermark:frontier_band_5",
+    "flickermark:frontier_band_6"
+  ],
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "none"
+}

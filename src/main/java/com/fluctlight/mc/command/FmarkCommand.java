@@ -1,6 +1,7 @@
 package com.fluctlight.mc.command;
 
 import com.fluctlight.mc.ai.body.SafeGround;
+import com.fluctlight.mc.core.arch.kit.CanopyBridgePrototype;
 import com.fluctlight.mc.core.legion.BattlePlan;
 import com.fluctlight.mc.core.legion.Deed;
 import com.fluctlight.mc.core.legion.DeedLog;
@@ -11,6 +12,7 @@ import com.fluctlight.mc.entity.legion.Stillness;
 import com.fluctlight.mc.society.BattleMuster;
 import com.fluctlight.mc.society.LegionConduct;
 import com.fluctlight.mc.society.WarBanners;
+import com.fluctlight.mc.world.frontier.FrontierWorld;
 import com.fluctlight.mc.world.valley.TwinGateValley;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
@@ -26,6 +28,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.AABB;
@@ -50,6 +53,10 @@ public final class FmarkCommand {
     /** A refusal is what people ask about: for so long it is told before a charge that came after it. */
     private static final long REFUSAL_FIRST = 200L;
 
+    /** Whoever is this close to the middle of the bridge can see what happens there. */
+    private static final double ON_THE_BRIDGE = 130.0;
+
+    private static final SimpleCommandExceptionType NO_FRONTIER = error("frontier.elsewhere");
     private static final SimpleCommandExceptionType NO_BANNER = error("banner.none");
     private static final SimpleCommandExceptionType STILL_ALREADY = error("freeze.already");
     private static final SimpleCommandExceptionType NOT_STILL = error("unfreeze.not_frozen");
@@ -76,6 +83,7 @@ public final class FmarkCommand {
                 .then(Commands.literal("trace")
                         .then(Commands.argument("target", EntityArgument.entity())
                                 .executes(c -> trace(c.getSource(), EntityArgument.getEntity(c, "target")))))
+                .then(frontier())
                 .then(RealmCommand.nation())
                 .then(RealmCommand.village()));
     }
@@ -96,16 +104,46 @@ public final class FmarkCommand {
     }
 
     private static <T extends ArgumentBuilder<CommandSourceStack, T>> T orInValley(T node, boolean placed) {
-        return node.executes(c -> start(c, placed, false))
-                .then(Commands.literal("valley").executes(c -> start(c, placed, true)));
+        node.executes(c -> start(c, placed, Field.OPEN)).then(Commands.literal("valley").executes(c -> start(c, placed, Field.VALLEY)));
+        // The bridge is where it is
+        return placed ? node : node.then(Commands.literal("bridge").executes(c -> start(c, false, Field.BRIDGE)));
+    }
+
+    /** What lies under the two lines. */
+    private enum Field {
+        OPEN, VALLEY, BRIDGE
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> frontier() {
+        LiteralArgumentBuilder<CommandSourceStack> out = Commands.literal("frontier").requires(FmarkCommand::isDirector);
+        for (FrontierWorld.Place place : FrontierWorld.Place.values()) {
+            out.then(Commands.literal(place.key()).executes(c -> visit(c.getSource(), place)));
+        }
+        return out;
+    }
+
+    private static int visit(CommandSourceStack source, FrontierWorld.Place place) throws CommandSyntaxException {
+        ServerLevel level = frontierOf(source);
+        place.bring(source.getPlayerOrException(), level);
+        source.sendSuccess(() -> Component.translatable(KEY + "frontier." + place.key()), false);
+        return 1;
+    }
+
+    private static ServerLevel frontierOf(CommandSourceStack source) throws CommandSyntaxException {
+        ServerLevel level = FrontierWorld.of(source.getServer());
+        if (level == null) {
+            throw NO_FRONTIER.create();
+        }
+        return level;
     }
 
     // ---- Battle ---------------------------------------------------------------------------------------
 
     /** @return how many soldiers stand there now */
-    private static int start(CommandContext<CommandSourceStack> c, boolean placed, boolean valley) throws CommandSyntaxException {
+    private static int start(CommandContext<CommandSourceStack> c, boolean placed, Field field) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
-        ServerLevel level = source.getLevel();
+        boolean valley = field == Field.VALLEY;
+        ServerLevel level = field == Field.BRIDGE ? frontierOf(source) : source.getLevel();
         BlockPos at = placed ? BlockPosArgument.getLoadedBlockPos(c, "pos") : BlockPos.containing(source.getPosition());
         int white = IntegerArgumentType.getInteger(c, "white");
         int black = IntegerArgumentType.getInteger(c, "black");
@@ -118,6 +156,13 @@ public final class FmarkCommand {
             liftOut(source.getEntity(), level);
         } else {
             Vec3 middle = Vec3.atBottomCenterOf(at);
+            if (field == Field.BRIDGE) {
+                middle = FrontierWorld.middleOfBridge();
+                FrontierWorld.prepare(level, BlockPos.containing(middle), CanopyBridgePrototype.SQUARE_X, CanopyBridgePrototype.SQUARE_Z);
+                if (source.getEntity() instanceof ServerPlayer player && (player.level() != level || player.distanceToSqr(middle) > ON_THE_BRIDGE * ON_THE_BRIDGE)) {
+                    FrontierWorld.Place.BRIDGE.bring(player, level);
+                }
+            }
             double half = BattlePlan.apartFor(Math.max(white, black)) / 2.0;
             left = middle.add(-half, 0.0, 0.0);
             right = middle.add(half, 0.0, 0.0);

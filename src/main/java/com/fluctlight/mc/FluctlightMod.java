@@ -13,6 +13,7 @@ import com.fluctlight.mc.registry.ModSounds;
 import com.fluctlight.mc.registry.ModStructures;
 import com.fluctlight.mc.server.FluctlightServerHandler;
 import com.fluctlight.mc.society.RealmTreaties;
+import com.fluctlight.mc.world.frontier.FrontierWorld;
 import com.mojang.logging.LogUtils;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -59,6 +60,7 @@ public class FluctlightMod {
         modEventBus.addListener(ModEntities::createAttributes);
         NeoForge.EVENT_BUS.register(new FluctlightServerHandler());
         NeoForge.EVENT_BUS.addListener(FmarkCommand::register);
+        FrontierWorld.register(NeoForge.EVENT_BUS);
         // The next world opened in the same session begins with treaties of its own
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> RealmTreaties.ledger().reset());
 
