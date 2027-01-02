@@ -56,12 +56,12 @@ public final class ArchPreview {
     private static final Map<String, Integer> PLAIN = Map.of("figure_white", 0xE9E6DA, "figure_black", 0x1D1B22, "figure_gold", 0xD9B043, "figure_red", 0x9E2A22,
             "horse_white", 0xCFC6B4, "horse_black", 0x3A322E, "grass_land", 0x6F8F4A, "rock_land", 0x77736B, "gravel_land", 0x8F867A, "water", 0x3C6488);
 
-    private enum Weather {
+    enum Weather {
         MORNING, NIGHT, RAIN
     }
 
     /** What stands at a place: the name of a block state, or null for air. */
-    private interface World {
+    interface World {
         String at(int x, int y, int z);
 
         int surface(int x, int z);
@@ -93,7 +93,7 @@ public final class ArchPreview {
     private final Box near;
     private final int nearTall;
 
-    private ArchPreview(World world) {
+    ArchPreview(World world) {
         this.world = world;
         Box b = world.box();
         near = new Box(Math.floorDiv(b.x0(), 8) * 8, Math.floorDiv(b.y0(), 8) * 8, Math.floorDiv(b.z0(), 8) * 8, Math.floorDiv(b.x1() + 7, 8) * 8,
@@ -232,7 +232,7 @@ public final class ArchPreview {
         }
     }
 
-    private static World worldOf(ArchBlueprint plan) {
+    static World worldOf(ArchBlueprint plan) {
         ArchGrid grid = ArchGrid.build(plan);
         Site site = plan.site();
         boolean gate = plan.name().endsWith("GrandGate");
@@ -397,7 +397,7 @@ public final class ArchPreview {
         put(x - 0.20, y + 1.45, z - 0.20, x + 0.20, y + 1.85, z + 0.20, white ? "figure_gold" : "figure_red");
     }
 
-    private void rider(double x, double y, double z, double fx, double fz, boolean white) {
+    void rider(double x, double y, double z, double fx, double fz, boolean white) {
         double lx = Math.abs(fx) > Math.abs(fz) ? 0.95 : 0.32;
         double lz = Math.abs(fx) > Math.abs(fz) ? 0.32 : 0.95;
         String horse = white ? "horse_white" : "horse_black";
@@ -493,6 +493,13 @@ public final class ArchPreview {
     }
 
     // ---- One picture ----------------------------------------------------------------------------------
+
+    /** One picture, in the weather and by the sun that are wanted. */
+    void shoot(File file, double[] eye, double[] look, double sight, Weather weather, double[] sun) throws IOException {
+        this.weather = weather;
+        this.sun = normal(sun[0], sun[1], sun[2]);
+        shoot(file, eye, look, sight);
+    }
 
     private void shoot(File file, double[] eye, double[] look, double sight) throws IOException {
         if (light == null) {
@@ -685,6 +692,11 @@ public final class ArchPreview {
             double v = hit.n[1] != 0 ? at[2] : -at[1];
             int tu = (int) Math.floor((u - Math.floor(u)) * 16.0) & 15;
             int tv = (int) Math.floor((v - Math.floor(v)) * 16.0) & 15;
+            if (block.endsWith("lantern") && !block.startsWith("sea")) {
+                // The body of a lantern is in a corner of its picture, six by nine
+                tu = Math.max(0, Math.min(5, tu - 5));
+                tv = Math.max(0, Math.min(8, tv - 7)) + (hit.n[1] != 0 ? 7 : 0);
+            }
             rgb = t[tv * 16 + tu] >>> 24 < 128 ? t[256] : t[tv * 16 + tu];
         }
         return new double[]{(rgb >> 16 & 255) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0};
@@ -737,7 +749,7 @@ public final class ArchPreview {
                 }
                 n = Math.max(1, n);
                 out[256] = (int) (red / n) << 16 | (int) (green / n) << 8 | (int) (blue / n);
-                if (name.startsWith("water") || name.contains("grass") || name.contains("leaves") || name.contains("fern")) {
+                if (name.startsWith("water") || name.contains("grass") || name.contains("leaves") && !name.contains("azalea") && !name.contains("cherry") || name.contains("fern")) {
                     return tinted(out);
                 }
                 return out;
@@ -876,6 +888,9 @@ public final class ArchPreview {
         if (b.endsWith("candle")) {
             return state.contains("candles=1") ? new double[][]{{0.44, 0, 0.44, 0.56, 0.45, 0.56}}
                     : new double[][]{{0.28, 0, 0.3, 0.4, 0.42, 0.42}, {0.58, 0, 0.26, 0.7, 0.36, 0.38}, {0.3, 0, 0.6, 0.42, 0.3, 0.72}, {0.56, 0, 0.58, 0.68, 0.5, 0.7}};
+        }
+        if (b.equals("chain") && !state.contains("axis=y") && state.contains("axis=")) {
+            return state.contains("axis=x") ? new double[][]{{0, 0.44, 0.44, 1, 0.56, 0.56}} : new double[][]{{0.44, 0.44, 0, 0.56, 0.56, 1}};
         }
         if (b.equals("chain")) {
             return new double[][]{{0.44, 0, 0.44, 0.56, 1, 0.56}};

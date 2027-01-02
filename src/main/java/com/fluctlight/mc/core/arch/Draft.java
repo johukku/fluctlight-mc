@@ -261,6 +261,13 @@ public final class Draft {
         return furnish(kind, x, y, z, facing, Fixture.PLAIN);
     }
 
+    /** Takes away again what was set up in this box so far: somebody breaks a door into a wall with a window in it. */
+    public Draft strip(Box box) {
+        Box b = frame.world(box);
+        fixtures.removeIf(f -> FixtureAudit.places(f).stream().anyMatch(at -> b.contains(at[0], at[1], at[2])));
+        return this;
+    }
+
     public ArchStyle style() {
         return style;
     }

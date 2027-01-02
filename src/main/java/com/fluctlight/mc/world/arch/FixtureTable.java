@@ -107,6 +107,7 @@ public final class FixtureTable {
             case WHEAT -> "wheat[age=7]";
             case BELL -> "bell[attachment=floor,facing=" + side(f) + "]";
             case COBWEB -> "cobweb";
+            case SIGN_BOARD -> "spruce_trapdoor[open=true,half=top,facing=" + side(f) + "]";
             case BED, BUNK, DOOR, WARHORSE -> throw new IllegalArgumentException(f.kind() + " is not one block");
         };
     }

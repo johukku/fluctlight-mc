@@ -151,6 +151,16 @@ tasks.register('archPreview', JavaExec) {
     systemProperty 'arch.draft', providers.systemProperty('arch.draft').getOrElse('false')
 }
 
+// Walks through the survival-scale town, gates and bridge into build/preview/survival. Example: gradlew survivalPreview --args="DenseTownBlock:street"
+tasks.register('survivalPreview', JavaExec) {
+    group = 'verification'
+    description = 'Renders the survival-scale town, gatehouses, bridge and slice to PNG without starting the game.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.fluctlight.mc.tool.SurvivalPreview'
+    maxHeapSize = '1g'
+    systemProperty 'arch.draft', providers.systemProperty('arch.draft').getOrElse('false')
+}
+
 // Prints what the auditor measures, the old valley first
 tasks.register('archAudit', JavaExec) {
     group = 'verification'

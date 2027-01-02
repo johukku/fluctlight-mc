@@ -67,7 +67,7 @@ public final class SettlementSavedData extends SavedData {
     }
 
     /** Somebody has come across a village. If it is one that is known already, nothing happens. */
-    Settlement found(ServerLevel level, BlockPos center) {
+    public Settlement found(ServerLevel level, BlockPos center) {
         Settlement known = nearest(Vec3.atCenterOf(center), APART);
         if (known != null) {
             return known;

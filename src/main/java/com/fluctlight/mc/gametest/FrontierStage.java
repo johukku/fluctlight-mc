@@ -17,6 +17,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPreset;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.storage.DerivedLevelData;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.PrimaryLevelData;
@@ -40,6 +41,8 @@ import java.util.stream.Stream;
 final class FrontierStage {
     static final ResourceKey<WorldPreset> PRESET = ResourceKey.create(Registries.WORLD_PRESET, ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "frontier"));
     private static final ResourceKey<Level> KEY = ResourceKey.create(Registries.DIMENSION, ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "gametest_frontier"));
+    /** Land as anybody gets it who creates a world and touches nothing. */
+    private static final ResourceKey<Level> ORDINARY = ResourceKey.create(Registries.DIMENSION, ResourceLocation.fromNamespaceAndPath(FluctlightMod.MOD_ID, "gametest_ordinary"));
     private static final long SEED = 20270102L;
 
     private FrontierStage() {
@@ -50,16 +53,25 @@ final class FrontierStage {
     }
 
     static ServerLevel open(MinecraftServer server) {
-        ServerLevel known = server.getLevel(KEY);
+        return open(server, KEY, stem(server));
+    }
+
+    /** The overworld of the game itself, with its hills, woods and caves. */
+    static ServerLevel openOrdinary(MinecraftServer server) {
+        return open(server, ORDINARY, server.registryAccess().registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).createWorldDimensions().dimensions().get(LevelStem.OVERWORLD));
+    }
+
+    private static ServerLevel open(MinecraftServer server, ResourceKey<Level> key, LevelStem stem) {
+        ServerLevel known = server.getLevel(key);
         if (known != null) {
             return known;
         }
         LevelStorageSource.LevelStorageAccess storage = field(server, "storageSource");
-        throwAway(storage.getDimensionPath(KEY));
+        throwAway(storage.getDimensionPath(key));
         ServerLevel level = new ServerLevel(server, FrontierStage.<Executor>field(server, "executor"), storage, new DerivedLevelData(server.getWorldData(), server.getWorldData().overworldData()),
-                KEY, stem(server), new Silent(), false, SEED, List.of(), false, null);
+                key, stem, new Silent(), false, SEED, List.of(), false, null);
         level.noSave = true;
-        server.forgeGetWorldMap().put(KEY, level);
+        server.forgeGetWorldMap().put(key, level);
         server.markWorldsDirty();
         NeoForge.EVENT_BUS.post(new LevelEvent.Load(level));
         return level;
@@ -112,7 +124,7 @@ final class FrontierStage {
     }
 
     private static void throwAway(Path folder) {
-        if (!Files.exists(folder) || !folder.toString().contains("gametest_frontier")) {
+        if (!Files.exists(folder) || !folder.toString().contains("gametest_")) {
             return;
         }
         try (Stream<Path> all = Files.walk(folder)) {

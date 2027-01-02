@@ -228,6 +228,13 @@
   "commands.flickermark.fmark.frontier.village": "糸巻き村に移動しました。",
   "commands.flickermark.fmark.frontier.gorge": "大峡谷の縁に移動しました。",
   "commands.flickermark.fmark.frontier.dock": "谷底の船着き場に移動しました。",
+  "commands.flickermark.fmark.slice.elsewhere": "ここには建てられません。オーバーワールドで実行してください。",
+  "commands.flickermark.fmark.slice.no_room": "高さが足りません。もう少し高い場所か低い場所で試してください。",
+  "commands.flickermark.fmark.slice.place": "国境の町・白の関門・二層の石橋・黒の関門を築きました。",
+  "commands.flickermark.fmark.slice.town": "国境の町を築きました。",
+  "commands.flickermark.fmark.slice.bridge": "二層の石橋を築きました。",
+  "commands.flickermark.fmark.slice.white_gate": "白の関門を築きました。",
+  "commands.flickermark.fmark.slice.black_gate": "黒の関門を築きました。",
 
   "item.flickermark.relief_writ": "救援要請書",
   "item.flickermark.relief_writ.lore": "誰に読ませるかで村の行く末が変わる。",

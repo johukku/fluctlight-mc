@@ -10,6 +10,12 @@ import com.fluctlight.mc.core.arch.Cell;
 import com.fluctlight.mc.core.arch.Fixture;
 import com.fluctlight.mc.core.arch.FixtureKind;
 import com.fluctlight.mc.core.arch.kit.MonumentalKit;
+import com.fluctlight.mc.core.arch.survival.CompactBlackGatehouse;
+import com.fluctlight.mc.core.arch.survival.CompactWhiteGatehouse;
+import com.fluctlight.mc.core.arch.survival.DenseTownBlock;
+import com.fluctlight.mc.core.arch.survival.SurvivalBorderSlice;
+import com.fluctlight.mc.core.arch.survival.TwoTierStoneBridge;
+import com.fluctlight.mc.core.arch.survival.Works;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
@@ -27,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -125,7 +132,9 @@ class ArchPaletteTest {
 
     @Test
     void nothingForbiddenStandsInAnyOfTheBuildings() {
-        for (ArchBlueprint plan : MonumentalKit.all()) {
+        List<ArchBlueprint> plans = new ArrayList<>(MonumentalKit.all());
+        survival().forEach(w -> plans.add(w.plan()));
+        for (ArchBlueprint plan : plans) {
             ArchGrid grid = ArchGrid.build(plan);
             Set<Integer> cells = new HashSet<>();
             Box b = plan.bounds();
@@ -138,10 +147,38 @@ class ArchPaletteTest {
             }
             cells.remove((int) Cell.NONE);
             cells.removeIf(cell -> StoneTable.state(cell).startsWith(GILT));
+            cells.removeIf(cell -> Cell.role(cell) == BlockRole.TURF); // turf lies on the land, where land is
             for (int cell : cells) {
                 assertFalse(StoneTable.state(cell).startsWith("gold_block"), "nobody gets rich by taking a gate apart");
                 assertFalse(FORBIDDEN.contains(name(ArchPalette.stateOf(cell))), plan.name() + " has " + ArchPalette.stateOf(cell));
             }
+        }
+    }
+
+    private static List<Works> survival() {
+        return List.of(DenseTownBlock.draw(), TwoTierStoneBridge.draw(), CompactWhiteGatehouse.draw(), CompactBlackGatehouse.draw(), SurvivalBorderSlice.draw());
+    }
+
+    /** Where people live every day, nothing is there only to be looked at, to be looted or to burn the house down. */
+    @Test
+    void nobodyGetsRichInASurvivalTown() {
+        Set<String> never = Set.of("lava", "lava_cauldron", "fire", "iron_block", "gold_block", "diamond_block", "emerald_block", "netherite_block", "lapis_block", "copper_block", "raw_iron_block",
+                "raw_gold_block", "raw_copper_block", "tnt", "chest", "spawner");
+        for (Works works : survival()) {
+            int beds = 0;
+            int bells = 0;
+            for (Fixture f : works.plan().fixtures()) {
+                for (FixtureTable.Piece piece : FixtureTable.of(f)) {
+                    String name = name(parse(piece.state()));
+                    assertFalse(never.contains(name) || FORBIDDEN.contains(name), works.plan().name() + " has " + name);
+                    assertFalse(name.contains("armor_stand") || name.contains("item_frame"), name);
+                    beds += name.endsWith("_bed") ? 1 : 0;
+                    bells += name.equals("bell") ? 1 : 0;
+                }
+            }
+            assertEquals(2 * works.beds().size(), beds, "halves of beds");
+            assertTrue(works.beds().size() <= DenseTownBlock.MOST_BEDS);
+            assertEquals(works.bell() == null ? 0 : 1, bells, works.plan().name());
         }
     }
 

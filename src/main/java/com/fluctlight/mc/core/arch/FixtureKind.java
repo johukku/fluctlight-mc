@@ -100,6 +100,8 @@ public enum FixtureKind {
     DOOR(On.FLOOR, 24, false),
     BELL(On.FLOOR, 24, true),
     COBWEB(On.ANY, 4, false),
+    /** A board that hangs from a beam over a street; its faces look to where it looks, and back. */
+    SIGN_BOARD(On.CEILING, 6, false),
     // ---- Who lives there
     WARHORSE(On.FLOOR, 0, true);
 
@@ -145,5 +147,27 @@ public enum FixtureKind {
 
     public boolean isTall() {
         return this == DOOR;
+    }
+
+    /** What the game gives off around it, from 0 to 15. */
+    public int light() {
+        return switch (this) {
+            case LANTERN, HANGING_LANTERN, CAMPFIRE -> 15;
+            case WALL_TORCH -> 14;
+            case OVEN, FURNACE, BLAST_FURNACE -> 13;
+            case CANDLES -> 12;
+            case SOUL_LANTERN, HANGING_SOUL_LANTERN -> 10;
+            case CANDLE -> 3;
+            default -> 0;
+        };
+    }
+
+    /** No light gets through. */
+    public boolean isOpaque() {
+        return switch (this) {
+            case STOOL, SHELF, CHEST_BOARDS, BARREL, CRATE, WORKBENCH, SMITHING_TABLE, MAP_TABLE, FLETCHING_TABLE, LOOM, OVEN, FURNACE, BLAST_FURNACE, TARGET, PUMPKIN_HEAD, HAY,
+                 DARK_IRON, TIMBER, WOOL, TRUNK, MILLSTONE -> true;
+            default -> false;
+        };
     }
 }

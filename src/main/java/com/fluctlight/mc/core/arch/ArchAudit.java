@@ -128,9 +128,14 @@ public final class ArchAudit {
 
     /** For places where people live. Nobody asks whether they are impressive, but every house is looked at by itself. */
     public static Report auditHouses(ArchBlueprint plan, ArchGrid grid, List<House> houses) {
+        return auditHouses(plan, grid, houses, MOST_BLANK_HOUSE);
+    }
+
+    /** @param blank the largest bare square of wall, which may be larger on a gate than on a cottage */
+    static Report auditHouses(ArchBlueprint plan, ArchGrid grid, List<House> houses, int blank) {
         ArchAudit a = new ArchAudit(grid, plan.site(), plan.vows());
         a.houses(houses);
-        a.blanks(MOST_BLANK_HOUSE);
+        a.blanks(blank);
         a.floating();
         a.walk();
         a.doors();
