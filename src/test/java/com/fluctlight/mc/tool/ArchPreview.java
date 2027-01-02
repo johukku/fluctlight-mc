@@ -885,7 +885,7 @@ public final class ArchPreview {
                     out.add(day("pierwalk", 61, 96 + ON_FOOT, 28, 59.5, 97.5, 90));
                     out.add(day("square", 74, 144 + MOUNTED, 34, 10, 147, -6));
                     out.add(day("approach", 180, 144 + MOUNTED, 8, 0, 150, 0));
-                    out.add(day("top", -56, 160 + ON_FOOT, 118, 40, 146, -20));
+                    out.add(day("top", -60, 160 + ON_FOOT, 111, -20, 144, 0));
                     out.add(as(far, "night", Weather.NIGHT));
                     out.add(as(day("", 42, 56 + ON_FOOT, 70, -24, 104, -20), "nightunder", Weather.NIGHT));
                     out.add(as(far, "rain", Weather.RAIN));
