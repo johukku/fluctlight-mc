@@ -22,13 +22,13 @@ import com.fluctlight.mc.core.arch.kit.Joinery.Plan;
  * built on them from the west and the black one from the east, each in its own way, and where they met there is a seam.
  * In the middle the road widens to a square of 192 by 224 without a single pillar.
  *
- * Drawn on the heights it will have in the world: river bed 51, valley 56, old road 96, deck 144.
+ * Drawn on the heights it will have in the world: river bed 51, valley 64, old road 96, deck 144.
  */
 public final class CanopyBridgePrototype {
     public static final int LENGTH = 384;
     public static final int BED = 51;
-    public static final int RIVER = 55;
-    public static final int VALLEY = 56;
+    public static final int RIVER = 63;
+    public static final int VALLEY = 64;
     public static final int UNDER = 96;
     public static final int DECK = 144;
     public static final int ROAD = 48;
@@ -58,11 +58,14 @@ public final class CanopyBridgePrototype {
     private static final int V0 = UNDER;
     private static final int OLD = 8;
 
+    /** Everything the bridge has a say in. */
+    public static final Box BOUNDS = new Box(-END, 46, -FAR, END, HEIGHT, FAR);
+
     private CanopyBridgePrototype() {
     }
 
     /** A valley with a river, a ledge on either side where the old road comes out of the hill, and a cliff above it. */
-    private static final Site GORGE = new Site() {
+    public static final Site GORGE = new Site() {
         @Override
         public int surface(int x, int z) {
             int a = x < 0 ? -1 - x : x;
@@ -77,6 +80,13 @@ public final class CanopyBridgePrototype {
 
     public static ArchBlueprint draw() {
         Draft d = new Draft(ArchStyle.CANDELIS);
+        raise(d);
+        return d.finish("CanopyBridgePrototype", BOUNDS, GORGE, Side.SOUTH,
+                new int[]{-SIDE_ARCH, SIDE_ARCH, BED, DECK + 4}, new Approach(88.0, VALLEY + 1.62, 180.0, 0.0, 0.0));
+    }
+
+    /** The whole bridge on the heights of the world, its middle at 0 and its ends in the west and the east. */
+    public static void raise(Draft d) {
         Draft[] quarters = {d.named("east/south"), d.mirror().named("west/south"), d.turn(2).mirror().named("east/north"), d.turn(2).named("west/north")};
         for (int i = 0; i < 4; i++) {
             quarters[i] = quarters[i].in(i % 2 == 0 ? ArchStyle.ORDVARG : ArchStyle.CANDELIS);
@@ -97,8 +107,6 @@ public final class CanopyBridgePrototype {
             deck(q);
         }
         ways(d);
-        return d.finish("CanopyBridgePrototype", new Box(-END, 46, -FAR, END, HEIGHT, FAR), GORGE, Side.SOUTH,
-                new int[]{-SIDE_ARCH, SIDE_ARCH, BED, DECK + 4}, new Approach(88.0, VALLEY + 1.62, 180.0, 0.0, 0.0));
     }
 
     private static boolean white(Draft q, Draft[] quarters) {
