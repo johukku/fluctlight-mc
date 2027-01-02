@@ -60,13 +60,32 @@ class SpoolVillageTest {
         }
         // Nobody on the west lane stands in the light of the tower
         houses.stream().filter(h -> h.name().startsWith("west lane")).forEach(h -> assertTrue(h.ridge() >= 14 && h.ridge() <= 16, h.toString()));
+        // The boxes hold the eaves too, one cell on every side: those may pass over each other, walls may not
         for (int i = 0; i < houses.size(); i++) {
             for (int j = 0; j < i; j++) {
                 Box a = houses.get(i).box();
                 Box b = houses.get(j).box();
-                assertFalse(a.x0() < b.x1() && b.x0() < a.x1() && a.z0() < b.z1() && b.z0() < a.z1(), houses.get(i) + " stands in " + houses.get(j));
+                assertFalse(a.x0() + 1 < b.x1() - 1 && b.x0() + 1 < a.x1() - 1 && a.z0() + 1 < b.z1() - 1 && b.z0() + 1 < a.z1() - 1,
+                        houses.get(i) + " stands in " + houses.get(j));
             }
         }
+    }
+
+    @Test
+    void theRoofOfTheInnPassesOverItsNeighboursAndCutsNoneOfThem() {
+        for (int z = 22; z <= 23; z++) {
+            assertEaves(15, 3, z);
+            assertEaves(15, 9, z);
+        }
+        for (int z = 19; z <= 23; z++) {
+            assertEaves(31, 5, z);
+            assertEaves(31, 9, z);
+        }
+    }
+
+    private static void assertEaves(int x, int y, int z) {
+        BlockRole role = Cell.role(grid.cell(x, y, z));
+        assertTrue(Set.of(BlockRole.TILE, BlockRole.COPPER, BlockRole.RIDGE).contains(role), role + " at " + x + " " + y + " " + z);
     }
 
     @Test
