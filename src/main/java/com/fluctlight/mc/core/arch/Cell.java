@@ -5,7 +5,10 @@ public final class Cell {
     public static final short NONE = 0;
     public static final short CLEAR = (short) BlockRole.CLEAR.ordinal();
     private static final int ROLE_BITS = 6;
-    private static final int SHAPE_BITS = 4;
+    private static final int SHAPE_BITS = 5;
+    private static final int STYLE_BITS = 2;
+    /** One more than the largest cell. */
+    public static final int COUNT = 1 << ROLE_BITS + SHAPE_BITS + STYLE_BITS;
 
     private Cell() {
     }
@@ -28,7 +31,7 @@ public final class Cell {
     }
 
     public static ArchStyle style(int cell) {
-        return ArchStyle.of(cell >> ROLE_BITS + SHAPE_BITS & 1);
+        return ArchStyle.of(cell >> ROLE_BITS + SHAPE_BITS & (1 << STYLE_BITS) - 1);
     }
 
     /** Nothing there, whether on purpose or not. */

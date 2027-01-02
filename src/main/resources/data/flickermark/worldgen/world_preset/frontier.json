@@ -1,0 +1,60 @@
+{
+  "dimensions": {
+    "minecraft:overworld": {
+      "type": "flickermark:frontier",
+      "generator": {
+        "type": "flickermark:frontier",
+        "biome_source": {
+          "type": "flickermark:frontier",
+          "bands": [
+            "flickermark:frontier_band_0",
+            "flickermark:frontier_band_1",
+            "flickermark:frontier_band_2",
+            "flickermark:frontier_band_3",
+            "flickermark:frontier_band_4",
+            "flickermark:frontier_band_5",
+            "flickermark:frontier_band_6"
+          ],
+          "west": [
+            "minecraft:old_growth_birch_forest",
+            "minecraft:meadow",
+            "minecraft:plains",
+            "minecraft:birch_forest",
+            "minecraft:sunflower_plains",
+            "minecraft:flower_forest"
+          ],
+          "east": [
+            "minecraft:snowy_taiga",
+            "minecraft:old_growth_pine_taiga",
+            "minecraft:windswept_gravelly_hills",
+            "minecraft:taiga",
+            "minecraft:windswept_forest",
+            "minecraft:dark_forest"
+          ]
+        },
+        "settings": "flickermark:frontier"
+      }
+    },
+    "minecraft:the_end": {
+      "type": "minecraft:the_end",
+      "generator": {
+        "type": "minecraft:noise",
+        "biome_source": {
+          "type": "minecraft:the_end"
+        },
+        "settings": "minecraft:end"
+      }
+    },
+    "minecraft:the_nether": {
+      "type": "minecraft:the_nether",
+      "generator": {
+        "type": "minecraft:noise",
+        "biome_source": {
+          "type": "minecraft:multi_noise",
+          "preset": "minecraft:nether"
+        },
+        "settings": "minecraft:nether"
+      }
+    }
+  }
+}

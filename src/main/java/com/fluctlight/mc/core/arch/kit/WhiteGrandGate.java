@@ -17,11 +17,12 @@ import com.fluctlight.mc.core.arch.kit.Joinery.Plan;
 
 /**
  * The great gate of the white nation. It has no doors: one arch 48 wide and 50 high, always open, two galleries above it
- * in which the lamps are carried past, and two towers of 139. One of them holds a bell and the other one a light.
+ * in which the lamps are carried past, and two towers of 176 with a bridge from one to the other. One of them holds a
+ * bell and the other one a light; below the bell are the horses and the riders, below the light is the chapel.
  */
 public final class WhiteGrandGate {
     public static final int WIDTH = 152;
-    public static final int HEIGHT = 139;
+    public static final int HEIGHT = 176;
     public static final int ROAD = 48;
 
     private static final int WALK = WhiteWork.WALK;
@@ -39,12 +40,26 @@ public final class WhiteGrandGate {
     private static final Plan LOW = new Plan(18, 10);
     private static final Plan MID = new Plan(15, 8);
     private static final Plan HIGH = new Plan(12, 6);
+    /** So far the sand of the practice yard reaches toward the enemy. */
+    private static final int YARD = 68;
 
     private WhiteGrandGate() {
     }
 
     public static ArchBlueprint draw() {
         Draft d = new Draft(ArchStyle.CANDELIS);
+        raise(d);
+        for (int i = 0; i < 2; i++) {
+            Joinery.toothing((i == 0 ? d : d.mirror()).move(WIDTH / 2, 0, 0).turn(3), -18, 18, WALK - 2, 16);
+        }
+        d.front(new Front(true, 8, 24, -WIDTH / 2, WIDTH / 2, 0, 3, -ROAD / 2, ROAD / 2));
+        d.entry(0, 0, 41).entry(0, 0, -45);
+        return d.finish("WhiteGrandGate", new Box(-WIDTH / 2, -4, -44, WIDTH / 2, HEIGHT, YARD), Site.flat(0), Side.SOUTH,
+                new int[]{-WIDTH / 2, WIDTH / 2, 0, 96}, new Approach(0.0, 1.62, 200.0, 0.0, 0.0));
+    }
+
+    /** Everything but the promises, for whoever wants to build on to either side. The enemy is where z is positive. */
+    public static void raise(Draft d) {
         hall(d);
         for (int i = 0; i < 2; i++) {
             Draft half = (i == 0 ? d : d.mirror()).named(i == 0 ? "east" : "west");
@@ -55,10 +70,37 @@ public final class WhiteGrandGate {
             half.way("lower", "/gallery/lower", Layer.INTERIOR, 5, 6, false).way("upper", "/gallery/upper", Layer.INTERIOR, 5, 6, false);
             half.way("roof", "/roof", Layer.PARAPET, 5, 4, false);
         }
-        d.front(new Front(true, 8, 24, -WIDTH / 2, WIDTH / 2, 0, 3, -ROAD / 2, ROAD / 2));
-        d.entry(0, 0, 41).entry(0, 0, -45);
-        return d.finish("WhiteGrandGate", new Box(-WIDTH / 2, -4, -44, WIDTH / 2, HEIGHT, 40), Site.flat(0), Side.SOUTH,
-                new int[]{-WIDTH / 2, WIDTH / 2, 0, 96}, new Approach(0.0, 1.62, 200.0, 0.0, 0.0));
+        skybridge(d);
+        pageant(d);
+        WhiteRooms.yard(d.move(-56, 0, 54));
+    }
+
+    /** Banners over the road: one as long as a house is tall, and a smaller one to each side. */
+    private static void pageant(Draft d) {
+        Pageant.banner(d, 0, LOWER - 3, 5, 26, FACE + 3, FACE);
+        Pageant.banner(d, -18, LOWER - 3, 3, 16, FACE + 3, FACE);
+        Pageant.banner(d, 18, LOWER - 3, 3, 16, FACE + 3, FACE);
+    }
+
+    /** From belfry to belfry in front of the dome: one flat arch of 62, as thin as somebody dared. */
+    private static void skybridge(Draft d) {
+        int x = TX - HIGH.half() + 1;
+        int z = TZ - 3;
+        d.mass(new Box(-x, BELFRY - 20, z, x, BELFRY, z + 6),
+                (px, py, pz) -> Math.max(py - BELFRY, BELFRY - 2.2 - 13.0 * Math.pow(Math.abs(px) / x, 2.6) - py), (px, py, pz) -> py == BELFRY - 1 ? BlockRole.WALKWAY
+                        : pz == z || pz == z + 5 ? BlockRole.TRIM : BlockRole.ASHLAR);
+        for (int side : new int[]{z, z + 5}) {
+            d.mass(new Box(-x, BELFRY, side, x, BELFRY + 3, side + 1), (px, py, pz) -> py < BELFRY + 1 || py > BELFRY + 2 || Math.floorMod((int) Math.floor(px), 4) < 2 ? -1.0 : 1.0,
+                    Masonry.of(BlockRole.PARAPET));
+            for (int c = -24; c <= 24; c += 12) {
+                d.fit(new Box(c - 1, BELFRY + 3, side, c + 1, BELFRY + 4, side + 1), Math.floorMod(c, 24) == 0 ? BlockRole.LAMP : BlockRole.ACCENT);
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            Joinery.passage((i == 0 ? d : d.mirror()).move(TX, 0, TZ).turn(1), -2, 2, BELFRY, 8, 14, 6);
+        }
+        d.place("sky", 0, BELFRY, TZ, Layer.PARAPET);
+        d.way("sky", "east/belfry", Layer.PARAPET, 4, 5, false).way("sky", "west/belfry", Layer.PARAPET, 4, 5, false);
     }
 
     /** The arch, the two galleries above it, and the great lamp on the roof. */
@@ -98,6 +140,15 @@ public final class WhiteGrandGate {
         Joinery.ring(c, out, in, 0, 15, Masonry.courses(-6));
         Joinery.ring(c, out.grow(1), in, 13, 15, Masonry.of(BlockRole.TRIM));
         c.mass(new Box(-15, 15, -15, 15, 27, 15), Solid.spire(y -> 13.5 * Math.sqrt(Math.max(0.0, 1.0 - (y - 15.0) / 11.5)), 0.6), Masonry.of(BlockRole.ROOF));
+        // A lantern on the dome, and on the lantern a needle: seen from the road it stands between the two towers
+        Joinery.tier(c, new Plan(6, 4), 23, 38, Masonry.of(BlockRole.ASHLAR));
+        Joinery.ring(c, new Plan(7, 4), new Plan(5, 2), 23, 26, Masonry.of(BlockRole.TRIM));
+        Joinery.ring(c, new Plan(7, 4), new Plan(5, 2), 37, 39, Masonry.of(BlockRole.TRIM));
+        for (int i = 0; i < 4; i++) {
+            c.turn(i).mass(new Box(-1, 27, 4, 1, 35, 5), Masonry.of(BlockRole.LAMP));
+            c.turn(i).mass(new Box(-1, 27, 5, 1, 35, 6), Masonry.of(BlockRole.GLASS));
+        }
+        Pageant.spire(c, 0, 0, 39, 30, 7.9, 0.5, BlockRole.ROOF);
         c.carve(new Box(-10, 0, -10, 10, 22, 10), Solid.spire(y -> y < 15.0 ? 10.0 : 10.0 * Math.sqrt(Math.max(0.0, 1.0 - (y - 15.0) / 7.0)), 0.6));
         for (int i = 0; i < 4; i++) {
             Joinery.passage(c.turn(i), -4, 4, 0, 8, 15, 12);
@@ -157,13 +208,13 @@ public final class WhiteGrandGate {
             for (int i = 0; i < 3; i++) {
                 int inset = i;
                 s.stroke(-SIDE, 40, SIDE, 60, (u, v) -> Math.hypot(u - middle, v - 50) <= 5 - inset, (u, v, was) -> 1 - 2 * inset,
-                        i == 1 ? BlockRole.RECESS : BlockRole.TRIM);
+                        i == 2 ? BlockRole.GLASS : i == 1 ? BlockRole.GLASS_MARK : BlockRole.TRIM);
             }
             s.buttress(side * 32 - 2, side * 32 + 2, 5, 30, 3, 58, 2, ROOF - 5);
         }
         for (int c = -28; c <= 28; c += 8) {
             s.arch(c, 3, 62, 72, 3, -1, BlockRole.TRIM);
-            s.arch(c, 2, 62, 72, 2, -3, BlockRole.RECESS);
+            s.arch(c, 2, 62, 72, 2, -3, BlockRole.GLASS);
             s.rect(c - 3, 61, c + 3, 62, 1, BlockRole.TRIM);
         }
         WhiteWork.balustrade(s, -SIDE, SIDE, ROOF);
@@ -191,18 +242,47 @@ public final class WhiteGrandGate {
         // Plain where the hall and the wall run into it: a niche there would be a hollow nobody knows of
         ReliefSheet plain = WhiteWork.storey(LOW.flat(), 60, 3, 80).ledge(-1, 12, 1, 57, 1, null).batter(2, 12);
         ReliefSheet open = WhiteWork.storey(LOW.flat(), 60, 3, 81, 12, 30, 42, 50).batter(2, 12);
-        Joinery.reliefs(t, LOW, 0, new ReliefSheet[]{open, plain, open, plain}, WhiteWork.storeyCorner(LOW.cut() / 2, 60, 82, 12, 30, 42, 50).batter(1, 12));
+        // Toward the enemy one window, as wide as the chapel behind it; the rest of the wall belongs to the banner
+        ReliefSheet front = WhiteWork.storey(LOW.flat(), 60, 3, 81, 12, 22).batter(2, 12)
+                .rect(-4, 14, 4, 18, -2, BlockRole.TRIM).stroke(-4, 18, 4, 26, ReliefSheet.round(0, 4, 22, 4), (u, v, was) -> -3, BlockRole.GLASS)
+                .stroke(-2, 19, 2, 25, (u, v) -> Math.abs(u) + Math.abs(v - 22.0) * 0.7 < 2.0, (u, v, was) -> -3, BlockRole.GLASS_MARK)
+                .ledge(-6, 35, 6, 36, 1, BlockRole.TRIM).ledge(-6, 43, 6, 44, 1, BlockRole.TRIM).ledge(-6, 51, 6, 52, 1, BlockRole.TRIM);
+        Joinery.reliefs(t, LOW, 0, new ReliefSheet[]{front, plain, open, plain}, WhiteWork.storeyCorner(LOW.cut() / 2, 60, 82, 12, 30, 42, 50).batter(1, 12));
         Joinery.reliefs(t, MID, 60, WhiteWork.storey(MID.flat(), 36, 2, 83, 5, 24), WhiteWork.storeyCorner(MID.cut() / 2, 36, 84, 5, 24));
         Joinery.ring(t, HIGH.grow(1), HIGH, 96, 98, Masonry.of(BlockRole.TRIM));
         Joinery.ring(t, HIGH.grow(1), HIGH, 115, 118, Masonry.of(BlockRole.TRIM));
         Joinery.ring(t, HIGH.grow(2), HIGH, 117, 119, Masonry.of(BlockRole.TRIM));
         // A steep roof that swings outward at its foot
-        t.mass(new Box(-14, 118, -14, 14, 136, 14), Solid.spire(y -> 1.0 + 12.9 * Math.pow(Math.max(0.0, (136.0 - y) / 18.0), 1.08), 0.55), Masonry.of(BlockRole.ROOF));
-        t.mass(new Box(-1, 134, -1, 1, HEIGHT, 1), Masonry.of(BlockRole.ACCENT));
+        Pageant.spire(t, 0, 0, 118, HEIGHT - 118 - 4, 13.9, 0.55, BlockRole.ROOF);
+        for (int y : new int[]{126, 138, 150}) {
+            t.paint(new Box(-14, y, -14, 14, y + 1, 14), BlockRole.TRIM);
+        }
+        for (int i = 0; i < 4; i++) {
+            lucarne(t.turn(i));
+            WhiteWork.turret(t.turn(i).move(13, 59, 13), 3, 16);
+            WhiteWork.turret(t.turn(i).move(11, 95, 11), 2, 15);
+        }
+        Pageant.banner(t, 0, 57, 5, 29, LOW.half() + 2, LOW.half());
 
         Joinery.lining(t.turn(1), -14, -9, 16, -22, -12, 6);
         belfry(t, light);
         rooms(t);
+        // One layer of blue glass is all that is left between the room behind it and the enemy
+        t.carve(new Box(-3, 18, 10, 3, 26, LOW.half() - 4));
+        if (light) {
+            WhiteRooms.chapel(t.named("chapel"));
+        } else {
+            WhiteRooms.stable(t.named("stable"));
+            WhiteRooms.tack(t.move(0, 16, 0).named("tack"));
+            WhiteRooms.ready(t.move(0, WALK, 0).named("ready"));
+        }
+    }
+
+    /** A window with a gable of its own, out of the slope of the great roof. */
+    private static void lucarne(Draft t) {
+        t.mass(new Box(-3, 118, 6, 3, 130, 14), (x, y, z) -> Math.max(Math.abs(x) + Math.max(0.0, y - 126.0) - 3.0, Math.abs(x) - 3.0), (x, y, z) -> y >= 126 ? BlockRole.ROOF : BlockRole.TRIM);
+        t.mass(new Box(-1, 120, 13, 1, 126, 14), Masonry.of(BlockRole.GLASS));
+        t.mass(new Box(-1, 120, 12, 1, 126, 13), Masonry.of(BlockRole.LAMP));
     }
 
     private static void belfry(Draft t, boolean light) {

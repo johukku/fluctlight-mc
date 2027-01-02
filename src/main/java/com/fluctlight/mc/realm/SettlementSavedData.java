@@ -4,6 +4,7 @@ import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.realm.RealmAtlas;
 import com.fluctlight.mc.core.realm.SettlementMind;
 import com.fluctlight.mc.entity.legion.BannerStandEntity;
+import com.fluctlight.mc.world.frontier.FrontierWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -73,7 +74,8 @@ public final class SettlementSavedData extends SavedData {
         }
         RealmSavedData realm = RealmSavedData.of(level);
         long id = RealmAtlas.settlementId(level.getSeed(), center.getX(), center.getY(), center.getZ());
-        return found(level, center, realm.atlas().homelandOf(realm.atlas().shireAt(center.getX(), center.getZ())),
+        NationId homeland = FrontierWorld.isFreeVillage(level, center) ? NationId.NONE : realm.atlas().homelandOf(realm.atlas().shireAt(center.getX(), center.getZ()));
+        return found(level, center, homeland,
                 0.45f + 0.25f * share(id, 1), 0.35f + 0.40f * share(id, 2));
     }
 

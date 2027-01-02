@@ -9,6 +9,7 @@ import java.util.List;
  */
 public final class Draft {
     private static final int SKIN = 9;
+    private static final int LAMPS = 4;
 
     /** What the stone of a body does at a place, in the frame of the draft. */
     @FunctionalInterface
@@ -31,29 +32,34 @@ public final class Draft {
     private final List<ArchBlueprint.Door> doors;
     private final List<ArchBlueprint.Front> fronts;
     private final List<int[]> entries;
+    private final List<Fixture> fixtures;
     private final Frame frame;
     private final ArchStyle style;
     private final String tag;
+    /** In front of names that begin with a slash. */
+    private final String root;
 
     public Draft(ArchStyle style) {
-        this(new ArrayList<>(), new RouteGraph.Builder(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), Frame.HERE, style, "");
+        this(new ArrayList<>(), new RouteGraph.Builder(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), Frame.HERE, style, "", "");
     }
 
     private Draft(List<Part> parts, RouteGraph.Builder routes, List<ArchBlueprint.Lane> lanes, List<ArchBlueprint.Door> doors,
-                  List<ArchBlueprint.Front> fronts, List<int[]> entries, Frame frame, ArchStyle style, String tag) {
+                  List<ArchBlueprint.Front> fronts, List<int[]> entries, List<Fixture> fixtures, Frame frame, ArchStyle style, String tag, String root) {
         this.parts = parts;
         this.routes = routes;
         this.lanes = lanes;
         this.doors = doors;
         this.fronts = fronts;
         this.entries = entries;
+        this.fixtures = fixtures;
         this.frame = frame;
         this.style = style;
         this.tag = tag;
+        this.root = root;
     }
 
     private Draft with(Frame f, ArchStyle s, String t) {
-        return new Draft(parts, routes, lanes, doors, fronts, entries, f, s, t);
+        return new Draft(parts, routes, lanes, doors, fronts, entries, fixtures, f, s, t, root);
     }
 
     public Draft move(int x, int y, int z) {
@@ -70,6 +76,11 @@ public final class Draft {
 
     public Draft in(ArchStyle other) {
         return with(frame, other, tag);
+    }
+
+    /** A whole building of its own among others: even names that begin with a slash stay inside it. */
+    public Draft under(String building) {
+        return new Draft(parts, routes, lanes, doors, fronts, entries, fixtures, frame, style, building + "/", building + "/");
     }
 
     /** Names of places get this in front of them. */
@@ -141,6 +152,14 @@ public final class Draft {
         if (out >= depth) {
             return out >= 0 ? Part.Brush.KEEP : Cell.NONE;
         }
+        // Thin walls have two faces: what the other side has set into the stone stays there
+        if (out < depth - 2 && !Cell.isVoid(was) && (Cell.role(was).isVeneer() || Cell.role(was) == BlockRole.LAMP)) {
+            return Part.Brush.KEEP;
+        }
+        if (role.isVeneer() && out < depth - 1) {
+            boolean lit = role != BlockRole.MOLTEN && out == depth - 2 && Math.floorMod(v, LAMPS) == 1 && Math.floorMod(u, LAMPS) == 1;
+            role = lit ? BlockRole.LAMP : BlockRole.RECESS;
+        }
         return out >= Math.min(0, depth) - SKIN ? Cell.of(role, s) : Part.Brush.KEEP;
     }
 
@@ -207,7 +226,7 @@ public final class Draft {
     }
 
     private String full(String name) {
-        return name.startsWith("/") ? name.substring(1) : tag + name;
+        return name.startsWith("/") ? root + name.substring(1) : tag + name;
     }
 
     public Draft lane(String name, int x0, int z0, int x1, int z1, int y, int height) {
@@ -232,8 +251,22 @@ public final class Draft {
         return this;
     }
 
+    /** What people have put there after the masons left; see {@link Fixture}. It looks toward the given side. */
+    public Draft furnish(FixtureKind kind, int x, int y, int z, ArchBlueprint.Side facing, int tint) {
+        fixtures.add(new Fixture(kind, x, y, z, facing, tint).in(frame));
+        return this;
+    }
+
+    public Draft furnish(FixtureKind kind, int x, int y, int z, ArchBlueprint.Side facing) {
+        return furnish(kind, x, y, z, facing, Fixture.PLAIN);
+    }
+
+    public ArchStyle style() {
+        return style;
+    }
+
     public ArchBlueprint finish(String name, Box bounds, Site site, ArchBlueprint.Side face, int[] faceArea, ArchBlueprint.Approach approach) {
         return new ArchBlueprint(name, style, bounds, site, List.copyOf(parts), routes.build(),
-                new ArchBlueprint.Vows(face, faceArea, approach, List.copyOf(lanes), List.copyOf(doors), List.copyOf(fronts), List.copyOf(entries)));
+                new ArchBlueprint.Vows(face, faceArea, approach, List.copyOf(lanes), List.copyOf(doors), List.copyOf(fronts), List.copyOf(entries)), List.copyOf(fixtures));
     }
 }

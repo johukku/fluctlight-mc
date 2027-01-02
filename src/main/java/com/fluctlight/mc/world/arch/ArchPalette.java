@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 /** What {@link StoneTable} names, as blocks of the game. Everything in {@code core.arch} ends here. */
 public final class ArchPalette {
     /** One for every cell there can be. Two threads that look up the same one find the same state. */
-    private static final AtomicReferenceArray<BlockState> KNOWN = new AtomicReferenceArray<>(1 << 12);
+    private static final AtomicReferenceArray<BlockState> KNOWN = new AtomicReferenceArray<>(Cell.COUNT);
 
     private ArchPalette() {
     }

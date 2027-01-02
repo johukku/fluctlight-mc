@@ -3,8 +3,10 @@ package com.fluctlight.mc.registry;
 import com.fluctlight.mc.FluctlightMod;
 import com.fluctlight.mc.block.AnomalyPrismBlock;
 import com.fluctlight.mc.block.DeprivationBeaconBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -32,6 +34,14 @@ public final class ModBlocks {
                             })
                             .noOcclusion()
             ));
+
+    /** Stone under a skin of gold as thin as a breath: looks dear, and is worth nothing to whoever scrapes it off. */
+    public static final DeferredBlock<Block> GILT_STONE =
+            BLOCKS.registerSimpleBlock("gilt_stone", BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.GOLD)
+                    .strength(2.0f, 6.0f)
+                    .requiresCorrectToolForDrops()
+                    .sound(SoundType.STONE));
 
     private ModBlocks() {
     }

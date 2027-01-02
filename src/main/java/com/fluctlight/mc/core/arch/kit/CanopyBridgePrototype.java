@@ -20,15 +20,16 @@ import com.fluctlight.mc.core.arch.kit.Joinery.Plan;
  * The bridge between the two nations: 384 long, and 93 from its feet in the river to the road on top, on three arches of
  * 96 each. The third dynasty set the piers, and laid a road through them at half the height. Much later the white nation
  * built on them from the west and the black one from the east, each in its own way, and where they met there is a seam.
- * In the middle the road widens to a square of 192 by 224 without a single pillar.
+ * In the middle the road widens to a square of 192 by 224 without a single pillar. Over the seam, where neither nation
+ * would let the other hang its colours alone, hang both, from one beam of the old stone.
  *
- * Drawn on the heights it will have in the world: river bed 51, valley 56, old road 96, deck 144.
+ * Drawn on the heights it will have in the world: river bed 51, valley 64, old road 96, deck 144.
  */
 public final class CanopyBridgePrototype {
     public static final int LENGTH = 384;
     public static final int BED = 51;
-    public static final int RIVER = 55;
-    public static final int VALLEY = 56;
+    public static final int RIVER = 63;
+    public static final int VALLEY = 64;
     public static final int UNDER = 96;
     public static final int DECK = 144;
     public static final int ROAD = 48;
@@ -51,18 +52,23 @@ public final class CanopyBridgePrototype {
     /** Upper edge of the tower, and the floor on top of it: two higher, so that one can see over the parapet. */
     private static final int CROWN = 158;
     private static final int TOP = CROWN + 2;
-    private static final int HEIGHT = 187;
+    private static final int HEIGHT = 222;
+    /** Under side of the beam over the seam. */
+    private static final int SEAM = 178;
     private static final int BANK = 36;
     private static final int FAR = 148;
     /** Heights of the relief are counted from the old road. */
     private static final int V0 = UNDER;
     private static final int OLD = 8;
 
+    /** Everything the bridge has a say in. */
+    public static final Box BOUNDS = new Box(-END, 46, -FAR, END, HEIGHT, FAR);
+
     private CanopyBridgePrototype() {
     }
 
     /** A valley with a river, a ledge on either side where the old road comes out of the hill, and a cliff above it. */
-    private static final Site GORGE = new Site() {
+    public static final Site GORGE = new Site() {
         @Override
         public int surface(int x, int z) {
             int a = x < 0 ? -1 - x : x;
@@ -77,6 +83,13 @@ public final class CanopyBridgePrototype {
 
     public static ArchBlueprint draw() {
         Draft d = new Draft(ArchStyle.CANDELIS);
+        raise(d);
+        return d.finish("CanopyBridgePrototype", BOUNDS, GORGE, Side.SOUTH,
+                new int[]{-SIDE_ARCH, SIDE_ARCH, BED, DECK + 4}, new Approach(88.0, VALLEY + 1.62, 180.0, 0.0, 0.0));
+    }
+
+    /** The whole bridge on the heights of the world, its middle at 0 and its ends in the west and the east. */
+    public static void raise(Draft d) {
         Draft[] quarters = {d.named("east/south"), d.mirror().named("west/south"), d.turn(2).mirror().named("east/north"), d.turn(2).named("west/north")};
         for (int i = 0; i < 4; i++) {
             quarters[i] = quarters[i].in(i % 2 == 0 ? ArchStyle.ORDVARG : ArchStyle.CANDELIS);
@@ -96,9 +109,28 @@ public final class CanopyBridgePrototype {
             inside(q, white(q, quarters));
             deck(q);
         }
+        seam(d, ArchStyle.CANDELIS, ArchStyle.ORDVARG);
+        seam(d.turn(2), ArchStyle.ORDVARG, ArchStyle.CANDELIS);
         ways(d);
-        return d.finish("CanopyBridgePrototype", new Box(-END, 46, -FAR, END, HEIGHT, FAR), GORGE, Side.SOUTH,
-                new int[]{-SIDE_ARCH, SIDE_ARCH, BED, DECK + 4}, new Approach(88.0, VALLEY + 1.62, 180.0, 0.0, 0.0));
+    }
+
+    /** Two banners from one beam on a pillar of the third dynasty, outside of the parapet and over the crown of the arch. */
+    private static void seam(Draft d, ArchStyle left, ArchStyle right) {
+        int z = SQUARE_Z + 6;
+        Draft p = d.move(0, 0, z);
+        for (int i = 0; i < 6; i++) {
+            p.mass(new Box(-3, DECK - 12 + i, -6, 3, DECK - 11 + i, i - 2), Masonry.of(BlockRole.ANCIENT_LIGHT));
+        }
+        p.mass(new Box(-4, DECK - 6, -4, 4, DECK + 8, 4), (x, y, zz) -> AncientWork.course(y));
+        p.mass(new Box(-5, DECK + 8, -5, 5, DECK + 10, 5), Masonry.of(BlockRole.ANCIENT_LIGHT));
+        p.mass(new Box(-3, DECK + 10, -3, 3, SEAM, 3), (x, y, zz) -> Math.floorMod(y, 4) < 2 && (x == -3 || x == 2) && (zz == -3 || zz == 2) ? BlockRole.ANCIENT_LIGHT : AncientWork.course(y));
+        p.mass(new Box(-19, SEAM, -2, 19, SEAM + 3, 2), (x, y, zz) -> Math.abs(x) - 16.0 - y + SEAM, (x, y, zz) -> y == SEAM + 2 ? BlockRole.ANCIENT_LIGHT : BlockRole.ANCIENT_DARK);
+        p.mass(new Box(-8, SEAM - 6, -1, 8, SEAM, 1), (x, y, zz) -> Math.abs(x) - 2.0 - (y - SEAM + 6.0), Masonry.of(BlockRole.ANCIENT_DARK));
+        p.mass(new Box(-4, SEAM + 3, -4, 4, SEAM + 5, 4), Masonry.of(BlockRole.ANCIENT_LIGHT));
+        p.mass(new Box(-3, SEAM + 5, -3, 3, SEAM + 16, 3), (x, y, zz) -> Math.max(Math.abs(x), Math.abs(zz)) - 3.0 * (SEAM + 16.0 - y) / 11.0, Masonry.of(BlockRole.ANCIENT_DARK));
+        for (int side = -1; side <= 1; side += 2) {
+            Pageant.banner(p.in(side < 0 ? left : right), side * 11, SEAM, 6, 26, 0, 0);
+        }
     }
 
     private static boolean white(Draft q, Draft[] quarters) {
@@ -134,14 +166,50 @@ public final class CanopyBridgePrototype {
         }
         Joinery.tier(c, new Plan(6, 2), DECK - 6, DECK + 6, Masonry.courses(V0));
         Joinery.tier(c, new Plan(7, 4), DECK + 6, DECK + 7, Masonry.of(BlockRole.TRIM));
-        Joinery.tier(c, new Plan(3, 2), DECK + 7, DECK + 11, Masonry.of(BlockRole.LAMP));
-        Joinery.tier(c, new Plan(4, 2), DECK + 11, DECK + 12, Masonry.of(BlockRole.ROOF));
-        Joinery.tier(c, new Plan(2, 2), DECK + 12, DECK + 14, Masonry.of(BlockRole.ROOF));
+        lantern(c, white);
 
         q.move(0, V0, 0).relief(face(0, SQUARE_X, white, 31), SQUARE_Z);
         q.move(SQUARE_X, V0, 0).turn(3).relief(edge(-SQUARE_Z, -HALF - GUSSET, white, 33));
         q.move(0, V0, 0).relief(face(SQUARE_X + GUSSET, END, white, 35), HALF);
         q.move(SQUARE_X, V0, HALF).diagonal(edge(-GUSSET / 2, GUSSET / 2, white, 37), GUSSET);
+    }
+
+    /** A chamber of coloured glass as tall as a house. At dusk its light lies on the river, blue in the west and orange in the east. */
+    private static void lantern(Draft c, boolean white) {
+        int foot = DECK + 7;
+        int head = foot + 9;
+        Plan glass = new Plan(5, 4);
+        Joinery.tier(c, glass, foot, head, (x, y, z) -> {
+            int ax = x < 0 ? -1 - x : x;
+            int az = z < 0 ? -1 - z : z;
+            if (ax <= 1 && az <= 1) {
+                return y >= foot + 1 && y < head - 1 && (y - foot) % 3 == 2 ? BlockRole.LAMP : BlockRole.TRIM;
+            }
+            if (Math.max(ax, az) < 4 && ax + az < 5) {
+                return BlockRole.NONE;
+            }
+            boolean post = ax == 4 && az == 0 || az == 4 && ax == 0;
+            return y == foot || y == head - 1 || post ? BlockRole.TRIM : y == head - 3 ? BlockRole.GLASS_MARK : BlockRole.GLASS;
+        });
+        Joinery.tier(c, new Plan(6, 4), head, head + 1, Masonry.of(BlockRole.TRIM));
+        if (white) {
+            Pageant.spire(c, 0, 0, head + 1, 15, 5.5, 0.586, BlockRole.ROOF);
+        } else {
+            Joinery.tier(c, new Plan(5, 4), head + 1, head + 3, Masonry.of(BlockRole.ROOF));
+            for (int i = 0; i < 4; i++) {
+                horn(c.turn(i), 3, head + 2, 11, 1.4, 2.0);
+            }
+        }
+    }
+
+    /** A horn of black stone over the corner between south and east, that bows outward and comes in again. */
+    private static void horn(Draft d, double at, int foot, int height, double half, double bow) {
+        int far = (int) Math.ceil(at + half + bow) + 1;
+        d.mass(new Box(0, foot, 0, far, foot + height, far), (x, y, z) -> {
+            double t = (y - foot) / height;
+            double middle = at + bow * Math.sin(Math.PI * Math.min(1.0, t * 1.1)) - bow * 0.8 * t * t;
+            return Math.max(Math.abs(x - middle), Math.abs(z - middle)) - Math.max(0.51, half * Math.pow(1.0 - t, 0.6));
+        }, Masonry.of(BlockRole.PARAPET));
     }
 
     /** One half of the middle arch, and the side arch as far as the sheet goes. */
@@ -167,10 +235,12 @@ public final class CanopyBridgePrototype {
                     }
                     if (white) {
                         int foot = 11 + (int) Math.ceil(44 * Math.sqrt(1.0 - Math.pow((away - 2) / 54.0, 2)));
-                        s.hood(c, 2, 1, foot, 41, 2, 1, BlockRole.TRIM).arch(c, 2, foot, 41, 2, -3, BlockRole.RECESS);
+                        s.hood(c, 2, 1, foot, 41, 2, 1, BlockRole.TRIM).arch(c, 2, foot, 41, 2, -3, BlockRole.GLASS);
                     } else {
                         int foot = 12 + SPAN + 8 - away + 3;
-                        BlackWork.slot(s, c, 2, foot, Math.max(foot + 2, 39), 3);
+                        int head = Math.max(foot + 2, 39);
+                        BlackWork.slot(s, c, 2, foot, head, 3);
+                        s.rect(c - 1, foot + 1, c + 1, head - 1, -4, BlockRole.MOLTEN);
                     }
                 }
             }
@@ -268,6 +338,7 @@ public final class CanopyBridgePrototype {
             Joinery.reliefs(t, TOWER, V0, new ReliefSheet[]{side, side, BlackWork.towerFlank(flat, tall, 6, 46), side}, BlackWork.towerCorner(TOWER.cut() / 2, tall, 6, 47));
             beacon(t);
         }
+        Pageant.banner(t, 0, CROWN - 6, 5, 30, 19, 13);
         Plan floor = white ? new Plan(11, 5) : TOWER;
         t.paint(floor.box(TOP - 1, TOP), floor.body(), Masonry.of(BlockRole.WALKWAY));
 
@@ -296,27 +367,57 @@ public final class CanopyBridgePrototype {
         Plan in = new Plan(11, 5);
         Joinery.ring(t, out, in, TOP, TOP + 11, Masonry.courses(TOP - 6));
         Joinery.ring(t, out.grow(1), in, TOP + 9, TOP + 11, Masonry.of(BlockRole.TRIM));
-        t.mass(new Box(-15, TOP + 11, -15, 15, TOP + 24, 15), Solid.spire(y -> 1.0 + 13.0 * Math.pow(Math.max(0.0, (TOP + 23.0 - y) / 12.0), 0.85), 0.6), Masonry.of(BlockRole.ROOF));
+        Pageant.spire(t, 0, 0, TOP + 11, HEIGHT - 4 - TOP - 11, 14.0, 0.6, BlockRole.ROOF);
         t.carve(new Box(-11, TOP, -11, 11, TOP + 18, 11), Solid.spire(y -> y < TOP + 11.0 ? 11.0 : Math.max(0.0, 11.0 - 1.5 * (y - TOP - 11.0)), 0.5));
-        t.mass(new Box(-1, TOP + 23, -1, 1, TOP + 26, 1), Masonry.of(BlockRole.ACCENT));
         for (int i = 0; i < 4; i++) {
             t.turn(i).carve(new Box(-5, TOP + 1, 10, 5, TOP + 9, 15), Solid.vault(5, 4, 4).at(0, TOP + 1, 0));
             WhiteGrandGate.slanted(t.turn(i), 2 * out.half() - out.cut(), 2, TOP + 1, TOP + 8);
+        }
+        for (int i = 0; i < 4; i++) {
+            dormer(t.turn(i));
+            for (int side = -1; side <= 1; side += 2) {
+                int x = side * 6;
+                t.turn(i).mass(new Box(x - 1, TOP + 11, 11, x + 1, TOP + 16, 13), Masonry.of(BlockRole.TRIM));
+                t.turn(i).mass(new Box(x - 2, TOP + 16, 10, x + 2, TOP + 24, 14), (px, y, z) -> Math.max(Math.abs(px - x), Math.abs(z - 12.0)) - 1.9 * (TOP + 24.0 - y) / 8.0 - 0.1, Masonry.of(BlockRole.ROOF));
+            }
         }
         t.fit(new Box(-1, TOP + 10, -6, 1, TOP + 14, -4), BlockRole.LAMP);
         t.fit(new Box(-11, TOP + 11, -6, 11, TOP + 12, -4), BlockRole.TRIM);
     }
 
-    /** A fire on a block of stone. */
+    /** A window in the slope of the roof, with a light behind it. */
+    private static void dormer(Draft t) {
+        int foot = TOP + 11;
+        t.mass(new Box(-4, foot, 6, 4, foot + 14, 13), (x, y, z) -> Math.max(Math.abs(x) - 3.0, Math.abs(x) * 1.6 + y - foot - 13.0), (x, y, z) -> {
+            int ax = x < 0 ? -1 - x : x;
+            boolean window = ax < 2 && y >= foot + 2 && y < foot + 9 - ax;
+            return z == 12 && window ? ax == 0 && y == foot + 5 ? BlockRole.GLASS_MARK : BlockRole.GLASS : z == 11 && window && (y - foot) % 3 == 0 ? BlockRole.LAMP : BlockRole.TRIM;
+        });
+        t.mass(new Box(-5, foot + 5, 6, 5, foot + 16, 14), (x, y, z) -> Math.abs(Math.abs(x) * 1.6 + y - foot - 14.0) - 1.0, Masonry.of(BlockRole.ROOF));
+    }
+
+    /** A fire on a pillar, too high to burn anybody, between four horns. */
     private static void beacon(Draft t) {
+        for (int i = 0; i < 4; i++) {
+            horn(t.turn(i), 11.5, CROWN - 4, 46, 3.4, 2.6);
+        }
         Draft b = t.move(0, TOP, -7);
         b.mass(new Box(-5, 0, -4, 5, 2, 4), Masonry.of(BlockRole.TRIM));
-        b.mass(new Box(-4, 2, -3, 4, 8, 3), (x, y, z) -> Math.max(Math.abs(x) - 4.0, Math.abs(z) - 3.0) + Math.max(0.0, y - 5.0) * 0.4, Masonry.courses(-8));
-        b.mass(new Box(-5, 8, -4, 5, 11, 4), Masonry.of(BlockRole.TRIM));
-        b.carve(new Box(-3, 9, -2, 3, 12, 2));
-        b.fit(new Box(-3, 9, -2, 3, 10, 2), BlockRole.LAMP);
-        for (int side = -1; side <= 1; side += 2) {
-            b.mass(new Box(side < 0 ? -5 : 3, 11, -4, side < 0 ? -3 : 5, 16, 4), (x, y, z) -> Math.abs(z) + y - 16.0, Masonry.of(BlockRole.PARAPET));
+        int bowl = 30;
+        b.mass(new Box(-4, 2, -3, 4, bowl, 3), (x, y, z) -> Math.max(Math.abs(x) - 4.0, Math.abs(z) - 3.0) + Math.min(1.0, Math.max(0.0, y - 5.0) * 0.4), Masonry.courses(-8));
+        // Where the pillar is hollow one sees what feeds the fire
+        for (int side = 0; side < 2; side++) {
+            b.turn(2 * side).cut(new Box(-1, 8, 1, 1, bowl - 3, 3), Solid.all());
+            b.turn(2 * side).mass(new Box(-1, 8, 0, 1, bowl - 3, 1), Masonry.of(BlockRole.MOLTEN));
+        }
+        for (int i = 0; i < 4; i++) {
+            Joinery.tier(b, new Plan(4 + i, 2), bowl - 3 + i, bowl - 2 + i, Masonry.of(BlockRole.TRIM));
+        }
+        Joinery.ring(b, new Plan(7, 2), new Plan(6, 2), bowl + 1, bowl + 2, Masonry.of(BlockRole.PARAPET));
+        Joinery.tier(b, new Plan(6, 2), bowl + 1, bowl + 2, Masonry.of(BlockRole.MOLTEN));
+        b.mass(new Box(-4, bowl + 2, -4, 4, bowl + 13, 4), (x, y, z) -> Math.hypot(x, z) + 0.38 * Math.max(0.0, y - bowl - 5) - 3.6, Masonry.of(BlockRole.LAMP));
+        for (int i = 0; i < 4; i++) {
+            horn(b.turn(i), 5.5, bowl, 15, 1.6, 1.8);
         }
     }
 

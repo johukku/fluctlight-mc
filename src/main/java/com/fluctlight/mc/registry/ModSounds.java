@@ -61,6 +61,16 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_BANNER_FALL = voice("legion.banner_fall");
     public static final DeferredHolder<SoundEvent, SoundEvent> LEGION_BANNER_RAISE = voice("legion.banner_raise");
 
+    // ---- The gorge, from far away ----
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_BELL = voice("frontier.bell");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_BELL_TAIL = voice("frontier.bell_tail");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_HAMMER = voice("frontier.hammer");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_HAMMER_FALL = voice("frontier.hammer_fall");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_SMITH = voice("frontier.smith");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_HOOF = voice("frontier.hoof");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_CHAIN = voice("frontier.chain");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FRONTIER_DEPTHS = voice("frontier.depths");
+
     private ModSounds() {
     }
 

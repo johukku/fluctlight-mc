@@ -7,12 +7,17 @@ import com.fluctlight.mc.core.arch.BlockRole;
 import com.fluctlight.mc.core.arch.BlockShape;
 import com.fluctlight.mc.core.arch.Box;
 import com.fluctlight.mc.core.arch.Cell;
+import com.fluctlight.mc.core.arch.Fixture;
+import com.fluctlight.mc.core.arch.FixtureKind;
 import com.fluctlight.mc.core.arch.kit.MonumentalKit;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.SharedConstants;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.fml.loading.LoadingModList;
@@ -43,8 +48,29 @@ class ArchPaletteTest {
         Bootstrap.bootStrap();
     }
 
+    /** Our own block is not registered where no mod is loaded: for it the name has to do. */
+    private static final String GILT = "flickermark:gilt_stone";
+
+    private static boolean isOurs(BlockRole role, BlockShape shape, ArchStyle style) {
+        return StoneTable.state(Cell.of(role, shape, style)).startsWith(GILT);
+    }
+
+    private static BlockState parse(String state) {
+        try {
+            return BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), state, false).blockState();
+        } catch (CommandSyntaxException e) {
+            throw new AssertionError(state, e);
+        }
+    }
+
+    private static boolean fits(BlockRole role, BlockShape shape, ArchStyle style) {
+        boolean thin = shape == BlockShape.THIN_X || shape == BlockShape.THIN_Z;
+        boolean grained = shape == BlockShape.AXIS_X || shape == BlockShape.AXIS_Y || shape == BlockShape.AXIS_Z;
+        boolean log = List.of("_log", "_wood", "basalt").stream().anyMatch(end -> StoneTable.state(Cell.of(role, style)).endsWith(end));
+        return role != BlockRole.NONE && (!thin || role == BlockRole.BARS) && (role != BlockRole.BARS || thin) && (!grained || log) && (role != BlockRole.ROD || shape == BlockShape.FULL);
+    }
+
     private static String name(BlockState state) {
-        assertEquals("minecraft", BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace());
         return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
     }
 
@@ -53,13 +79,13 @@ class ArchPaletteTest {
         for (ArchStyle style : ArchStyle.values()) {
             for (BlockRole role : BlockRole.values()) {
                 for (BlockShape shape : BlockShape.values()) {
-                    boolean thin = shape == BlockShape.THIN_X || shape == BlockShape.THIN_Z;
-                    if (role == BlockRole.NONE || (role == BlockRole.BARS) != thin) {
+                    if (!fits(role, shape, style) || isOurs(role, shape, style)) {
                         continue;
                     }
                     BlockState state = ArchPalette.stateOf(role, shape, style);
                     assertNotNull(state);
-                    assertFalse(FORBIDDEN.contains(name(state)), role + " of " + style + " is " + state);
+                    // Turf is turf: it lies on the land, and nobody builds with it
+                    assertFalse(role != BlockRole.TURF && FORBIDDEN.contains(name(state)), role + " of " + style + " is " + state);
                 }
             }
         }
@@ -73,7 +99,7 @@ class ArchPaletteTest {
     void stonesDoWhatTheirRoleSays() {
         for (ArchStyle style : ArchStyle.values()) {
             for (BlockRole role : BlockRole.values()) {
-                if (role.kind() != BlockRole.Kind.STONE && role.kind() != BlockRole.Kind.PAVING) {
+                if (role.kind() != BlockRole.Kind.STONE && role.kind() != BlockRole.Kind.PAVING || isOurs(role, BlockShape.FULL, style)) {
                     continue;
                 }
                 BlockState state = ArchPalette.stateOf(role, BlockShape.FULL, style);
@@ -88,9 +114,10 @@ class ArchPaletteTest {
     void theNationsShareNoWallStone() {
         Set<String> white = new HashSet<>();
         Set<String> black = new HashSet<>();
-        for (BlockRole role : List.of(BlockRole.PLINTH, BlockRole.ASHLAR, BlockRole.BELT, BlockRole.TRIM, BlockRole.RECESS, BlockRole.PARAPET, BlockRole.ROOF, BlockRole.ACCENT, BlockRole.LAMP)) {
-            white.add(name(ArchPalette.stateOf(role, BlockShape.FULL, ArchStyle.CANDELIS)));
-            black.add(name(ArchPalette.stateOf(role, BlockShape.FULL, ArchStyle.ORDVARG)));
+        for (BlockRole role : List.of(BlockRole.PLINTH, BlockRole.ASHLAR, BlockRole.BELT, BlockRole.TRIM, BlockRole.RECESS, BlockRole.PARAPET, BlockRole.ROOF, BlockRole.ACCENT, BlockRole.LAMP,
+                BlockRole.GLASS, BlockRole.GLASS_MARK, BlockRole.CLOTH, BlockRole.CLOTH_MARK, BlockRole.CLOTH_DEEP)) {
+            white.add(StoneTable.of(role, ArchStyle.CANDELIS).full());
+            black.add(StoneTable.of(role, ArchStyle.ORDVARG).full());
         }
         white.retainAll(black);
         assertEquals(Set.of(), white);
@@ -110,8 +137,28 @@ class ArchPaletteTest {
                 }
             }
             cells.remove((int) Cell.NONE);
+            cells.removeIf(cell -> StoneTable.state(cell).startsWith(GILT));
             for (int cell : cells) {
+                assertFalse(StoneTable.state(cell).startsWith("gold_block"), "nobody gets rich by taking a gate apart");
                 assertFalse(FORBIDDEN.contains(name(ArchPalette.stateOf(cell))), plan.name() + " has " + ArchPalette.stateOf(cell));
+            }
+        }
+    }
+
+    /** Whatever a fixture is made of exists, and none of it costs the game an entity or the builder a fortune. */
+    @Test
+    void everyFixtureIsMadeOfRealBlocks() {
+        Set<String> banned = Set.of("lava", "iron_block", "gold_block", "diamond_block", "emerald_block", "netherite_block", "lapis_block", "copper_block");
+        for (FixtureKind kind : FixtureKind.values()) {
+            for (ArchBlueprint.Side side : ArchBlueprint.Side.values()) {
+                for (int tint = Fixture.PLAIN; tint < 16; tint++) {
+                    for (FixtureTable.Piece piece : FixtureTable.of(new Fixture(kind, 0, 0, 0, side, tint))) {
+                        BlockState state = parse(piece.state());
+                        assertFalse(banned.contains(name(state)), kind + " is " + state);
+                        assertEquals(kind == FixtureKind.BELL, state.is(Blocks.BELL), kind + " is " + state);
+                        assertEquals(kind == FixtureKind.BED, state.getBlock() instanceof BedBlock, kind + " is " + state);
+                    }
+                }
             }
         }
     }

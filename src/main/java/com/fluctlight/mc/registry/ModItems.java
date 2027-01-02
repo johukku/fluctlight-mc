@@ -63,6 +63,9 @@ public final class ModItems {
     public static final DeferredItem<BlockItem> ANOMALY_PRISM =
             ITEMS.registerSimpleBlockItem("anomaly_prism", ModBlocks.ANOMALY_PRISM);
 
+    public static final DeferredItem<BlockItem> GILT_STONE =
+            ITEMS.registerSimpleBlockItem("gilt_stone", ModBlocks.GILT_STONE);
+
     // ---- Arms of the realms. Given, never forged at a workbench ----
     public static final DeferredItem<LampbearerLanceItem> LAMPBEARER_LANCE =
             ITEMS.register("lampbearer_lance", () -> new LampbearerLanceItem(arms()));
