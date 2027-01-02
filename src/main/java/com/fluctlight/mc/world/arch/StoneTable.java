@@ -67,7 +67,7 @@ public final class StoneTable {
             case MOLTEN -> Stone.of("magma_block", "polished_deepslate");
             case CHAIN -> white ? Stone.of("waxed_cut_copper", "waxed_cut_copper") : Stone.of("polished_basalt", "polished_blackstone");
             case ROD -> Stone.of("lightning_rod", "polished_deepslate");
-            case BEAM, PLASTER, PATCH, TILE, COPPER, SLATE, RIDGE, EARTH, TURF, AWNING -> FrontierStone.of(role);
+            case BEAM, PLASTER, PATCH, TILE, COPPER, SLATE, RIDGE, EARTH, TURF, SOIL, AWNING -> FrontierStone.of(role);
         };
     }
 

@@ -87,6 +87,8 @@ public enum BlockRole {
     /** Trodden earth. */
     EARTH(Kind.PAVING),
     TURF(Kind.PAVING),
+    /** A field that has been ploughed, a finger lower than the path beside it. */
+    SOIL(Kind.THIN),
     /** Cloth over a market stall, in the colour of the village and in white. Painted by whoever knows that colour. */
     AWNING(Kind.STONE);
 

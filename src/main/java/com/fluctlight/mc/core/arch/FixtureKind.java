@@ -86,7 +86,7 @@ public enum FixtureKind {
     TALL_GRASS(On.FLOOR, 4, false),
     WHEAT(On.FLOOR, 8, false),
     /** Green and in flower, in a box under a window. */
-    FLOWER_BOX(On.WALL, 6, true),
+    FLOWER_BOX(On.ANY, 6, true),
     /** A fence that runs to the left and to the right of where it looks. */
     RAIL(On.FLOOR, 24, true),
     /** A line from left to right of where it looks, for washing or for lamps. */

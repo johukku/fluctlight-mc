@@ -891,7 +891,7 @@ public final class ArchPreview {
                     }
                 }
                 case "SpoolVillage" -> {
-                    for (double[] at : new double[][]{{8, 0, 17}, {9.2, 0, 17.6}, {-14, 0, -15}, {14.5, 0, -6}, {-30, 0, 1}, {-52, 0, -1}, {-3, 4, 9.5}, {-4, 12, 2}, {40, 0, 33}, {47, 0, 34}, {-18, -4, 47}, {-9, 0, -23.5},
+                    for (double[] at : new double[][]{{-9, 0, 17}, {-10, 0, 17.6}, {-14, 0, -15}, {14.5, 0, -6}, {-30, 0, 1}, {-52, 0, -1}, {-3, 4, 9.5}, {-4, 12, 2}, {40, 0, 34.5}, {46, 0, 33}, {-18, -4, 47}, {-9, 0, -23.5},
                             {24, 0, 27}, {26, 1, 14}}) {
                         p.person(at[0], at[1], at[2], false);
                     }
@@ -972,7 +972,7 @@ public final class ArchPreview {
                     out.add(as(far, "rain", Weather.RAIN));
                 }
                 case "SpoolVillage" -> {
-                    out.add(day("spawn", 14.5, ON_FOOT, 15.5, -110, 30, 0));
+                    out.add(day("spawn", 9.5, ON_FOOT, 18.5, -110, 30, 0));
                     out.add(day("square", 17, ON_FOOT, -17, -10, 9, 12));
                     out.add(day("innfront", -2, ON_FOOT, 17, 18, 6, 15));
                     out.add(day("westlane", -88, ON_FOOT, 0.5, 0, 9, 0));
@@ -981,7 +981,7 @@ public final class ArchPreview {
                     out.add(day("bell", 4.5, 12 + ON_FOOT, 4.5, -60, 6, -12));
                     out.add(day("smithy", 11, ON_FOOT, -14, 24, 3, -11));
                     out.add(day("water", 24, ON_FOOT, -23.5, -6, 5, -24));
-                    out.add(day("rows", 29, ON_FOOT, 33.5, 56, 5, 32.5));
+                    out.add(day("rows", 26, ON_FOOT, 36.2, 50, 5, 33));
                     out.add(day("rowsback", 60, ON_FOOT, 34, 40, 6, 33));
                     out.add(day("alley", 1.5, ON_FOOT, 21, -1, -3, 42));
                     out.add(day("hollow", -8, -4 + ON_FOOT, 46, -30, 1, 48));
@@ -993,8 +993,8 @@ public final class ArchPreview {
                     out.add(day("cottage", -35.5, ON_FOOT, -6.5, -35.5, 1, -13));
                     out.add(day("empty", -38, ON_FOOT, -24, -45, 3, -32));
                     out.add(day("east", 82, ON_FOOT, -3, 30, 7, 2));
-                    out.add(as(day("", 14.5, ON_FOOT, 15.5, -110, 30, 0), "night", Weather.NIGHT));
-                    out.add(as(day("", 29, ON_FOOT, 33.5, 56, 5, 32.5), "rowsnight", Weather.NIGHT));
+                    out.add(as(day("", 9.5, ON_FOOT, 18.5, -110, 30, 0), "night", Weather.NIGHT));
+                    out.add(as(day("", 26, ON_FOOT, 36.2, 50, 5, 33), "rowsnight", Weather.NIGHT));
                     out.add(as(day("", 17, ON_FOOT, -17, -10, 9, 12), "squarerain", Weather.RAIN));
                 }
                 case "CanopyBridgePrototype" -> {
