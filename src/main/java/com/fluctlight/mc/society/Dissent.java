@@ -1,5 +1,6 @@
 package com.fluctlight.mc.society;
 
+import com.fluctlight.mc.ai.body.SafeGround;
 import com.fluctlight.mc.core.FluctlightState;
 import com.fluctlight.mc.core.legion.NationId;
 import com.fluctlight.mc.core.realm.Dissenter;
@@ -12,7 +13,6 @@ import net.minecraft.world.entity.ai.behavior.BlockPosTracker;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -31,6 +31,10 @@ public final class Dissent {
     private static final long DUSK = 13_500L;
     private static final long DAWN = 23_000L;
     private static final double STEP = 14.0;
+    /** A villager jumps down this far without thinking about it. */
+    private static final double DROP = 3.0;
+    /** Fewer blocks than this are no stretch. */
+    private static final int WORTH_IT = 3;
     /** This far from the square it is no longer in the village. */
     private static final double GONE = 72.0;
     private static final float STRIDE = 0.6f;
@@ -124,15 +128,43 @@ public final class Dissent {
         Vec3 way = toward.subtract(self.position()).multiply(1.0, 0.0, 1.0);
         way = way.lengthSqr() < 1.0 ? self.position().subtract(middle).multiply(1.0, 0.0, 1.0) : way;
         if (way.lengthSqr() > 1.0e-4) {
-            Vec3 next = self.position().add(way.normalize().scale(STEP));
-            BlockPos at = BlockPos.containing(next);
-            if (level.isLoaded(at)) {
-                at = at.atY(level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ()));
+            BlockPos at = ahead(level, self, way.normalize());
+            if (at != null) {
                 self.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(at, STRIDE, 2));
             }
         }
         double dx = self.getX() - middle.x;
         double dz = self.getZ() - middle.z;
         return dx * dx + dz * dz > GONE * GONE;
+    }
+
+    /**
+     * Where the next stretch ends. One goes by the ground, a block at a time, as feet would: so a road under a bridge
+     * stays under the bridge, and a house is something to stop at and not a roof to stand on.
+     *
+     * @return null if nobody knows yet what is there
+     */
+    private static BlockPos ahead(ServerLevel level, Villager self, Vec3 way) {
+        Vec3 at = self.position();
+        int far = 0;
+        while (far < STEP) {
+            Vec3 next = at.add(way);
+            double floor = level.isLoaded(BlockPos.containing(next)) ? SafeGround.floorAt(level, self, self, next.x, at.y, next.z, DROP) : Double.NaN;
+            if (Double.isNaN(floor)) {
+                break;
+            }
+            at = new Vec3(next.x, floor, next.z);
+            far++;
+        }
+        if (far >= WORTH_IT) {
+            return BlockPos.containing(at);
+        }
+        // Something stands right in front: a place behind it, on about the same height, and the way there is for the legs to find
+        Vec3 behind = self.position().add(way.scale(STEP));
+        if (!level.isLoaded(BlockPos.containing(behind))) {
+            return null;
+        }
+        double floor = SafeGround.floorNear(level, self, self, behind.x, behind.y, behind.z, SafeGround.headroom(level, self, (int) STEP), (int) STEP);
+        return BlockPos.containing(behind.x, Double.isNaN(floor) ? behind.y : floor, behind.z);
     }
 }

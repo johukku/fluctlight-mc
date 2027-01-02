@@ -1,5 +1,6 @@
 package com.fluctlight.mc.command;
 
+import com.fluctlight.mc.ai.body.SafeGround;
 import com.fluctlight.mc.core.legion.BattlePlan;
 import com.fluctlight.mc.core.legion.Deed;
 import com.fluctlight.mc.core.legion.DeedLog;
@@ -27,7 +28,6 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -137,10 +137,10 @@ public final class FmarkCommand {
         return standing;
     }
 
-    /** Whoever stood where a pier or a bank is now, stands on top of it. */
+    /** Whoever stood where a pier or a bank is now, stands on the nearest floor; on the roof only if there is no other. */
     private static void liftOut(Entity who, ServerLevel level) {
-        if (who != null && who.level() == level && !who.isSpectator() && !level.noCollision(who)) {
-            who.teleportTo(who.getX(), level.getHeight(Heightmap.Types.MOTION_BLOCKING, who.getBlockX(), who.getBlockZ()), who.getZ());
+        if (who != null && who.level() == level && !who.isSpectator()) {
+            SafeGround.liftOut(level, who);
         }
     }
 
