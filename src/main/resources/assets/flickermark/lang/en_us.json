@@ -228,6 +228,13 @@
   "commands.flickermark.fmark.frontier.village": "Taken to the village of Spool.",
   "commands.flickermark.fmark.frontier.gorge": "Taken to the rim of the gorge.",
   "commands.flickermark.fmark.frontier.dock": "Taken to the dock on the river.",
+  "commands.flickermark.fmark.slice.elsewhere": "Nothing can be built here. Use this in the Overworld.",
+  "commands.flickermark.fmark.slice.no_room": "There is not enough height to build here. Try somewhere higher or lower.",
+  "commands.flickermark.fmark.slice.place": "Built the border town, the white gatehouse, the two-tier bridge and the black gatehouse.",
+  "commands.flickermark.fmark.slice.town": "Built the border town.",
+  "commands.flickermark.fmark.slice.bridge": "Built the two-tier stone bridge.",
+  "commands.flickermark.fmark.slice.white_gate": "Built the white gatehouse.",
+  "commands.flickermark.fmark.slice.black_gate": "Built the black gatehouse.",
 
   "item.flickermark.relief_writ": "Writ for Help",
   "item.flickermark.relief_writ.lore": "Whoever reads it first decides what becomes of the village. You decide who reads it.",

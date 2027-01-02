@@ -98,7 +98,7 @@ public final class SurvivalPreview {
                 out.add(view("skywalk", 12, 0, 24.5, 6, 8.5, 23));
                 out.add(view("plaza", 19, 0, 26.5, 25, 5, 11));
                 out.add(view("inn", 21.5, 0, 21.8, 29, 7, 30));
-                View dais = view("dais", 22.5, 4, 11.8, 27, 6.5, 30);
+                View dais = view("dais", 26.8, 4, 11.2, 21.5, 4.9, 15.5).wide(85);
                 out.add(dais);
                 out.add(dais.at("dais_night", Weather.NIGHT));
                 out.add(view("alley", 17.5, 0, 47, 17, 5, 24));
@@ -191,7 +191,7 @@ public final class SurvivalPreview {
 
     private static void people(String name, ArchPreview p) {
         if (name.equals(DenseTownBlock.NAME)) {
-            for (double[] at : new double[][]{{14, 0, 23.5}, {19, 0, 22.5}, {27, 0, 25.5}, {34, 0, 23}, {23, 4, 13}, {17.5, 0, 38.5}, {8, 8, 23.5}, {12, 4, 9}, {40, 8, 9}}) {
+            for (double[] at : new double[][]{{14, 0, 23.5}, {19, 0, 22.5}, {27, 0, 25.5}, {34, 0, 23}, {21.5, 4, 14.5}, {17.5, 0, 38.5}, {8, 8, 23.5}, {12, 4, 9}, {40, 8, 9}}) {
                 p.person(at[0], at[1], at[2], false);
             }
         }

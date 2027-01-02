@@ -12,6 +12,7 @@ import com.fluctlight.mc.entity.legion.Stillness;
 import com.fluctlight.mc.society.BattleMuster;
 import com.fluctlight.mc.society.LegionConduct;
 import com.fluctlight.mc.society.WarBanners;
+import com.fluctlight.mc.world.arch.SurvivalSlicePlacer;
 import com.fluctlight.mc.world.frontier.FrontierWorld;
 import com.fluctlight.mc.world.valley.TwinGateValley;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -57,6 +58,8 @@ public final class FmarkCommand {
     private static final double ON_THE_BRIDGE = 130.0;
 
     private static final SimpleCommandExceptionType NO_FRONTIER = error("frontier.elsewhere");
+    private static final SimpleCommandExceptionType NO_NATURE = error("slice.elsewhere");
+    private static final SimpleCommandExceptionType NO_DEPTH = error("slice.no_room");
     private static final SimpleCommandExceptionType NO_BANNER = error("banner.none");
     private static final SimpleCommandExceptionType STILL_ALREADY = error("freeze.already");
     private static final SimpleCommandExceptionType NOT_STILL = error("unfreeze.not_frozen");
@@ -84,6 +87,7 @@ public final class FmarkCommand {
                         .then(Commands.argument("target", EntityArgument.entity())
                                 .executes(c -> trace(c.getSource(), EntityArgument.getEntity(c, "target")))))
                 .then(frontier())
+                .then(slice())
                 .then(RealmCommand.nation())
                 .then(RealmCommand.village()));
     }
@@ -126,6 +130,27 @@ public final class FmarkCommand {
         ServerLevel level = frontierOf(source);
         place.bring(source.getPlayerOrException(), level);
         source.sendSuccess(() -> Component.translatable(KEY + "frontier." + place.key()), false);
+        return 1;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> slice() {
+        LiteralArgumentBuilder<CommandSourceStack> out = Commands.literal("slice").requires(FmarkCommand::isDirector);
+        for (SurvivalSlicePlacer.Piece piece : SurvivalSlicePlacer.Piece.values()) {
+            out.then(Commands.literal(piece.key()).executes(c -> build(c.getSource(), piece)));
+        }
+        return out;
+    }
+
+    /** Right here, in whatever land there is. Nations live in natural worlds only, and so do their towns. */
+    private static int build(CommandSourceStack source, SurvivalSlicePlacer.Piece piece) throws CommandSyntaxException {
+        ServerLevel level = source.getLevel();
+        if (!level.dimensionType().natural()) {
+            throw NO_NATURE.create();
+        }
+        if (SurvivalSlicePlacer.place(level, BlockPos.containing(source.getPosition()), piece) == null) {
+            throw NO_DEPTH.create();
+        }
+        source.sendSuccess(() -> Component.translatable(KEY + "slice." + piece.key()), true);
         return 1;
     }
 

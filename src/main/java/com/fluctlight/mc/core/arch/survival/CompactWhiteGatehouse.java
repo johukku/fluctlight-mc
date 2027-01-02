@@ -115,7 +115,7 @@ public final class CompactWhiteGatehouse {
         }
         int[] steep = {0, 2, 5, 9, 12, 14};
         int top = Roof.lay(c, (w, e, n, s) -> steep[Math.min(5, Math.min(Math.min(w, e), Math.min(n, s)))], BlockRole.ROOF, BlockRole.ASHLAR, BlockRole.TRIM, -15, -10, -4, 1, y + 7, false, false, true);
-        c.set(BlockRole.ROD, BlockShape.AXIS_Y, -9, top + 1, -4);
+        c.set(BlockRole.ROD, -9, top + 1, -4);
         for (int x : new int[]{-15, -4}) {
             for (int z : new int[]{-10, 1}) {
                 c.set(BlockRole.TRIM, x, y + 6, z, x, y + 9, z).set(BlockRole.ACCENT, x, y + 10, z);
@@ -175,7 +175,7 @@ public final class CompactWhiteGatehouse {
         }
         Roof.lay(c, Roof.HIP, BlockRole.ROOF, BlockRole.TRIM, BlockRole.TRIM, 8, -12, 14, -6, y + 3, false, false, true);
         c.set(BlockRole.ACCENT, 11, y + 6, -9);
-        c.set(BlockRole.ACCENT, 11, top, 0).set(BlockRole.ROD, BlockShape.AXIS_Y, 11, top + 1, 0);
+        c.set(BlockRole.ACCENT, 11, top, 0).set(BlockRole.ROD, 11, top + 1, 0);
     }
 
     // ---- Above the road -------------------------------------------------------------------------------

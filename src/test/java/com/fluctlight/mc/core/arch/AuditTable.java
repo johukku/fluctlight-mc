@@ -1,7 +1,15 @@
 package com.fluctlight.mc.core.arch;
 
 import com.fluctlight.mc.core.arch.kit.MonumentalKit;
+import com.fluctlight.mc.core.arch.survival.CompactBlackGatehouse;
+import com.fluctlight.mc.core.arch.survival.CompactWhiteGatehouse;
+import com.fluctlight.mc.core.arch.survival.DenseTownBlock;
+import com.fluctlight.mc.core.arch.survival.SurvivalBorderSlice;
+import com.fluctlight.mc.core.arch.survival.TwoTierStoneBridge;
+import com.fluctlight.mc.core.arch.survival.Works;
 import com.fluctlight.mc.core.village.SpoolVillage;
+
+import java.util.List;
 
 /** Prints what the audit measures, for whoever wants to read the numbers. Run by {@code gradlew archAudit}. */
 public final class AuditTable {
@@ -22,6 +30,11 @@ public final class AuditTable {
                 if (!plan.fixtures().isEmpty()) {
                     System.out.println(FixtureAudit.audit(plan, grid));
                 }
+            }
+        }
+        for (Works works : List.of(DenseTownBlock.draw(), TwoTierStoneBridge.draw(), CompactWhiteGatehouse.draw(), CompactBlackGatehouse.draw(), SurvivalBorderSlice.draw())) {
+            if (works.plan().name().startsWith(only)) {
+                System.out.println(works.audit(ArchGrid.build(works.plan())));
             }
         }
         if (SpoolVillage.NAME.startsWith(only)) {
